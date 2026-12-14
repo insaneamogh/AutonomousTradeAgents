@@ -1,16 +1,3 @@
-/**
- * Bento primitives — the Design D ("editorial bento") building blocks.
- *
- * Layout language:
- *   - Screen = canvas (`bg-canvas`) with a large editorial headline.
- *   - Every content block = a Tile on the canvas. No borders; separation
- *     comes from the tile/canvas contrast.
- *   - Exactly ONE platinum/ink CTA per screen (`BentoCTA`). The CTA is
- *     `cta` (ink in light, platinum in dark) — NEVER green, per DESIGN.md:
- *     green is reserved for fills + positive P&L.
- *   - Numerals: Inter + tabular-nums, weight 500, tight tracking.
- */
-
 import { Pressable, Text, View } from 'react-native';
 import type { ViewProps } from 'react-native';
 
@@ -31,10 +18,10 @@ export function Tile({
   return (
     <View
       className={cn(
-        'rounded-lg p-3.5',
+        'rounded-[22px] p-4',
         inset
           ? 'bg-bg-tile-inset dark:bg-bg-tile-inset-dark'
-          : 'bg-bg-tile dark:bg-bg-tile-dark',
+          : 'border border-hairline bg-bg-tile dark:border-hairline-dark dark:bg-bg-tile-dark',
         className,
       )}
       {...rest}
@@ -44,10 +31,10 @@ export function Tile({
   );
 }
 
-/** 10px caps label inside tiles. */
+/** Daybook label inside tiles. */
 export function TileLabel({ children }: { children: React.ReactNode }) {
   return (
-    <Text className="text-[10px] font-semibold uppercase tracking-[1.1px] text-text-secondary dark:text-text-secondary-dark">
+    <Text className="font-sans text-[14px] font-semibold text-text-secondary dark:text-text-secondary-dark">
       {children}
     </Text>
   );
@@ -66,13 +53,13 @@ export function TileValue({
   return (
     <Text
       className={cn(
-        'font-medium',
+        'font-mono',
         size === 'lg' ? 'text-[22px] leading-[26px]' : 'text-[19px] leading-[24px]',
         tone === 'default' && 'text-text-primary dark:text-text-primary-dark',
         tone === 'mint' && 'text-mint dark:text-mint-dark',
         tone === 'rose' && 'text-rose dark:text-rose-dark',
       )}
-      style={{ fontVariant: ['tabular-nums'], letterSpacing: -0.3 }}
+      style={{ fontVariant: ['tabular-nums'] }}
     >
       {children}
     </Text>
@@ -83,8 +70,8 @@ export function TileValue({
 export function HeroHeadline({ children }: { children: React.ReactNode }) {
   return (
     <Text
-      className="text-[30px] font-medium leading-[34px] text-text-primary dark:text-text-primary-dark"
-      style={{ letterSpacing: -0.6, fontVariant: ['tabular-nums'] }}
+      className="font-serif tracking-[-1.3px] text-[38px] leading-[46px] text-text-primary dark:text-text-primary-dark"
+      style={{ fontVariant: ['tabular-nums'] }}
     >
       {children}
     </Text>
@@ -94,7 +81,7 @@ export function HeroHeadline({ children }: { children: React.ReactNode }) {
 /** Muted line under the headline. */
 export function HeroSub({ children }: { children: React.ReactNode }) {
   return (
-    <Text className="mt-0.5 text-[13px] leading-[18px] text-text-secondary dark:text-text-secondary-dark">
+    <Text className="mt-0.5 font-sans text-[15px] leading-[22px] text-text-secondary dark:text-text-secondary-dark">
       {children}
     </Text>
   );
@@ -123,11 +110,11 @@ export function BentoCTA({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled }}
       className={cn(
-        'min-h-[48px] items-center justify-center rounded-lg bg-cta px-4 py-3 active:opacity-85 dark:bg-cta-dark',
+        'min-h-[50px] items-center justify-center rounded-full bg-cta px-4 py-3 active:opacity-85 dark:bg-cta-dark',
         disabled && 'opacity-40',
       )}
     >
-      <Text className="text-[14px] font-semibold text-cta-label dark:text-cta-label-dark">
+      <Text className="text-center font-sans text-[16px] font-semibold text-cta-label dark:text-cta-label-dark">
         {label}
       </Text>
     </Pressable>
@@ -154,11 +141,11 @@ export function BentoQuiet({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled }}
       className={cn(
-        'min-h-[48px] items-center justify-center rounded-lg border border-hairline px-4 py-3 active:opacity-70 dark:border-hairline-dark',
+        'min-h-[50px] items-center justify-center rounded-full border border-hairline px-4 py-3 active:opacity-70 dark:border-hairline-dark',
         disabled && 'opacity-40',
       )}
     >
-      <Text className="text-[14px] font-medium text-text-secondary dark:text-text-secondary-dark">
+      <Text className="text-center font-sans text-[15px] font-medium text-text-secondary dark:text-text-secondary-dark">
         {label}
       </Text>
     </Pressable>
@@ -166,13 +153,7 @@ export function BentoQuiet({
 }
 
 /** Direction/percent pill — mint for long/gain, rose for trim/short. */
-export function DirectionPill({
-  label,
-  tone,
-}: {
-  label: string;
-  tone: 'mint' | 'rose' | 'muted';
-}) {
+export function DirectionPill({ label, tone }: { label: string; tone: 'mint' | 'rose' | 'muted' }) {
   return (
     <View
       className={cn(
@@ -184,7 +165,7 @@ export function DirectionPill({
     >
       <Text
         className={cn(
-          'text-[11px] font-semibold',
+          'font-sans text-[12px] font-semibold',
           tone === 'mint' && 'text-mint dark:text-mint-dark',
           tone === 'rose' && 'text-rose dark:text-rose-dark',
           tone === 'muted' && 'text-text-secondary dark:text-text-secondary-dark',

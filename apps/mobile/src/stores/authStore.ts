@@ -126,7 +126,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   restore: async () => {
     set({ status: 'restoring' });
 
-    const refresh = await loadRefreshToken();
+    // Keychain may be unavailable after a device restart. Fail closed without
+    // erasing the saved session or leaving all queries waiting on restoration.
+    const refresh = await loadRefreshToken().catch(() => null);
     if (!refresh) {
       set({ status: 'unauthenticated', user: null, accessToken: null });
       return;
@@ -135,7 +137,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // We trust the persisted user record for UI hydration but immediately
     // try a /auth/refresh — that's the source of truth. If refresh fails,
     // the user is logged out cleanly.
-    const persistedUser = await loadPersistedUser();
+    const persistedUser = await loadPersistedUser().catch(() => null);
     if (persistedUser) {
       set({ user: persistedUser });
     }

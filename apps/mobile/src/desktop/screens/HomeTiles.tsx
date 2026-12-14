@@ -23,7 +23,7 @@ import type { InsightsMarket } from '@/hooks/useInsights';
 import { useOpenPositions } from '@/hooks/usePositions';
 import { useTradingMode } from '@/hooks/useTradingMode';
 
-import { money, signedPct, signedUsd, tone as toneOf } from '../format';
+import { money, signedPct, signedMoney, tone as toneOf } from '../format';
 import type { Currency } from '../format';
 import { useNav } from '../nav';
 import { Pill, Skel } from '../primitives';
@@ -84,7 +84,7 @@ function Tile({
       tabIndex={interactive ? 0 : undefined}
       aria-label={interactive ? (openLabel ?? label) : undefined}
       aria-expanded={interactive && expanded != null ? expanded : undefined}
-      onClick={onOpen}
+      onClick={onOpen ? (event) => { if (!(typeof Element !== "undefined" && event.target instanceof Element && event.target.closest(".pg-checklist"))) onOpen(); } : undefined}
       onKeyDown={
         interactive
           ? (e) => {
@@ -150,6 +150,7 @@ export function AutonomyTileView({
 
   const v = VERDICT[status.state];
   const checks = orderChecks(Array.isArray(status.checks) ? status.checks : []);
+  const modelRouting = checks.find((c) => c.id === 'llm');
   return (
     <Tile
       label="Autonomy"
@@ -162,6 +163,7 @@ export function AutonomyTileView({
         {v.word}
       </span>
       <span className="pg-body-sm">{status.headline}</span>
+      {!open && modelRouting ? <span className="pg-caption">{modelRouting.detail}</span> : null}
       {checks.length > 0 ? (
         <div className="pg-dots pg-dots--sm" role="img" aria-label={`${checks.filter((c) => c.ok).length} of ${checks.length} checks passing`}>
           {checks.map((c, i) => (
@@ -174,7 +176,7 @@ export function AutonomyTileView({
         </div>
       ) : null}
       {open ? (
-        <ul className="pg-checklist" onClick={(e) => e.stopPropagation()}>
+        <ul className="pg-checklist">
           {checks.map((c) => (
             <li key={c.id} data-ok={c.ok ? 'true' : 'false'}>
               <span className="pg-checklist-label">
@@ -229,52 +231,25 @@ function SweepTile({ nextSweepAt }: { nextSweepAt: string }) {
 
 /* ── Refusal Ledger dot grid ─────────────────────────────────────── */
 
-export type DotKind = 'avoided' | 'blocked' | 'pending';
+export type DotKind = 'avoided' | 'blocked' | 'flat' | 'pending';
 
 /** Draw at most this many dots; the rest are summarised as "+N". */
 export const MAX_DOTS = 240;
 
-/**
- * One dot per refusal.
- *
- * The ledger endpoint does NOT return per-refusal rows, only per-rule
- * aggregates: `count`, `markedCount` (how many already have a mark) and the
- * two-sided USD split of those marks (`lossAvoidedUsd`, `upsideBlockedUsd`).
- * So the dots are DRAWN FROM THE PER-RULE COUNTS: unmarked refusals are
- * pending (grey); the marked ones are split between "avoided a loss" and
- * "blocked upside" in proportion to the two USD magnitudes (at least one of
- * each when both exist). The totals beside the grid are the real numbers;
- * the colour split is an apportionment. When per-refusal rows ship, replace
- * this with a direct map.
- */
-export function ledgerDots(rules: Pick<VetoRuleDto, 'count' | 'markedCount' | 'lossAvoidedUsd' | 'upsideBlockedUsd' | 'markedPnl'>[]): DotKind[] {
-  let avoided = 0;
-  let blocked = 0;
-  let pending = 0;
-  for (const r of rules) {
-    const count = Math.max(0, Math.floor(r.count ?? 0));
-    const marked = Math.min(count, Math.max(0, Math.floor(r.markedCount ?? 0)));
-    const loss = Math.max(0, r.lossAvoidedUsd ?? 0);
-    const up = Math.max(0, r.upsideBlockedUsd ?? 0);
-    let a = 0;
-    let b = 0;
-    if (marked > 0 && loss + up > 0) {
-      a = Math.round((marked * loss) / (loss + up));
-      if (loss > 0 && up > 0 && marked >= 2) a = Math.min(marked - 1, Math.max(1, a));
-      b = marked - a;
-    } else if (marked > 0 && r.markedPnl != null && r.markedPnl !== 0) {
-      if (r.markedPnl < 0) a = marked;
-      else b = marked;
+// One dot per refusal. Currency amounts cannot tell us how many trades
+// were winners: keep old servers' unclassified rows neutral.
+type RuleCounts = Pick<VetoRuleDto, 'count'|'gainMissedCount'|'lossAvoidedCount'|'flatCount'>;
+export function ledgerDots(rules: RuleCounts[]): DotKind[] {
+  const dots: DotKind[] = [];
+  for (const rule of rules) {
+    const avoided = rule.lossAvoidedCount ?? 0;
+    const missed = rule.gainMissedCount ?? 0;
+    const flat = rule.flatCount ?? 0;
+    for (let i = 0; i < rule.count; i++) {
+      dots.push(i < avoided ? 'avoided' : i < avoided + missed ? 'blocked' : i < avoided + missed + flat ? 'flat' : 'pending');
     }
-    avoided += a;
-    blocked += b;
-    pending += count - a - b; // marked-but-unclassifiable dots stay grey
   }
-  return [
-    ...Array<DotKind>(avoided).fill('avoided'),
-    ...Array<DotKind>(blocked).fill('blocked'),
-    ...Array<DotKind>(pending).fill('pending'),
-  ];
+  return dots;
 }
 
 export function LedgerDotGrid({ dots }: { dots: DotKind[] }) {
@@ -286,7 +261,7 @@ export function LedgerDotGrid({ dots }: { dots: DotKind[] }) {
       <div
         className="pg-dots"
         role="img"
-        aria-label={`${dots.length} refusals: ${n('avoided')} would have lost, ${n('blocked')} would have made money, ${n('pending')} pending`}
+        aria-label={`${dots.length} refusals: ${n('avoided')} would have lost, ${n('blocked')} would have made money, ${n('flat')} flat, ${n('pending')} unclassified`}
       >
         {shown.map((kind, i) => (
           <i key={i} data-kind={kind} style={{ ['--i' as string]: Math.min(i, 60) }} />
@@ -340,7 +315,10 @@ function LedgerTile() {
           <i data-kind="blocked" /> would have made money
         </span>
         <span>
-          <i data-kind="pending" /> pending
+          <i data-kind="pending" /> unpriced or unknown
+        </span>
+        <span>
+          <i data-kind="flat" /> flat
         </span>
       </div>
       <div className="pg-ledger-totals">
@@ -370,11 +348,11 @@ function EquityTile() {
     <Tile label="Equity today">
       {account.isLoading ? (
         <Skel h={40} w="70%" />
-      ) : a ? (
+      ) : a?.snapshotPending ? <span>Awaiting first broker sync</span> : a?.status === "connected" ? (
         <>
-          <span className="pg-tile-num pg-num">{money(a.equity, 'USD')}</span>
+          <span className="pg-tile-num pg-num">{money(a.equity, a.currency)}</span>
           <span className="pg-caption" style={{ color: bigTone(toneOf(a.todayPnl)) }}>
-            {signedUsd(a.todayPnl)} · {signedPct(a.todayPnlPct)}
+            {signedMoney(a.todayPnl,a.currency)} · {signedPct(a.todayPnlPct)}
           </span>
         </>
       ) : (

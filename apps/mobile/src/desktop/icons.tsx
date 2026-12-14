@@ -31,10 +31,23 @@ function Svg({ children, size = 18 }: { children: ReactNode; size?: number }) {
 
 export const IconDashboard = ({ size }: { size?: number }) => (
   <Svg size={size}>
-    <rect x="3" y="3" width="7" height="9" rx="1.5" />
-    <rect x="14" y="3" width="7" height="5" rx="1.5" />
-    <rect x="14" y="12" width="7" height="9" rx="1.5" />
-    <rect x="3" y="16" width="7" height="5" rx="1.5" />
+    <path d="M12 21c0-2-1.8-3-4-3H2V3h6c2.2 0 4 1 4 3 0-2 1.8-3 4-3h6v15h-6c-2.2 0-4 1-4 3ZM12 6v15" />
+  </Svg>
+);
+export const IconLedger = ({ size }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M3 4v6h6M3 10a9 9 0 119 11c-4 0-7-2-8.5-5M12 7v5l4 2" />
+  </Svg>
+);
+export const IconStatus = ({ size }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M2 12h5l3-10 4 20 3-10h5" />
+  </Svg>
+);
+export const IconDate = ({ size }: { size?: number }) => (
+  <Svg size={size}>
+    <rect x="3" y="5" width="18" height="16" rx="2" />
+    <path d="M3 10h18M7 2v5M17 2v5M8 14h1m3 0h1m3 0h1M8 17h1m3 0h1" />
   </Svg>
 );
 

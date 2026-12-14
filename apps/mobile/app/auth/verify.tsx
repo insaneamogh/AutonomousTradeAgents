@@ -13,6 +13,7 @@
 
 import { useEffect, useState } from 'react';
 import {
+  ScrollView,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
@@ -57,7 +58,7 @@ export default function VerifyScreen() {
   const hasAutoToken = Boolean(params.email && params.token);
 
   const [status, setStatus] = useState<'verifying' | 'manual' | 'error' | 'done'>(
-    hasAutoToken ? 'verifying' : 'manual',
+    () => hasAutoToken && !redeemedPairs.has(`${params.email}:${params.token}`) ? 'verifying' : 'manual',
   );
   const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState(params.email ?? '');
@@ -89,7 +90,9 @@ export default function VerifyScreen() {
       router.replace('/');
     } catch (err) {
       setStatus('manual'); // fall back to the form so the user can retry
-      setError(authErrorMessage(err, "Couldn't reach the agent server. Check the API URL + try again."));
+      setError(
+        authErrorMessage(err, "Couldn't reach the agent server. Check the API URL + try again."),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -109,19 +112,22 @@ export default function VerifyScreen() {
   }
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-bg-base dark:bg-bg-base-dark">
+    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1"
       >
-        <View className="flex-1 justify-center px-6 pb-8 gap-6">
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="w-full max-w-[520px] self-center grow justify-center px-5 py-8 gap-6"
+        >
           {status === 'verifying' ? (
             <Card variant="default" className="items-center gap-4 px-8 py-10">
               <ActivityIndicator size="large" />
-              <Text className="text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+              <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
                 Signing you in…
               </Text>
-              <Text className="text-center text-[13px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
+              <Text className="text-center text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
                 Validating your login token with the agent server.
               </Text>
             </Card>
@@ -130,10 +136,10 @@ export default function VerifyScreen() {
           {status === 'manual' ? (
             <>
               <View className="gap-2">
-                <Text className="text-[24px] font-bold text-text-primary dark:text-text-primary-dark">
+                <Text className="font-serif text-[32px] text-text-primary dark:text-text-primary-dark">
                   Enter your token
                 </Text>
-                <Text className="text-[14px] leading-[20px] text-text-secondary dark:text-text-secondary-dark">
+                <Text className="font-sans text-[14px] leading-[20px] text-text-secondary dark:text-text-secondary-dark">
                   Paste the login token from your email - or, in a test deploy, from the server logs
                   (search for &quot;magic-link issued&quot;).
                 </Text>
@@ -141,7 +147,7 @@ export default function VerifyScreen() {
 
               <Card variant="default" className="gap-4">
                 <View className="gap-2">
-                  <Text className="text-[11px] font-semibold uppercase tracking-[1.2px] text-text-secondary dark:text-text-secondary-dark">
+                  <Text className="font-sans text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
                     Email
                   </Text>
                   <TextInput
@@ -168,7 +174,7 @@ export default function VerifyScreen() {
                 </View>
 
                 <View className="gap-2">
-                  <Text className="text-[11px] font-semibold uppercase tracking-[1.2px] text-text-secondary dark:text-text-secondary-dark">
+                  <Text className="font-sans text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
                     Login token
                   </Text>
                   <TextInput
@@ -204,7 +210,7 @@ export default function VerifyScreen() {
                 />
 
                 {error ? (
-                  <Text className="text-[13px] leading-[19px] text-danger dark:text-danger-dark">
+                  <Text className="font-sans text-[14px] leading-[21px] text-danger dark:text-danger-dark">
                     {error}
                   </Text>
                 ) : null}
@@ -218,7 +224,7 @@ export default function VerifyScreen() {
               />
             </>
           ) : null}
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

@@ -137,7 +137,7 @@ export function useRevokeBrokerConnection() {
         method: 'DELETE',
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: brokerConnectionsKey(userId) });
+      void queryClient.invalidateQueries({ queryKey: brokerConnectionsKey(userId) });
     },
   });
 }

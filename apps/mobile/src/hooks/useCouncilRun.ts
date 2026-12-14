@@ -19,6 +19,7 @@ import type {
 
 import { request } from '@/lib/api';
 import { QK } from '@/lib/queryClient';
+import { invalidateDecisionFeeds } from '@/hooks/useDecisions';
 
 export function useStartCouncilRun() {
   return useMutation<AgentRunStartResponse, Error, AgentRunRequest>({
@@ -51,7 +52,7 @@ export function useCouncilProgress(runId: string | null) {
       if (data.status === 'completed') {
         // New pick (or veto row) exists server-side — refresh the feeds.
         void qc.invalidateQueries({ queryKey: QK.pendingApprovals });
-        void qc.invalidateQueries({ queryKey: ['activity'] });
+        invalidateDecisionFeeds(qc);
       }
       return data;
     },

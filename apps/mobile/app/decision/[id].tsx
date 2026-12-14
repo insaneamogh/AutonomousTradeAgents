@@ -1,4 +1,9 @@
-// Trade biography — Design D bento vertical timeline.
+import { decisionEvidence, decisionText, eventTitle, fitReasons, strategyLabel } from '@/lib/decisionText';
+import { ExecutionProgress, RiskExplanation } from '@/components/daybook/DecisionMotion';
+import { riskVerdict } from '@/lib/decisionMotion';
+import { CompanyLogo } from '@/components/daybook/CompanyLogo';
+import { Paper } from '@/components/daybook/Paper';
+import { MotionReveal } from '@/components/MotionReveal';
 //
 // Every closed (or vetoed, or pending) trade as a story: proposed →
 // risk verdict → your decision → fills → close → grade. Pure read view
@@ -29,18 +34,19 @@ export default function DecisionBiographyScreen() {
   const { data, isLoading, isError, error, refetch } = useDecisionTimeline(id ?? null);
   // request() throws with a status; a 404 means the decision is gone, anything else is a failure.
   const status = (error as { status?: number } | null)?.status;
+  const veto = data ? riskVerdict(data.events) : undefined;
   const notFound = !id || status === 404 || (!isLoading && !isError && !data);
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
-      <ScrollView contentContainerClassName="px-4 pb-16 pt-4 gap-3">
+      <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
         <Pressable
           onPress={() => router.back()}
           accessibilityRole="button"
           accessibilityLabel="Go back"
           className="min-h-[44px] justify-center"
         >
-          <Text className="text-[13px] text-text-secondary dark:text-text-secondary-dark">
+          <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
             ← Back
           </Text>
         </Pressable>
@@ -68,19 +74,25 @@ export default function DecisionBiographyScreen() {
           </Tile>
         ) : (
           <>
-            <View className="flex-row items-end justify-between">
-              <View>
+            <Tile className="flex-row flex-wrap items-center gap-3 overflow-hidden">
+              <Paper tone="blue" />
+              <CompanyLogo symbol={data.symbol} size={44} />
+              <View className="flex-1">
                 <HeroHeadline>{data.symbol}</HeroHeadline>
-                <HeroSub>The life of this trade, from council to close</HeroSub>
+                <HeroSub>Decision history</HeroSub>
               </View>
               <DirectionPill
                 label={STATUS_PILL[data.status]?.label ?? data.status.toUpperCase()}
                 tone={STATUS_PILL[data.status]?.tone ?? 'muted'}
               />
-            </View>
+            </Tile>
+            {veto && <RiskExplanation symbol={data.symbol} verdict={veto} />}
+            <ExecutionProgress events={data.events} />
             <View className="gap-0">
               {data.events.map((e, i) => (
-                <EventRow key={`${e.kind}-${i}`} e={e} isLast={i === data.events.length - 1} />
+                <MotionReveal key={`${e.kind}-${i}`} delay={Math.min(i, 6) * 40}>
+                  <EventRow e={e} isLast={i === data.events.length - 1} />
+                </MotionReveal>
               ))}
             </View>
           </>
@@ -103,6 +115,7 @@ const KIND_TONE: Record<string, 'mint' | 'rose' | 'default'> = {
 };
 
 function EventRow({ e, isLast }: { e: TimelineEventDto; isLast: boolean }) {
+  const reasons = fitReasons(typeof e.data.selectorRationale === 'string' ? e.data.selectorRationale : null);
   const vetoed = e.kind === 'risk_verdict' && e.data.approved === false;
   const pnl = typeof e.data.realizedPnl === 'number' ? e.data.realizedPnl : null;
   const dotTone = vetoed
@@ -132,48 +145,57 @@ function EventRow({ e, isLast }: { e: TimelineEventDto; isLast: boolean }) {
             )}
             style={{ fontVariant: ['tabular-nums'] }}
           >
-            {e.title}
+            {eventTitle(e.title, e.detail)}
           </Text>
           {e.at && (
-            <Text className="text-[10px] text-text-tertiary dark:text-text-tertiary-dark">
+            <Text className="font-sans text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
               {formatRelative(e.at)}
             </Text>
           )}
         </View>
         {e.detail ? (
-          <Text
-            className="text-[12px] leading-[17px] text-text-secondary dark:text-text-secondary-dark"
-            numberOfLines={4}
-          >
-            {e.detail}
+          <Text className="font-sans text-[14px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
+            {decisionText(e.detail)}
           </Text>
         ) : null}
+        {typeof e.data.decisionSource === 'string' && (
+          <Text className="text-[13px] text-text-secondary dark:text-text-secondary-dark">{decisionEvidence(e.data)}</Text>
+        )}
+        {typeof e.data.selectedStrategy === 'string' && (
+          <View className="gap-1 py-2">
+            <Text className="font-sans font-medium text-text-primary dark:text-text-primary-dark">
+              Strategy fit · {reasons.length > 1 ? reasons[0] : strategyLabel(e.data.selectedStrategy)}
+            </Text>
+            {reasons.slice(reasons.length > 1 ? 1 : 0).map((reason, index) => (
+              <Text key={index} className="font-sans text-text-secondary dark:text-text-secondary-dark">• {reason}</Text>
+            ))}
+          </View>
+        )}
         {e.kind === 'proposed' && Array.isArray(e.data.analysts) && (
           <View className="mt-1 gap-1">
             {(e.data.analysts as Array<Record<string, unknown>>).map((a) => (
-              <View key={String(a.role)} className="flex-row items-baseline gap-2">
-                <Text className="w-24 text-[10px] uppercase tracking-[0.8px] text-text-tertiary dark:text-text-tertiary-dark">
-                  {String(a.role)}
-                </Text>
-                <Text
-                  className="text-[12px] font-medium text-text-primary dark:text-text-primary-dark"
-                  style={{ fontVariant: ['tabular-nums'] }}
-                >
-                  {typeof a.score === 'number' ? Math.round(a.score) : '—'}
-                </Text>
-                <Text
-                  className="flex-1 text-[11px] text-text-secondary dark:text-text-secondary-dark"
-                  numberOfLines={1}
-                >
-                  {String(a.thesis ?? '')}
+              <View key={String(a.role)} className="gap-1 py-2">
+                <View className="flex-row items-center justify-between">
+                  <Text className="font-sans text-[14px] text-text-tertiary dark:text-text-tertiary-dark">
+                    {String(a.role)}
+                  </Text>
+                  <Text
+                    className="font-sans text-[14px] font-medium text-text-primary dark:text-text-primary-dark"
+                    style={{ fontVariant: ['tabular-nums'] }}
+                  >
+                    {typeof a.score === 'number' ? Math.round(a.score) : '—'}
+                  </Text>
+                </View>
+                <Text className="font-sans text-[14px] leading-[20px] text-text-secondary dark:text-text-secondary-dark">
+                  {typeof a.thesis === 'string' ? decisionText(a.thesis) : ''}
                 </Text>
               </View>
             ))}
           </View>
         )}
-        {vetoed && e.data.vetoRule ? (
-          <Text className="text-[11px] font-medium text-rose dark:text-rose-dark">
-            Rule: {String(e.data.vetoRule)}
+        {vetoed && typeof e.data.vetoRule === 'string' ? (
+          <Text className="font-sans text-[13px] font-medium text-rose dark:text-rose-dark">
+            Rule: {strategyLabel(e.data.vetoRule)}
           </Text>
         ) : null}
       </Tile>

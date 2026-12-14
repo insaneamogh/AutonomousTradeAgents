@@ -1,150 +1,110 @@
-// Home — calm tiles: autonomy verdict, equity, counts, refusal dots, sweep,
-// mode, then the agent-activity list.
-// Health + calibration strips stay — they collapse to nothing when
-// there's no signal. Scanner is the one exception: it always renders,
-// because the whole point is making an off-by-default feature visible.
-
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Moon, Sun, CalendarDays } from 'lucide-react-native';
+import { useThemeStore } from '@/stores/themeStore';
+import {
+  DecisionDeck,
+  AgentDots,
+  EquityChart,
+  GrossResult,
+} from '@/components/daybook';
+import { useInk, type } from '@/components/daybook/style';
+import { JournalOverview } from '@/components/daybook/JournalOverview';
+import { useRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
-import type { ActivityEntryDto } from '@app/shared-types';
-import { ErrorState, Skeleton, StatusPill, cn, formatRelative } from '@app/ui';
+import { Skeleton, StatusPill } from '@app/ui';
 
 import { AutoApprovePill } from '@/components/AutoApprovePill';
 import { DirectionPill, Tile, TileLabel, TileValue } from '@/components/bento';
 import { CircuitBreakerBanner } from '@/components/CircuitBreakerBanner';
 import { AutonomyTile } from '@/components/home/AutonomyTile';
-import { CountTile } from '@/components/home/CountTile';
-import { EquityTile } from '@/components/home/EquityTile';
-import { NextSweepTile } from '@/components/home/NextSweepTile';
-import { RefusalDotsTile } from '@/components/home/RefusalDotsTile';
 import { TradingModeTile } from '@/components/home/TradingModeTile';
-import { useAccount } from '@/hooks/useAccount';
-import { useActivity } from '@/hooks/useActivity';
-import { usePendingApprovals } from '@/hooks/useApprovals';
 import type { ComponentHealth, ComponentStatus } from '@/hooks/useHealthFull';
 import { useHealthFull } from '@/hooks/useHealthFull';
 import { useReviewAgreement } from '@/hooks/useReview';
 import type { ScanSignalDto } from '@/hooks/useScannerStatus';
 import { useScannerStatus } from '@/hooks/useScannerStatus';
 
-function HomeCounts() {
-  const router = useRouter();
-  const { data: account } = useAccount();
-  const { data: pending } = usePendingApprovals();
-  return (
-    <View className="flex-row gap-3">
-      <CountTile label="Open positions" value={account?.openPositions} />
-      <CountTile
-        label="Pending picks"
-        value={pending?.length}
-        hint="tap to review"
-        onPress={() => router.push('/approvals')}
-        testID="pending-picks"
-      />
-    </View>
-  );
-}
-
 export default function HomeScreen() {
+  const router = useRouter();
+  const ink = useInk();
+  const scroll = useRef<ScrollView>(null);
+  const checksOffset = useRef(0);
+  const setTheme = useThemeStore((s) => s.setPreference);
+  const dark = ink.bgCanvas !== '#FFFFFF';
+  const Icon = dark ? Sun : Moon;
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
-      <ScrollView contentContainerClassName="px-4 pb-32 pt-4 gap-3">
-        <CircuitBreakerBanner />
-        <AutoApprovePill />
+      <ScrollView ref={scroll} contentContainerClassName="px-5 pb-32 pt-2 gap-5">
+        <View style={type.row}>
+          <CalendarDays size={17} color={ink.textSecondary} />
+          <Text style={[type.label, styles.date, { color: ink.textSecondary }]}>
+            {new Date().toLocaleDateString(undefined, {
+              weekday: 'long',
+              month: 'short',
+              day: 'numeric',
+            })}
+          </Text>
+          <AutoApprovePill compact />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Toggle appearance"
+            style={[type.button, styles.themeButton, { backgroundColor: ink.bgTileInset }]}
+            onPress={() => setTheme(dark ? 'light' : 'dark')}
+          >
+            <Icon size={19} color={ink.textPrimary} />
+          </Pressable>
+        </View>
+        <CircuitBreakerBanner onReviewPositions={() => router.push('/positions')} />
+        <View style={styles.heading}>
+          <Text style={[type.title, styles.title, { color: ink.textPrimary }]}>
+            Journal
+          </Text>
+          <GrossResult />
+        </View>
+        <JournalOverview
+          onApprovals={() => router.push('/approvals')}
+          onPortfolio={() => router.push('/positions')}
+          onAgents={() => router.push('/strategies')}
+          onLedger={() => router.push('/approvals')}
+          onDecision={(id) => router.push(`/decision/${id}`)}
+          onStatus={() => scroll.current?.scrollTo({ y: checksOffset.current, animated: false })}
+        />
+        <Text accessibilityRole="header" style={[type.title, { color: ink.textPrimary }]}>Today’s decisions</Text>
+        <DecisionDeck
+          onPick={(id) => router.push(`/pick/${id}`)}
+          onDecision={(id) => router.push(`/decision/${id}`)}
+          onLedger={() => router.push('/approvals')}
+        />
+        <AgentDots onPress={() => router.push('/approvals')} />
+        <Pressable accessibilityRole="button" onPress={() => router.push('/vetoes')}>
+          <Text style={[type.body, { color: ink.accentPrimary }]}>
+            Blocked trades &amp; ghost P&amp;L ↗
+          </Text>
+        </Pressable>
+        <View style={[type.row, styles.portfolio, { borderColor: ink.hairline }]}>
+          <Text style={[type.title, { color: ink.textPrimary }]}>Portfolio</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/positions')}
+            style={type.button}
+          >
+            <Text style={[type.label, { color: ink.accentPrimary }]}>All holdings ↗</Text>
+          </Pressable>
+        </View>
+        <EquityChart />
         <AutonomyTile />
-        <EquityTile />
-        <HomeCounts />
-        <RefusalDotsTile />
         <View className="flex-row gap-3">
-          <NextSweepTile />
           <TradingModeTile />
         </View>
-        <ActivityTile />
         <AgreementTile />
-        <HealthTile />
+        <View onLayout={(event) => { checksOffset.current = event.nativeEvent.layout.y; }}>
+          <HealthTile />
+        </View>
         <ScannerTile />
       </ScrollView>
     </SafeAreaView>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────
-// Activity tile — last few council events as compact lines.
-// ─────────────────────────────────────────────────────────────────────
-
-const KIND_LABEL: Record<ActivityEntryDto['kind'], string> = {
-  proposal: 'proposed',
-  approved: 'approved',
-  declined: 'declined',
-  filled: 'filled',
-  vetoed: 'vetoed',
-  // A HOLD never reached the risk officer — "vetoed" would claim a
-  // rule fired when none did.
-  hold: 'held',
-};
-
-function ActivityTile() {
-  const { data, isLoading, isError, refetch } = useActivity(6);
-
-  return (
-    <Tile className="gap-2">
-      <TileLabel>Agent activity</TileLabel>
-      {isLoading ? (
-        <View className="gap-2">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-3/4" />
-        </View>
-      ) : isError || !data ? (
-        <ErrorState
-          title="Couldn't load activity"
-          description="The agent feed isn't reachable. Try again in a moment."
-          onRetry={() => refetch()}
-        />
-      ) : data.length === 0 ? (
-        <Text className="text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
-          Quiet so far - run the council from the Picks tab.
-        </Text>
-      ) : (
-        data.slice(0, 4).map((e) => <ActivityLine key={e.id} entry={e} />)
-      )}
-    </Tile>
-  );
-}
-
-function ActivityLine({ entry }: { entry: ActivityEntryDto }) {
-  const router = useRouter();
-  const tone =
-    entry.kind === 'filled'
-      ? 'text-mint dark:text-mint-dark'
-      : entry.kind === 'vetoed'
-        ? 'text-rose dark:text-rose-dark'
-        : 'text-text-secondary dark:text-text-secondary-dark';
-  // Activity ids are `act-{decision_uuid}` — strip the prefix to deep-link
-  // into the trade biography.
-  const decisionId = entry.id.startsWith('act-') ? entry.id.slice(4) : null;
-  return (
-    <Pressable
-      onPress={decisionId ? () => router.push(`/decision/${decisionId}`) : undefined}
-      disabled={!decisionId}
-      accessibilityRole="button"
-      accessibilityLabel={`Open ${entry.symbol} trade biography`}
-      className="min-h-[32px] flex-row items-baseline gap-2 active:opacity-70"
-    >
-      <Text className="w-14 text-[11px] text-text-tertiary dark:text-text-tertiary-dark">
-        {formatRelative(entry.timestamp)}
-      </Text>
-      <Text
-        className="text-[13px] font-medium text-text-primary dark:text-text-primary-dark"
-        style={{ fontVariant: ['tabular-nums'] }}
-      >
-        {entry.symbol}
-      </Text>
-      <Text className={cn('flex-1 text-[12px]', tone)} numberOfLines={1}>
-        {KIND_LABEL[entry.kind]} · {entry.headline}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -189,11 +149,20 @@ function AgreementTile() {
 
 function HealthTile() {
   const { data, isLoading, isError } = useHealthFull();
-  if (isLoading || isError || !data) return null;
+  if (isLoading || isError || !data) {
+    return (
+      <Tile inset className="gap-2">
+        <TileLabel>System checks</TileLabel>
+        <Text className="text-[13px] text-text-secondary dark:text-text-secondary-dark">
+          {isLoading ? 'Loading checks…' : 'System checks unavailable'}
+        </Text>
+      </Tile>
+    );
+  }
 
   return (
     <Tile inset className="gap-3">
-      <TileLabel>System</TileLabel>
+      <TileLabel>System checks</TileLabel>
       <View className="flex-row flex-wrap gap-y-3">
         <View className="w-1/2 pr-2">
           <HealthCell label="COUNCIL" h={data.council} />
@@ -264,8 +233,8 @@ function ScannerTile() {
         </Text>
       ) : data.signals.length === 0 ? (
         <Text className="text-[12px] text-text-secondary dark:text-text-secondary-dark">
-          Watching {data.watchlistSize} symbol{data.watchlistSize === 1 ? '' : 's'} · no triggers right
-          now.
+          Watching {data.watchlistSize} symbol{data.watchlistSize === 1 ? '' : 's'} · no triggers
+          right now.
         </Text>
       ) : (
         <View className="gap-1.5">
@@ -299,3 +268,11 @@ function ScannerTile() {
     </Tile>
   );
 }
+
+const styles = StyleSheet.create({
+  date: { flex: 1 },
+  themeButton: { paddingHorizontal: 12 },
+  heading: { gap: 7 },
+  title: { fontSize: 38, letterSpacing: -1.4 },
+  portfolio: { borderTopWidth: 1, paddingTop: 18 },
+});

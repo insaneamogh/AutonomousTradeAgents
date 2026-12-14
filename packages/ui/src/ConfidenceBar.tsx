@@ -63,17 +63,17 @@ export function ConfidenceBar({
   const prev = previousValue !== undefined ? Math.max(0, Math.min(1, previousValue)) : undefined;
   const tone = _toneClasses(v);
 
-  const barHeight = size === 'sm' ? 4 : 6;
+  const barHeight = size === 'sm' ? 5 : 8;
 
   return (
     <View className="gap-1" testID={testID}>
       {showLabel ? (
         <View className="flex-row items-center justify-between">
-          <Text className="text-[11px] font-semibold uppercase tracking-[1.1px] text-text-secondary dark:text-text-secondary-dark">
+          <Text className="font-sans text-[14px] font-semibold text-text-secondary dark:text-text-secondary-dark">
             Confidence
           </Text>
           <Text
-            className={cn('text-[13px] font-semibold', tone.label)}
+            className={cn('font-mono text-[15px]', tone.label)}
             style={{ fontVariant: ['tabular-nums'] }}
           >
             {(v * 100).toFixed(0)}
@@ -86,14 +86,8 @@ export function ConfidenceBar({
         style={{ height: barHeight }}
       >
         {/* Cold-start prior marker at 0.5. Hairline; visible behind the fill. */}
-        <View
-          className="absolute h-full w-px bg-border-strong dark:bg-border-strong-dark"
-          style={{ left: '50%' }}
-        />
-        <View
-          className={cn('h-full rounded-full', tone.fill)}
-          style={{ width: `${v * 100}%` }}
-        />
+        <View className="absolute left-1/2 h-full w-px bg-border-strong dark:bg-border-strong-dark" />
+        <View className={cn('h-full rounded-full', tone.fill)} style={{ width: `${v * 100}%` }} />
         {/* Previous-value indicator: small dot at the prior position. */}
         {prev !== undefined && Math.abs(prev - v) > 0.005 ? (
           <View

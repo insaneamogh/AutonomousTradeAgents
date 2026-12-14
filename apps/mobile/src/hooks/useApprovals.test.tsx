@@ -14,40 +14,51 @@
  * network boundary (@/lib/api's `request`), so it actually exercises
  * onSettled rather than asserting against a re-implemented mock of it.
  */
-import { act, create } from 'react-test-renderer';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { DecisionResponse } from '@app/shared-types';
+import type { ApprovalProposalDto, DecisionResponse } from '@app/shared-types';
 
+import { request } from '@/lib/api';
+import { QK } from '@/lib/queryClient';
 import { useDecideApproval } from './useApprovals';
 
 jest.mock('@/lib/api', () => ({ request: jest.fn() }));
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { request } = jest.requireMock('@/lib/api') as { request: jest.Mock };
+const mockedRequest = jest.mocked(request);
 
 describe('useDecideApproval', () => {
   let qc: QueryClient;
+  let renderer: ReactTestRenderer;
 
   afterEach(() => {
+    act(() => renderer.unmount());
     // unmount() stops the QueryClient's internal GC interval timer — without
     // it, an ad-hoc QueryClient per test leaves Jest reporting "did not exit
     // one second after the test run" (open handles), harmless but noisy.
+    qc.clear();
     qc.unmount();
     jest.clearAllMocks();
   });
 
-  it('invalidates the open-positions cache once the decision settles', async () => {
+  it.each([false, true])('reconciles the queue and refreshes positions when riskBlocked is %s', async (riskBlocked) => {
     qc = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false, gcTime: Infinity },
+        mutations: { retry: false, gcTime: Infinity },
+      },
     });
     const invalidateSpy = jest.spyOn(qc, 'invalidateQueries');
+    const pendingKey = [...QK.pendingApprovals, undefined];
+    const proposal = { id: 'p1' } as ApprovalProposalDto;
+    qc.setQueryData(pendingKey, [proposal]);
 
     const response: DecisionResponse = {
       proposalId: 'p1',
       outcome: 'approved',
       decidedAt: '2026-09-01T14:00:00Z',
-      executed: true,
-      order: {
+      executed: !riskBlocked,
+      riskBlocked,
+      order: riskBlocked ? null : {
         id: 'o1',
         proposalId: 'p1',
         clientOrderId: 'c1',
@@ -58,7 +69,7 @@ describe('useDecideApproval', () => {
         filledQty: 0,
       } as DecisionResponse['order'],
     };
-    request.mockResolvedValue(response);
+    mockedRequest.mockResolvedValue(response);
 
     // Minimal harness: no @testing-library/react-native `renderHook` in
     // this repo's toolchain (see BiometricGate.test.tsx / ExemplarCard.test.tsx
@@ -73,8 +84,8 @@ describe('useDecideApproval', () => {
       return null;
     }
 
-    await act(async () => {
-      create(
+    act(() => {
+      renderer = create(
         <QueryClientProvider client={qc}>
           <Harness />
         </QueryClientProvider>,
@@ -96,5 +107,6 @@ describe('useDecideApproval', () => {
     // were invalidated), so the Positions screen's cache never learned a
     // decision had settled.
     expect(invalidatedKeys).toContainEqual(['positions']);
+    expect(qc.getQueryData(pendingKey)).toEqual(riskBlocked ? [proposal] : []);
   });
 });

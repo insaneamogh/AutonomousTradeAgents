@@ -1,7 +1,7 @@
 /**
  * Design tokens — the single source of truth.
  *
- * Mirror of `DESIGN.md` §2–§4. The Tailwind config in `apps/mobile/tailwind.config.js`
+ * Daybook · see docs/daybook/README.md. The Tailwind config in `apps/mobile/tailwind.config.js`
  * mirrors a subset of these so NativeWind classes resolve. When a token is added
  * here, mirror it there.
  *
@@ -17,19 +17,19 @@ export type ThemeMode = 'light' | 'dark';
 export const palette = {
   light: {
     // Surfaces
-    bgBase:             '#FAFAF9',
+    bgBase:             '#FFFFFF',
     bgSurface:          '#FFFFFF',
     bgSurfaceElevated:  '#FFFFFF',
-    bgSurfaceMuted:     '#F5F5F4',
+    bgSurfaceMuted:     '#F6F6F8',
     // Borders
-    borderSubtle:       '#E7E5E4',
+    borderSubtle:       '#E9E8E6',
     borderStrong:       '#D6D3D1',
     // Text
-    textPrimary:        '#0C0A09',
-    textSecondary:      '#57534E',
-    textTertiary:       '#A8A29E',
+    textPrimary:        '#19191B',
+    textSecondary:      '#51515B',
+    textTertiary:       '#676773',
     // Accent
-    accentPrimary:      '#1E40AF',
+    accentPrimary:      '#294BBD',
     accentPrimaryHover: '#1E3A8A',
     // Trading
     gain:               '#15803D',
@@ -42,28 +42,28 @@ export const palette = {
     danger:             '#991B1B',
     info:               '#1E40AF',
     // Bento (Design D)
-    bgCanvas:           '#FAFAF9',
+    bgCanvas:           '#FFFFFF',
     bgTile:             '#FFFFFF',
-    bgTileInset:        '#F4F4F3',
-    cta:                '#1B1B1F',
-    ctaLabel:           '#FAFAF9',
-    mint:               '#0E8A5F',
+    bgTileInset:        '#F6F6F8',
+    cta:                '#172E65',
+    ctaLabel:           '#FFFFFF',
+    mint:               '#087659',
     mintSubtle:         '#DFF5EB',
-    rose:               '#B3424A',
+    rose:               '#B44428',
     roseSubtle:         '#FBE7E9',
-    hairline:           '#E7E5E4',
+    hairline:           '#E9E8E6',
   },
   dark: {
-    bgBase:             '#0A0A0B',
-    bgSurface:          '#141416',
+    bgBase:             '#151517',
+    bgSurface:          '#222225',
     bgSurfaceElevated:  '#1C1C1F',
-    bgSurfaceMuted:     '#1C1C1F',
-    borderSubtle:       '#27272A',
+    bgSurfaceMuted:     '#2A2A2E',
+    borderSubtle:       '#36363B',
     borderStrong:       '#3F3F46',
-    textPrimary:        '#FAFAF9',
-    textSecondary:      '#A1A1AA',
-    textTertiary:       '#71717A',
-    accentPrimary:      '#3B82F6',
+    textPrimary:        '#F4F1ED',
+    textSecondary:      '#C6C5CF',
+    textTertiary:       '#ACABB7',
+    accentPrimary:      '#ABBFFF',
     accentPrimaryHover: '#2563EB',
     gain:               '#22C55E',
     gainSubtle:         '#14532D',
@@ -75,16 +75,16 @@ export const palette = {
     danger:             '#DC2626',
     info:               '#60A5FA',
     // Bento (Design D)
-    bgCanvas:           '#131314',
-    bgTile:             '#1C1B1C',
-    bgTileInset:        '#201F20',
-    cta:                '#F1F0F4',
-    ctaLabel:           '#131314',
-    mint:               '#00E383',
+    bgCanvas:           '#151517',
+    bgTile:             '#222225',
+    bgTileInset:        '#2A2A2E',
+    cta:                '#BDCDFF',
+    ctaLabel:           '#15264F',
+    mint:               '#7CD6B5',
     mintSubtle:         '#0E2A1D',
-    rose:               '#FFB2B8',
+    rose:               '#FFA68A',
     roseSubtle:         '#2A1416',
-    hairline:           '#353436',
+    hairline:           '#36363B',
   },
 } as const;
 
@@ -92,8 +92,9 @@ export type ColorToken = keyof typeof palette.light;
 
 // ── Typography ────────────────────────────────────────────────────────
 export const font = {
-  body: 'Inter',
-  mono: 'Inter',  // same family, used with tabular-nums for prices
+  display: 'Newsreader',
+  body: 'Figtree',
+  mono: 'Onest',
 } as const;
 
 export const type = {

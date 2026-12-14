@@ -38,7 +38,7 @@ export function SymbolResultsList({
   if (hits.length === 0) return null;
 
   return (
-    <View className="overflow-hidden rounded-lg border border-hairline bg-bg-surface-elevated dark:border-hairline-dark dark:bg-bg-surface-elevated-dark">
+    <View className="overflow-hidden rounded-[18px] border border-hairline bg-bg-surface-elevated dark:border-hairline-dark dark:bg-bg-surface-elevated-dark">
       {hits.map((hit, i) => (
         <Pressable
           key={hit.symbol}

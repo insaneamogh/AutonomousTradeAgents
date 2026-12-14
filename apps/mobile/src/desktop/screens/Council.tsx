@@ -1,3 +1,5 @@
+import { decisionText, strategyLabel } from '@/lib/decisionText';
+import {CouncilMeter} from '@/components/daybook/AgentProgress';
 /**
  * Council theater — the demo centrepiece.
  *
@@ -146,7 +148,7 @@ export function CouncilScreen({ runId, symbol }: { runId: string; symbol: string
           </Row>
           <span className="pg-body-sm">
             {running
-              ? 'Seven nodes, one pass. Nothing executes without your approval.'
+              ? 'Follow each recorded agent step.'
               : 'Deliberation complete.'}
           </span>
         </Stack>
@@ -156,6 +158,7 @@ export function CouncilScreen({ runId, symbol }: { runId: string; symbol: string
         </Stack>
       </Row>
 
+      <CouncilMeter data={data}/>
       <div className="pg-grid">
         <Cell span={3}>
           <NodeCard row={byNode('router')} />
@@ -252,7 +255,7 @@ function NodeCard({ row }: { row: NodeRow }) {
                 <IconShield size={18} />
               </span>
               <Numeral size={20} tone={approved ? 'bull' : 'bear'}>
-                {approved ? 'CLEAR' : ruleLabel(String(summary?.vetoRule ?? 'VETO'))}
+                {approved ? 'CLEAR' : ruleLabel(typeof summary?.vetoRule === 'string' ? summary.vetoRule : 'VETO')}
               </Numeral>
             </Row>
           ) : score != null ? (
@@ -279,9 +282,9 @@ function NodeCard({ row }: { row: NodeRow }) {
                 WebkitBoxOrient: 'vertical',
                 overflow: 'hidden',
               }}
-              title={thesis}
+              title={decisionText(thesis)}
             >
-              {thesis}
+              {decisionText(thesis)}
             </p>
           ) : (
             <span className="pg-caption">{ROLE[node]}</span>
@@ -302,7 +305,7 @@ function NodeCard({ row }: { row: NodeRow }) {
 function secondaryValue(summary: Record<string, unknown> | null): string {
   if (!summary) return '—';
   if (typeof summary.regime === 'string') return summary.regime.toUpperCase();
-  if (typeof summary.strategy === 'string') return summary.strategy;
+  if (typeof summary.strategy === 'string') return strategyLabel(summary.strategy);
   if (typeof summary.action === 'string') return summary.action.toUpperCase();
   return 'DONE';
 }
@@ -364,7 +367,7 @@ function Verdict({
               ≈ ${Math.round(p.estimatedNotional).toLocaleString('en-US')}
             </Numeral>
           </Row>
-          <p className="pg-body-md">{p.rationale}</p>
+          <p className="pg-body-md">{decisionText(p.rationale)}</p>
           <Row>
             {/* Platinum/ink CTA — never green. */}
             <Button

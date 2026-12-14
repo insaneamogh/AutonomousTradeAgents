@@ -14,32 +14,32 @@
 // `useSetAutoApproveConsent`'s docstring for why there is no optimistic
 // flip here.
 
-import { useMemo } from 'react';
-import { Alert, Pressable, Text } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Alert, Modal, Pressable, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Zap } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 
-import { cn, palette } from '@app/ui';
+import { Button, Card, Toggle, cn, palette } from '@app/ui';
 
-import {
-  useBrokerConnections,
-  useSetAutoApproveConsent,
-} from '@/hooks/useBrokerConnections';
+import { useBrokerConnections, useSetAutoApproveConsent } from '@/hooks/useBrokerConnections';
+import { useIsDemoSession } from '@/lib/demoSession';
+import { MotionReveal } from './MotionReveal';
+import { Paper } from './daybook/Paper';
 
-export function AutoApprovePill() {
+export function AutoApprovePill({ compact = false, permissions = false }: { compact?: boolean; permissions?: boolean }) {
   const { data: connections } = useBrokerConnections();
   const setConsent = useSetAutoApproveConsent();
   const { colorScheme } = useColorScheme();
+  const isDemo = useIsDemoSession();
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   // Auto-approve is paper-only, hard-coded server-side (plan §2, gate 2 —
   // not configurable) — the active paper Alpaca connection is the one
   // real thing this control can ever act on.
   const connection = useMemo(
     () =>
-      (connections ?? []).find(
-        (c) => c.broker === 'alpaca' && c.status === 'active' && c.isPaper,
-      ),
+      (connections ?? []).find((c) => c.broker === 'alpaca' && c.status === 'active' && !c.needsReconnect && c.isPaper),
     [connections],
   );
 
@@ -50,27 +50,7 @@ export function AutoApprovePill() {
   const confirmTurnOn = () => {
     if (!connection) return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-    Alert.alert(
-      'Turn on autonomous entries?',
-      'The agent will open new paper-account positions on its own, with ' +
-        'no approval tap from you, up to the daily cap. Every auto-opened ' +
-        'trade still passes the full risk gate and is logged as ' +
-        'machine-approved, not yours. Live trading stays fully blocked no ' +
-        'matter what — this can only ever act on the paper account. This ' +
-        'is the same paper account already connected in Settings, with ' +
-        'whatever positions and history it already has — arming this ' +
-        'does not reset it or create a new one. You can turn it back ' +
-        'off instantly, any time.',
-      [
-        { text: 'Not yet', style: 'cancel' },
-        {
-          text: 'Turn on',
-          style: 'destructive',
-          onPress: () =>
-            setConsent.mutate({ connectionId: connection.id, enabled: true }),
-        },
-      ],
-    );
+    setConfirmingId(connection.id);
   };
 
   const turnOff = () => {
@@ -80,6 +60,7 @@ export function AutoApprovePill() {
   };
 
   const onPress = () => {
+    if (isDemo || busy) return;
     if (unavailable) {
       Alert.alert(
         'Connect a broker first',
@@ -105,16 +86,76 @@ export function AutoApprovePill() {
 
   const iconColor = palette[colorScheme === 'light' ? 'light' : 'dark'].warning;
 
+  const dialog = confirmingId != null ? (
+    <Modal transparent visible animationType="none" onRequestClose={() => setConfirmingId(null)}>
+      <View className="flex-1 justify-center bg-black/60 p-5" accessibilityViewIsModal>
+        <MotionReveal>
+          <Card className="gap-3">
+            <Text accessibilityRole="header" className="font-serif text-[25px] text-text-primary dark:text-text-primary-dark">
+              Allow automatic entries?
+            </Text>
+            <Text className="text-[15px] leading-6 text-text-secondary dark:text-text-secondary-dark">
+              The agent can open positions on your connected Alpaca paper account without a tap from you
+              when the server allows it. Daily caps and risk checks still apply. Trades are logged as machine
+              approvals. This permission applies only to paper trading. You can turn it off any time.
+            </Text>
+            <Button label="Turn on" onPress={() => {
+              if (connection?.id === confirmingId && !armed && !isDemo && !busy) {
+                setConsent.mutate({ connectionId: connection.id, enabled: true });
+              }
+              setConfirmingId(null);
+            }} disabled={connection?.id !== confirmingId || armed || isDemo || busy} fullWidth />
+            <Button label="Not yet" variant="secondary" onPress={() => setConfirmingId(null)} fullWidth />
+          </Card>
+        </MotionReveal>
+      </View>
+    </Modal>
+  ) : null;
+
+  const saved = armed && setConsent.isSuccess && setConsent.variables?.enabled ? (
+    <MotionReveal>
+      <Text accessibilityLiveRegion="polite" className="text-[14px] font-semibold text-cta dark:text-cta-dark">
+        ✓ Paper consent saved
+      </Text>
+    </MotionReveal>
+  ) : null;
+
+  if (permissions) {
+    return (
+      <View className="gap-2">
+        <View className="gap-3 overflow-hidden rounded-[22px] p-5">
+          <Paper tone="lilac" />
+          <View className="flex-row items-center justify-between gap-2">
+            <Text className="font-serif text-[24px] text-text-primary dark:text-text-primary-dark">
+              Entry permissions
+            </Text>
+            <Toggle value={armed} onValueChange={onPress} disabled={unavailable || isDemo || busy}
+              accessibilityLabel="Automatic paper entries" size="md" />
+          </View>
+          <Text className="text-[14px] text-text-primary dark:text-text-primary-dark">
+            {unavailable ? 'Connect an Alpaca paper account first.' : armed ? 'Auto consent on · Alpaca paper' : 'Ask first · Alpaca paper'}
+          </Text>
+        </View>
+        {saved}
+        {busy ? <Text accessibilityLiveRegion="polite" className="text-[14px] text-text-secondary dark:text-text-secondary-dark">Saving paper consent…</Text> : null}
+        {setConsent.isError ? <Text accessibilityLiveRegion="polite" className="text-danger dark:text-danger-dark">Could not save paper consent. Try again.</Text> : null}
+        {dialog}
+      </View>
+    );
+  }
+
   return (
+    <>
     <Pressable
       onPress={onPress}
-      disabled={busy}
+      disabled={busy || isDemo}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled: busy, selected: armed }}
+      accessibilityState={{ disabled: busy || isDemo, selected: armed }}
       testID="auto-approve-pill"
       className={cn(
-        'min-h-[44px] flex-row items-center justify-center gap-2 self-start',
+        'min-h-[44px] flex-row flex-wrap items-center justify-center gap-2',
+        compact ? 'self-center' : 'self-start',
         'rounded-full border px-4',
         armed
           ? 'border-warning/40 bg-warning-subtle dark:border-warning-dark/40 dark:bg-warning-subtle-dark'
@@ -126,7 +167,7 @@ export function AutoApprovePill() {
       {armed && !busy ? <Zap size={12} color={iconColor} fill={iconColor} /> : null}
       <Text
         className={cn(
-          'text-[11px] font-bold uppercase tracking-[1.2px]',
+          'text-[13px] font-bold uppercase tracking-[1.2px]',
           armed
             ? 'text-warning dark:text-warning-dark'
             : 'text-text-secondary dark:text-text-secondary-dark',
@@ -134,17 +175,21 @@ export function AutoApprovePill() {
       >
         {busy ? (armed ? 'Turning off…' : 'Arming…') : armed ? 'AUTO' : 'ASK'}
       </Text>
-      <Text
-        className="text-[11px] text-text-tertiary dark:text-text-tertiary-dark"
-        numberOfLines={1}
-      >
-        {armed ? 'agent can enter trades' : 'entries need your tap'}
-      </Text>
+      {!compact && (
+        <Text
+          className="text-[13px] text-text-tertiary dark:text-text-tertiary-dark"
+          numberOfLines={1}
+        >
+          {armed ? 'agent can enter trades' : 'entries need your tap'}
+        </Text>
+      )}
       {setConsent.isError ? (
-        <Text className="text-[10px] font-medium text-danger dark:text-danger-dark">
+        <Text className="text-[12px] font-medium text-danger dark:text-danger-dark">
           Failed — try again
         </Text>
       ) : null}
     </Pressable>
+    {dialog}
+    </>
   );
 }

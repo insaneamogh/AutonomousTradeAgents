@@ -3,7 +3,7 @@
  *
  * The desktop tree serves every web width, so the shell has to know when it
  * is on a phone (bottom tab bar, no sidebar). Layout is still done in CSS
- * (see the max-width: 767px block in theme.ts); this hook only decides WHICH
+ * (see the max-width: 940px block in theme.ts); this hook only decides WHICH
  * navigation to mount. It reads `window.innerWidth` directly rather than
  * `useWindowDimensions()`, for the reason documented in
  * src/components/DesktopShell.tsx's history: react-native-web's Dimensions
@@ -13,7 +13,7 @@
 import { useEffect, useState } from 'react';
 
 /** Below this width the shell is the phone layout. */
-export const COMPACT_BREAKPOINT = 768;
+export const COMPACT_BREAKPOINT = 941;
 
 export function isCompactWidth(width: number): boolean {
   return width < COMPACT_BREAKPOINT;

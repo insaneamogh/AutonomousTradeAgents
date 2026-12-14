@@ -1,20 +1,18 @@
-// Veto ledger — Design D bento.
-//
-// Every risk rule that fired in the window, as a public scorecard: how
-// often, how much notional it blocked, and (where the ghost evaluator
-// has finalized) how much loss it prevented. Null ghost renders "—",
-// never $0 — absence of evidence is not evidence of savings.
-
+import { decisionText } from '@/lib/decisionText';
+import { MotionReveal } from '@/components/MotionReveal';
+import { Paper } from '@/components/daybook/Paper';
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
 import { vetoRuleLabels, type VetoRuleDto } from '@app/shared-types';
-import { EmptyState, Skeleton, cn } from '@app/ui';
+import { ErrorState, EmptyState, Skeleton, cn } from '@app/ui';
 
-import { HeroHeadline, HeroSub, Tile, TileLabel, TileValue } from '@/components/bento';
-import { useVetoLedger } from '@/hooks/useInsights';
+import { BentoQuiet, HeroHeadline, HeroSub, Tile, TileLabel, TileValue } from '@/components/bento';
+import { ApiError } from '@/lib/api';
+import { signedMoney, money } from '@/desktop/format';
+import { useVetoLedger, useVetoExemplar } from '@/hooks/useInsights';
 import type { InsightsCurrency, InsightsMarket } from '@/hooks/useInsights';
 
 const MARKETS: { market: InsightsMarket; currency: InsightsCurrency; label: string }[] = [
@@ -34,26 +32,26 @@ function fmt(value: number, currency: InsightsCurrency): string {
 export default function VetoLedgerScreen() {
   const router = useRouter();
   const [market, setMarket] = useState<InsightsMarket>('US');
-  const { data, isLoading } = useVetoLedger(30, market);
+  const { data, isLoading, isError, refetch } = useVetoLedger(30, market);
   const currency: InsightsCurrency =
     data?.currency ?? MARKETS.find((m) => m.market === market)?.currency ?? 'USD';
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
-      <ScrollView contentContainerClassName="px-4 pb-16 pt-4 gap-3">
+      <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
         <Pressable
           onPress={() => router.back()}
           accessibilityRole="button"
           accessibilityLabel="Go back"
           className="min-h-[44px] justify-center"
         >
-          <Text className="text-[13px] text-text-secondary dark:text-text-secondary-dark">
-            ← Home
+          <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
+            ← Back
           </Text>
         </Pressable>
 
         <View>
-          <HeroHeadline>Veto ledger</HeroHeadline>
+          <HeroHeadline>Ghost P&L</HeroHeadline>
           <HeroSub>What the risk engine blocked in the last {data?.windowDays ?? 30} days</HeroSub>
         </View>
 
@@ -82,7 +80,7 @@ export default function VetoLedgerScreen() {
               >
                 <Text
                   className={cn(
-                    'text-[13px] font-medium',
+                    'text-[14px] font-medium',
                     selected
                       ? 'text-bg-base dark:text-bg-base-dark'
                       : 'text-text-secondary dark:text-text-secondary-dark',
@@ -100,6 +98,8 @@ export default function VetoLedgerScreen() {
             <Skeleton className="h-16 w-full" />
             <Skeleton className="h-16 w-full" />
           </>
+        ) : isError ? (
+          <ErrorState title="Couldn’t load blocked trades" onRetry={() => refetch()} />
         ) : !data || data.totalVetoes === 0 ? (
           <Tile>
             <EmptyState
@@ -109,6 +109,7 @@ export default function VetoLedgerScreen() {
           </Tile>
         ) : (
           <>
+            <GhostSummary key={market} currency={currency} rules={data.rules} />
             <View className="flex-row gap-3">
               <Tile className="flex-1 gap-1">
                 <TileLabel>Blocked</TileLabel>
@@ -120,11 +121,10 @@ export default function VetoLedgerScreen() {
               </Tile>
             </View>
             {data.rules.map((r) => (
-              <RuleTile key={r.rule} r={r} currency={currency} />
+              <RuleTile key={market + r.rule} r={r} currency={currency} market={market} />
             ))}
-            <Text className="mt-1 text-center text-[10px] leading-[14px] text-text-tertiary dark:text-text-tertiary-dark">
-              &quot;Prevented&quot; uses finalized ghost outcomes - what the blocked trade actually
-              did afterward. &quot;—&quot; means the evaluation window hasn&apos;t closed yet.
+            <Text className="mt-1 text-center text-[12px] leading-[16px] text-text-tertiary dark:text-text-tertiary-dark">
+              Final loss avoided uses settled hypothetical outcomes. A dash indicates an unavailable final amount.
             </Text>
           </>
         )}
@@ -133,25 +133,31 @@ export default function VetoLedgerScreen() {
   );
 }
 
-function RuleTile({ r, currency }: { r: VetoRuleDto; currency: InsightsCurrency }) {
+function RuleTile({
+  r,
+  currency,
+  market,
+}: {
+  r: VetoRuleDto;
+  currency: InsightsCurrency;
+  market: InsightsMarket;
+}) {
+  const [open, setOpen] = useState(false);
   const prevented = r.preventedLossUsd;
   return (
     <Tile className="gap-2">
       <View className="flex-row items-center justify-between gap-2">
-        <Text
-          className="flex-1 text-[14px] font-medium text-text-primary dark:text-text-primary-dark"
-          numberOfLines={1}
-        >
+        <Text className="flex-1 text-[14px] font-medium text-text-primary dark:text-text-primary-dark">
           {vetoRuleLabels[r.rule] ?? r.rule}
         </Text>
         <Text
-          className="text-[14px] font-medium text-text-primary dark:text-text-primary-dark"
+          className="font-sans text-[14px] font-medium text-text-primary dark:text-text-primary-dark"
           style={{ fontVariant: ['tabular-nums'] }}
         >
           ×{r.count}
         </Text>
       </View>
-      <Text className="text-[10px] uppercase tracking-[0.8px] text-text-tertiary dark:text-text-tertiary-dark">
+      <Text className="font-sans text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
         {r.rule}
       </Text>
       <View className="flex-row gap-2">
@@ -160,12 +166,140 @@ function RuleTile({ r, currency }: { r: VetoRuleDto; currency: InsightsCurrency 
           <TileValue>{fmt(r.blockedNotional, currency)}</TileValue>
         </Tile>
         <Tile inset className="flex-1 gap-0.5 p-2.5">
-          <TileLabel>Prevented</TileLabel>
+          <TileLabel>Final loss avoided</TileLabel>
           <TileValue tone={prevented != null && prevented > 0 ? 'mint' : 'default'}>
             {prevented == null ? '—' : fmt(prevented, currency)}
           </TileValue>
         </Tile>
       </View>
+
+      <View className="flex-row justify-between gap-2">
+        <TileLabel>Final ghost P&L</TileLabel>
+        <TileValue>{r.ghostPnl == null ? '—' : fmt(r.ghostPnl, currency)}</TileValue>
+      </View>
+      {r.markedPnl != null && (
+        <HeroSub>
+          {r.markedCount ?? '—'} of {r.count} priced · {fmt(r.markedPnl, currency)} so far
+        </HeroSub>
+      )}
+      <BentoQuiet
+        label={open ? 'Hide example' : 'Inspect a blocked trade'}
+        onPress={() => setOpen((v) => !v)}
+      />
+      {open && <Exemplar market={market} currency={currency} aggregate={r} />}
+    </Tile>
+  );
+}
+
+function Exemplar({
+  market,
+  currency,
+  aggregate,
+}: {
+  market: InsightsMarket;
+  currency: InsightsCurrency;
+  aggregate: VetoRuleDto;
+}) {
+  const router = useRouter();
+  const { data, isLoading, isError, error, refetch } = useVetoExemplar(aggregate.rule, market);
+  if (isLoading) return <Skeleton className="h-12 w-full" />;
+  if (isError && error instanceof ApiError && error.status === 404) {
+    return (
+      <Tile inset className="gap-2">
+        <TileLabel>No finalized refusal yet</TileLabel>
+        <HeroSub>
+          {aggregate.markedPnl == null
+            ? 'A provisional mark is unavailable.'
+            : `${signedMoney(aggregate.markedPnl, currency, 2)} marked so far across this rule.`}
+        </HeroSub>
+        <BentoQuiet label="Check for final mark" onPress={() => void refetch()} />
+      </Tile>
+    );
+  }
+  if (isError || !data) return <ErrorState title="Example unavailable" onRetry={() => refetch()} />;
+  return (
+    <MotionReveal key={data.decisionId}>
+      <View className="gap-2">
+        <Tile inset className="gap-3 overflow-hidden">
+          <Paper tone="lilac" />
+          <View className="absolute inset-0 bg-[#34264d]/90" pointerEvents="none" />
+          <View className="flex-row justify-between gap-2">
+            <Text className="font-medium text-white">Hypothetical result</Text>
+            <Text className="rounded-full bg-black/20 px-3 py-1 text-[12px] text-white">Final</Text>
+          </View>
+          <Text className="font-sans text-[30px] font-semibold text-white">{signedMoney(data.ghostPnl, currency, 2)}</Text>
+          <View className="h-2 overflow-hidden rounded-full bg-white/20">
+            <MotionReveal bar><View className="h-2 w-full rounded-full bg-[#aabcf7]" /></MotionReveal>
+          </View>
+          <Text className="text-[13px] text-white">{data.horizonDays} trading days · {data.symbol}</Text>
+        </Tile>
+        <Tile inset className="gap-2">
+          <TileLabel>Effect of blocking</TileLabel>
+          <TileValue tone={data.ghostPnl < 0 ? 'mint' : 'default'}>
+            {data.ghostPnl < 0
+              ? `Loss avoided · ${money(data.preventedLossUsd, currency, 2)}`
+              : data.ghostPnl > 0
+                ? `Gain missed · ${money(data.ghostPnl, currency, 2)}`
+                : 'No hypothetical gain or loss'}
+          </TileValue>
+          <HeroSub>Separate from realized account P&L.</HeroSub>
+          {data.lastPrice != null ? (
+            <HeroSub>Entry to final mark · {money(data.entryPrice, currency, 2)} → {money(data.lastPrice, currency, 2)}</HeroSub>
+          ) : null}
+          {data.rationale ? <HeroSub>{decisionText(data.rationale)}</HeroSub> : null}
+          <BentoQuiet
+            label="See decision history"
+            onPress={() => router.push(`/decision/${data.decisionId}`)}
+          />
+        </Tile>
+      </View>
+    </MotionReveal>
+  );
+}
+
+function GhostSummary({ currency, rules }: { currency: InsightsCurrency; rules: VetoRuleDto[] }) {
+  const marked = rules.filter((r) => r.markedPnl != null && (r.markedCount ?? 1) > 0);
+  const complete =
+    marked.length > 0 &&
+    marked.every((r) => r.lossAvoidedUsd != null && r.upsideBlockedUsd != null);
+  const net = marked.reduce((v, r) => v + (r.markedPnl ?? 0), 0);
+  const avoided = marked.reduce((v, r) => v + (r.lossAvoidedUsd ?? 0), 0);
+  const missed = marked.reduce((v, r) => v + (r.upsideBlockedUsd ?? 0), 0);
+  const largest = Math.max(avoided, missed);
+  return (
+    <Tile className="gap-3 overflow-hidden p-5">
+      <Paper tone="peach" />
+      <TileLabel>Hypothetical P&L so far</TileLabel>
+      <HeroHeadline>{marked.length ? fmt(net, currency) : 'Awaiting prices'}</HeroHeadline>
+      {complete &&
+        [
+          ['Losses avoided', avoided],
+          ['Gains missed', missed],
+        ].map(([label, value], index) => (
+          <View key={label} className="gap-1">
+            <View className="flex-row flex-wrap justify-between">
+              <TileLabel>{label}</TileLabel>
+              <TileValue>{fmt(Number(value), currency)}</TileValue>
+            </View>
+            <View className="overflow-hidden rounded-full bg-bg-tile dark:bg-bg-tile-dark">
+              <MotionReveal bar delay={index * 90}>
+                <View
+                  style={{ width: `${largest ? (Number(value) / largest) * 100 : 0}%` }}
+                  className={cn(
+                    'h-2 rounded-full',
+                    index
+                      ? 'bg-rose dark:bg-rose-dark'
+                      : 'bg-accent-primary dark:bg-accent-primary-dark',
+                  )}
+                />
+              </MotionReveal>
+            </View>
+          </View>
+        ))}
+      <HeroSub>
+        What blocked trades would have earned or lost. Includes provisional prices and excludes
+        trades without a price. Kept separate from account P&L.
+      </HeroSub>
     </Tile>
   );
 }

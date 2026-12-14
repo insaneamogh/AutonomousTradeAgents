@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Autonomous Trader",
+    "name": "Morrow",
     "slug": "autonomous-trader",
     "version": "0.0.1",
     "orientation": "portrait",
@@ -30,8 +30,8 @@
     },
     "web": {
       "bundler": "metro",
-      "name": "Autonomous Trader",
-      "shortName": "Trader",
+      "name": "Morrow",
+      "shortName": "Morrow",
       "themeColor": "#131314",
       "backgroundColor": "#131314",
       "display": "standalone"

@@ -47,8 +47,8 @@ function assertSecure(url: string): string {
 
 function resolveBaseUrl(): string {
   // 1. Explicit override wins.
-  const fromEnv = process.env.EXPO_PUBLIC_API_URL;
-  if (fromEnv) return assertSecure(fromEnv.replace(/\/+$/, ''));
+  const fromEnv: unknown = process.env.EXPO_PUBLIC_API_URL;
+  if (typeof fromEnv === 'string' && fromEnv) return assertSecure(fromEnv.replace(/\/+$/, ''));
 
   // 2. Production web build: the app is exported statically and served BY
   //    the API itself (FastAPI's SPA catch-all — see apps/api/app/main.py),
@@ -62,9 +62,9 @@ function resolveBaseUrl(): string {
 
   // 3. Use the Expo dev server's host so a physical device can reach the
   //    API at the same LAN IP as the bundler.
-  const debuggerHost =
-    Constants.expoConfig?.hostUri ?? Constants.expoGoConfig?.debuggerHost;
-  if (debuggerHost) {
+  const debuggerHost: unknown = Constants.expoConfig?.hostUri ??
+    (Constants.expoGoConfig as { debuggerHost?: unknown } | null)?.debuggerHost;
+  if (typeof debuggerHost === 'string' && debuggerHost) {
     const host = debuggerHost.split(':')[0];
     if (host && host !== 'localhost' && host !== '127.0.0.1') {
       return assertSecure(`http://${host}:${DEFAULT_PORT}`);

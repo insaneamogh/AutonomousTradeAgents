@@ -2,15 +2,15 @@
  * Button — the workhorse primitive.
  *
  * Variants:
- *   primary       Main CTA. One per screen. Uses `accent-primary`.
+ *   primary       Main CTA. One per screen. Uses `cta`.
  *   secondary     Less critical. Outlined surface.
  *   tertiary      Inline / ghost.
  *   destructive   Sell-everything, disconnect broker, etc. Uses `danger`.
  *
- * Sizes: sm (32pt), md (44pt — default), lg (52pt — hero only).
+ * Sizes: sm (44pt), md (48pt — default), lg (52pt — hero only).
  *
  * IMPORTANT: For the Approve-trade button on the ApprovalCard, use
- * variant="primary" (accent-primary). **Never** import this with a green
+ * variant="primary" (cta). **Never** import this with a green
  * background — green is reserved for fills + P&L per DESIGN.md.
  */
 
@@ -34,26 +34,24 @@ interface ButtonProps {
 }
 
 const VARIANT_CLASSES: Record<Variant, string> = {
-  primary:
-    'bg-accent-primary active:bg-accent-primary-hover dark:bg-accent-primary-dark dark:active:bg-accent-primary-hover-dark',
+  primary: 'bg-cta active:opacity-80 dark:bg-cta-dark',
   secondary:
     'bg-bg-surface-elevated border border-border-strong dark:bg-bg-surface-elevated-dark dark:border-border-strong-dark',
   tertiary: 'bg-transparent',
-  destructive:
-    'bg-danger active:opacity-80 dark:bg-danger-dark',
+  destructive: 'bg-danger active:opacity-80 dark:bg-danger-dark',
 };
 
 const VARIANT_LABEL_CLASSES: Record<Variant, string> = {
-  primary: 'text-white',
+  primary: 'text-cta-label dark:text-cta-label-dark',
   secondary: 'text-text-primary dark:text-text-primary-dark',
   tertiary: 'text-accent-primary dark:text-accent-primary-dark',
   destructive: 'text-white',
 };
 
 const SIZE_CLASSES: Record<Size, string> = {
-  sm: 'h-8 px-3',
-  md: 'h-11 px-4',
-  lg: 'h-[52px] px-6',
+  sm: 'min-h-[44px] px-3 py-2',
+  md: 'min-h-[48px] px-4 py-2',
+  lg: 'min-h-[52px] px-6 py-2',
 };
 
 const SIZE_LABEL_CLASSES: Record<Size, string> = {
@@ -83,7 +81,7 @@ export function Button({
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       testID={testID}
       className={cn(
-        'items-center justify-center rounded-md',
+        'items-center justify-center rounded-full',
         SIZE_CLASSES[size],
         VARIANT_CLASSES[variant],
         fullWidth && 'self-stretch',
@@ -96,7 +94,13 @@ export function Button({
           size="small"
         />
       ) : (
-        <Text className={cn(SIZE_LABEL_CLASSES[size], VARIANT_LABEL_CLASSES[variant])}>
+        <Text
+          className={cn(
+            'text-center font-sans',
+            SIZE_LABEL_CLASSES[size],
+            VARIANT_LABEL_CLASSES[variant],
+          )}
+        >
           {label}
         </Text>
       )}

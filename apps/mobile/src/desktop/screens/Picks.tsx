@@ -5,8 +5,11 @@
  * `useWatchlist` / `useStartCouncilRun` hooks. Nothing new is fetched.
  */
 
+import { decisionText } from '@/lib/decisionText';
+import { CompanyLogo } from '@/components/daybook';
 import { useRef, useState } from 'react';
 
+import { useApprovalWindow } from '@/hooks/useApprovalWindow';
 import { usePendingApprovals } from '@/hooks/useApprovals';
 import { useStartCouncilRun } from '@/hooks/useCouncilRun';
 import { useSymbolSearch } from '@/hooks/useSymbolSearch';
@@ -14,7 +17,7 @@ import { useWatchlist } from '@/hooks/useWatchlist';
 import { runErrorMessage } from '@/lib/api';
 import type { ApprovalProposalDto } from '@app/shared-types';
 
-import { ago, usd } from '../format';
+import { ago, money, currencyOf } from '../format';
 import { useNav } from '../nav';
 import {
   Button,
@@ -54,7 +57,7 @@ export function PicksScreen() {
   return (
     <>
       <PageHead
-        title="Picks"
+        title="Approvals"
         sub="Every proposal the council cleared. Nothing executes until you approve it."
         right={<Pill tone={picks.length > 0 ? 'bull' : 'neutral'}>{picks.length} PENDING</Pill>}
       />
@@ -95,34 +98,36 @@ export function PicksScreen() {
 
 function PickCard({ pick, onOpen }: { pick: ApprovalProposalDto; onOpen: () => void }) {
   const conviction = pick.convictionLevel * 20;
+  const window = useApprovalWindow(pick.expiresAt);
   return (
-    <Card>
-      <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+    <Card variant="hero">
+      <Row style={{ flexWrap:"wrap",justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <Stack gap={4}>
-          <Row gap={10}>
+          <Row gap={10} style={{flexWrap:"wrap"}}>
+            <CompanyLogo symbol={pick.symbol} size={40} />
             <Numeral size={30} weight={600}>
               {pick.symbol}
             </Numeral>
             <Pill tone={pick.side === 'BUY' ? 'bull' : 'bear'}>{pick.side}</Pill>
           </Row>
           <span className="pg-caption">
-            {pick.qty} shares · {pick.orderType === 'LIMIT' && pick.limitPrice ? usd(pick.limitPrice, 2) : 'market'} ·
+            {pick.qty} {pick.isOption ? (pick.contractType || "") + " contracts" : "shares"} · {pick.orderType === 'LIMIT' && pick.limitPrice ? money(pick.limitPrice,currencyOf(pick.symbol),2) : 'market'} ·
             proposed {ago(pick.proposedAt)}
           </span>
         </Stack>
         <Stack gap={6} style={{ alignItems: 'flex-end' }}>
           <ScorePill score={conviction} />
-          <Numeral size={20}>{usd(pick.estimatedNotional)}</Numeral>
+          <Numeral size={20}>{money(pick.estimatedNotional,currencyOf(pick.symbol),2)}</Numeral>
         </Stack>
       </Row>
 
       <p className="pg-body-sm" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-        {pick.rationale}
+        {decisionText(pick.rationale)}
       </p>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 12 }}>
-        <PlanStat label="Stop" value={pick.stopLoss != null ? usd(pick.stopLoss, 2) : '—'} />
-        <PlanStat label="Target" value={pick.targetPrice != null ? usd(pick.targetPrice, 2) : '—'} />
+        <PlanStat label="Stop" value={pick.stopLoss != null ? money(pick.stopLoss,currencyOf(pick.symbol),2) : '—'} />
+        <PlanStat label="Target" value={pick.targetPrice != null ? money(pick.targetPrice,currencyOf(pick.symbol),2) : '—'} />
         <PlanStat label="R:R" value={pick.rMultiple != null ? `${pick.rMultiple.toFixed(2)}R` : '—'} />
         <PlanStat label="Time stop" value={pick.timeStopDays != null ? `${pick.timeStopDays}d` : '—'} />
       </div>
@@ -136,7 +141,7 @@ function PickCard({ pick, onOpen }: { pick: ApprovalProposalDto; onOpen: () => v
       </Stack>
 
       <Row style={{ justifyContent: 'space-between' }}>
-        {pick.expiresAt ? <span className="pg-caption">Auto-declines {ago(pick.expiresAt)}</span> : <span />}
+        {window.label ? <span className="pg-caption">{window.closed ? "Window closed" : `${window.label} left`}</span> : <span />}
         <Button kind="primary" onClick={onOpen} ariaLabel={`Review the ${pick.symbol} pick`}>
           Review pick →
         </Button>

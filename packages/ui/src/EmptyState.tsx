@@ -18,12 +18,12 @@ interface EmptyStateProps {
 
 export function EmptyState({ title, description, ctaLabel, onCta }: EmptyStateProps) {
   return (
-    <View className="items-center justify-center px-6 py-16">
-      <Text className="text-center text-[17px] font-semibold text-text-primary dark:text-text-primary-dark">
+    <View className="items-center justify-center px-4 py-8">
+      <Text className="text-center font-serif text-[26px] leading-[32px] text-text-primary dark:text-text-primary-dark">
         {title}
       </Text>
       {description ? (
-        <Text className="mt-2 max-w-[280px] text-center text-[13px] text-text-secondary dark:text-text-secondary-dark">
+        <Text className="mt-2 max-w-[280px] text-center font-sans text-[15px] leading-[22px] text-text-secondary dark:text-text-secondary-dark">
           {description}
         </Text>
       ) : null}

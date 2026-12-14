@@ -1,5 +1,5 @@
 /**
- * Platinum Glass primitives (STITCH_DESIGN_SYSTEM.md §6).
+ * Daybook web primitives.
  *
  * Plain DOM + the `var(--pg-*)` tokens from `theme.ts`. No raw hex here
  * except the mode-locked score bands, which are behavioural rather than
@@ -103,8 +103,8 @@ export function Label({ children, style }: { children: ReactNode; style?: CSSPro
 /** Card header: caps label on the left, optional accessory on the right. */
 export function CardHead({ label, right }: { label: ReactNode; right?: ReactNode }) {
   return (
-    <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-      <Label>{label}</Label>
+    <Row style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+      <h2 className="pg-h3">{label}</h2>
       {right}
     </Row>
   );
@@ -365,8 +365,7 @@ export function DataStreamInterrupted({
           Data Stream Interrupted
         </h2>
         <p className="pg-body-sm" style={{ maxWidth: 460 }}>
-          The desk lost its uplink to the API. Nothing was executed — the deterministic path refuses to act on a
-          stale read.
+          The latest data is unavailable. Check order status with your broker before retrying a trade.
         </p>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, width: '100%', maxWidth: 460 }}>
@@ -426,7 +425,7 @@ export function StatTile({
   accessory?: ReactNode;
 }) {
   return (
-    <Card variant="dense" style={{ gap: 10, justifyContent: 'space-between' }}>
+    <Card variant="dense" className={"db-stat db-stat--"+tone} style={{ gap: 10, justifyContent: 'space-between' }}>
       <Row style={{ justifyContent: 'space-between' }}>
         <Label>{label}</Label>
         {accessory}
@@ -438,7 +437,7 @@ export function StatTile({
           {value}
         </Numeral>
       )}
-      {loading ? <Skel h={11} w="80%" /> : caption ? <span className="pg-caption pg-truncate">{caption}</span> : null}
+      {loading ? <Skel h={11} w="80%" /> : caption ? <span className="pg-caption">{caption}</span> : null}
     </Card>
   );
 }
@@ -457,8 +456,8 @@ export function PageHead({
   return (
     <Row style={{ justifyContent: 'space-between', alignItems: 'flex-end', gap: 20, flexWrap: 'wrap' }}>
       <Stack gap={6}>
-        <h1 className="pg-h2">{title}</h1>
-        {sub ? <span className="pg-body-sm">{sub}</span> : null}
+        <h1 className="pg-h1">{title}</h1>
+        {sub ? <div className="pg-body-sm">{sub}</div> : null}
       </Stack>
       {right}
     </Row>

@@ -28,7 +28,7 @@ const VARIANT_CLASSES: Record<NonNullable<CardProps['variant']>, string> = {
 
 export function Card({ variant = 'default', className, children, ...rest }: CardProps) {
   return (
-    <View className={cn('rounded-lg p-4', VARIANT_CLASSES[variant], className)} {...rest}>
+    <View className={cn('rounded-[22px] p-4', VARIANT_CLASSES[variant], className)} {...rest}>
       {children}
     </View>
   );

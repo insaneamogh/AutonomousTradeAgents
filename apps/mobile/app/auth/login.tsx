@@ -1,3 +1,6 @@
+import { EmailLinkFlight } from '@/components/daybook/EmailLinkFlight';
+import { Paper } from '@/components/daybook/Paper';
+import { MotionReveal } from '@/components/MotionReveal';
 // Login screen — email input → POST /api/v1/auth/request-login → "check your email".
 //
 // In dev (when the API returns ``devToken`` on the response), we surface a
@@ -40,7 +43,7 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [challenge, setChallenge] = useState<RequestLoginResponse | null>(null);
+  const [challenge, setChallenge] = useState<(RequestLoginResponse & { email: string }) | null>(null);
 
   const { signInAsync: googleSignInAsync } = useGoogleSignIn();
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
@@ -69,15 +72,18 @@ export default function LoginScreen() {
       return;
     }
     setSubmitting(true);
+    const recipient = email.trim();
     try {
       const res = await request<RequestLoginResponse>('/api/v1/auth/request-login', {
         method: 'POST',
-        body: { email: email.trim() },
+        body: { email: recipient },
         skipAuth: true,
       });
-      setChallenge(res);
+      setChallenge({ ...res, email: recipient });
     } catch (err) {
-      setError(authErrorMessage(err, "Couldn't reach the agent server. Make sure the API is running."));
+      setError(
+        authErrorMessage(err, "Couldn't reach the agent server. Make sure the API is running."),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -87,7 +93,7 @@ export default function LoginScreen() {
     if (!challenge?.devToken) return;
     router.push({
       pathname: '/auth/verify',
-      params: { email: email.trim(), token: challenge.devToken },
+      params: { email: challenge.email, token: challenge.devToken },
     });
   }
 
@@ -97,33 +103,42 @@ export default function LoginScreen() {
     // token comes via email / server logs rather than the response body.
     router.push({
       pathname: '/auth/verify',
-      params: { email: email.trim() },
+      params: { email: challenge?.email ?? email.trim() },
     });
   }
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-bg-base dark:bg-bg-base-dark">
+    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1"
       >
         <ScrollView
-          contentContainerClassName="px-6 pt-16 pb-8 gap-6"
+          contentContainerClassName="w-full max-w-[520px] self-center px-5 pt-10 pb-10 gap-5"
           keyboardShouldPersistTaps="handled"
           style={webHideScrollbarStyle}
         >
-          <View className="gap-2">
-            <Text className="text-[28px] font-bold text-text-primary dark:text-text-primary-dark">
+          <MotionReveal>
+            <View className="gap-3 overflow-hidden rounded-[26px] p-6">
+              <Paper tone="blue" />
+              {challenge ? <EmailLinkFlight /> : null}
+              <Text className="font-serif text-[46px] leading-[54px] text-text-primary dark:text-text-primary-dark">
+                Morrow
+              </Text>
+              <Text className="font-sans text-[17px] leading-[24px] text-text-primary dark:text-text-primary-dark">
+                Your accounts, your trading agents and the story behind every decision.
+              </Text>
+            </View>
+          </MotionReveal>
+          <Card variant="default" className="gap-4">
+            <Text className="font-serif text-[29px] text-text-primary dark:text-text-primary-dark">
               Sign in
             </Text>
-            <Text className="text-[15px] leading-[22px] text-text-secondary dark:text-text-secondary-dark">
-              We&apos;ll email you a one-tap login link. No password.
+            <Text className="font-sans text-[15px] leading-[22px] text-text-secondary dark:text-text-secondary-dark">
+              We’ll email you a one-tap login link.
             </Text>
-          </View>
-
-          <Card variant="default" className="gap-4">
             <View className="gap-2">
-              <Text className="text-[11px] font-semibold uppercase tracking-[1.2px] text-text-secondary dark:text-text-secondary-dark">
+              <Text className="font-sans text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
                 Email
               </Text>
               <TextInput
@@ -160,7 +175,7 @@ export default function LoginScreen() {
             />
 
             {error ? (
-              <Text className="text-[13px] leading-[19px] text-danger dark:text-danger-dark">
+              <Text className="font-sans text-[14px] leading-[21px] text-danger dark:text-danger-dark">
                 {error}
               </Text>
             ) : null}
@@ -168,7 +183,7 @@ export default function LoginScreen() {
 
           <View className="flex-row items-center gap-3">
             <View className="h-px flex-1 bg-border-strong dark:bg-border-strong-dark" />
-            <Text className="text-[12px] font-medium uppercase tracking-[1.2px] text-text-tertiary dark:text-text-tertiary-dark">
+            <Text className="font-sans text-[14px] font-medium text-text-tertiary dark:text-text-tertiary-dark">
               or
             </Text>
             <View className="h-px flex-1 bg-border-strong dark:bg-border-strong-dark" />
@@ -181,7 +196,7 @@ export default function LoginScreen() {
               testID="login-google"
             />
             {googleError ? (
-              <Text className="text-[13px] leading-[19px] text-danger dark:text-danger-dark">
+              <Text className="font-sans text-[14px] leading-[21px] text-danger dark:text-danger-dark">
                 {googleError}
               </Text>
             ) : null}
@@ -189,19 +204,21 @@ export default function LoginScreen() {
 
           {challenge ? (
             <Card variant="inset" className="gap-3">
-              <Text className="text-[13px] font-semibold text-text-primary dark:text-text-primary-dark">
+              <Text accessibilityLiveRegion="polite" className="font-sans text-[14px] font-semibold text-text-primary dark:text-text-primary-dark">
                 Check your email
               </Text>
-              <Text className="text-[13px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
-                A magic link is on the way to {email}. Tap it to sign in. It expires in 15 minutes.
+              <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
+                {challenge.devToken
+                  ? `A development login token is ready for ${challenge.email}.`
+                  : `A magic link is on the way to ${challenge.email}. Tap it to sign in.`}
               </Text>
 
               {challenge.devToken ? (
                 <View className="gap-2 pt-2">
-                  <Text className="text-[11px] font-semibold uppercase tracking-[1.2px] text-warning dark:text-warning-dark">
+                  <Text className="font-sans text-[13px] font-semibold text-warning dark:text-warning-dark">
                     Dev mode
                   </Text>
-                  <Text className="text-[12px] leading-[17px] text-text-tertiary dark:text-text-tertiary-dark">
+                  <Text className="font-sans text-[14px] leading-[19px] text-text-tertiary dark:text-text-tertiary-dark">
                     The API returned the token in the response. Continue directly:
                   </Text>
                   <Button
@@ -215,7 +232,7 @@ export default function LoginScreen() {
                 </View>
               ) : (
                 <View className="gap-2 pt-2">
-                  <Text className="text-[12px] leading-[17px] text-text-tertiary dark:text-text-tertiary-dark">
+                  <Text className="font-sans text-[14px] leading-[19px] text-text-tertiary dark:text-text-tertiary-dark">
                     Got the token from your email or the server logs? Enter it manually:
                   </Text>
                   <Button

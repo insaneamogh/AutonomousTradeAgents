@@ -18,16 +18,19 @@
  *  - Built on react-native-gesture-handler + Reanimated 3 (both already
  *    declared in apps/mobile/package.json from Phase 0).
  *  - The deck is "controlled" — the parent maintains the items array
- *    and removes the top item on action. We never mutate items here so
- *    the parent's optimistic-update flow (TanStack Query) stays clean.
+ *    and removes the top item on action. Set awaitAction to keep the card
+ *    visible while the parent waits for confirmation.
  */
 
 import { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated, {
+  FadeInDown,
+  ReduceMotion,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  useReducedMotion,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -56,6 +59,8 @@ interface SwipeDeckProps<T> {
   renderEmpty?: () => React.ReactNode;
   /** Action buttons rendered below the deck. */
   actions: [SwipeAction, SwipeAction, SwipeAction];
+  disabled?: boolean;
+  awaitAction?: boolean;
 }
 
 const SWIPE_THRESHOLD = 100;
@@ -67,16 +72,14 @@ export function SwipeDeck<T>({
   onAction,
   renderEmpty,
   actions,
+  disabled = false,
+  awaitAction = false,
 }: SwipeDeckProps<T>) {
   const top = items[0];
   const next = items[1];
 
   if (!top) {
-    return (
-      <View className="flex-1 items-center justify-center">
-        {renderEmpty?.() ?? null}
-      </View>
-    );
+    return <View className="flex-1 items-center justify-center">{renderEmpty?.() ?? null}</View>;
   }
 
   return (
@@ -92,9 +95,11 @@ export function SwipeDeck<T>({
           item={top}
           onAction={onAction}
           renderItem={renderItem}
+          disabled={disabled}
+          awaitAction={awaitAction}
         />
       </View>
-      <ActionBar actions={actions} onAction={(dir) => onAction(dir, top)} />
+      <ActionBar actions={actions} disabled={disabled} onAction={(dir) => onAction(dir, top)} />
     </View>
   );
 }
@@ -105,11 +110,14 @@ export function SwipeDeck<T>({
 
 interface TopDeckCardProps<T> {
   item: T;
+  disabled: boolean;
+  awaitAction: boolean;
   renderItem: (item: T) => React.ReactNode;
   onAction: (direction: SwipeDirection, item: T) => void;
 }
 
-function TopDeckCard<T>({ item, renderItem, onAction }: TopDeckCardProps<T>) {
+function TopDeckCard<T>({ item, renderItem, onAction, disabled, awaitAction }: TopDeckCardProps<T>) {
+  const reduced = useReducedMotion();
   const tx = useSharedValue(0);
   const ty = useSharedValue(0);
 
@@ -120,19 +128,21 @@ function TopDeckCard<T>({ item, renderItem, onAction }: TopDeckCardProps<T>) {
   const gesture = useMemo(
     () =>
       Gesture.Pan()
+        .enabled(!disabled)
         .onUpdate((e) => {
+          if (reduced) return;
           tx.value = e.translationX;
           ty.value = e.translationY;
         })
         .onEnd((e) => {
           if (Math.abs(e.translationX) > SWIPE_THRESHOLD) {
             const dir: SwipeDirection = e.translationX > 0 ? 'right' : 'left';
-            tx.value = withTiming(e.translationX > 0 ? 600 : -600, { duration: 180 });
-            ty.value = withTiming(e.translationY, { duration: 180 });
+            tx.value = reduced ? 0 : withTiming(awaitAction ? 0 : e.translationX > 0 ? 600 : -600, { duration: 180 });
+            ty.value = reduced ? 0 : withTiming(awaitAction ? 0 : e.translationY, { duration: 180 });
             runOnJS(resolve)(dir);
           } else if (e.translationY < -SWIPE_THRESHOLD) {
-            ty.value = withTiming(-600, { duration: 180 });
-            tx.value = withTiming(e.translationX, { duration: 180 });
+            ty.value = reduced ? 0 : withTiming(awaitAction ? 0 : -600, { duration: 180 });
+            tx.value = reduced ? 0 : withTiming(awaitAction ? 0 : e.translationX, { duration: 180 });
             runOnJS(resolve)('up');
           } else {
             tx.value = withSpring(0);
@@ -140,7 +150,7 @@ function TopDeckCard<T>({ item, renderItem, onAction }: TopDeckCardProps<T>) {
           }
         }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [item],
+    [item, disabled, reduced, awaitAction, onAction],
   );
 
   const animStyle = useAnimatedStyle(() => ({
@@ -156,6 +166,7 @@ function TopDeckCard<T>({ item, renderItem, onAction }: TopDeckCardProps<T>) {
       <Animated.View
         className="absolute inset-x-0 top-0 bottom-0"
         style={animStyle}
+        entering={awaitAction ? FadeInDown.duration(240).reduceMotion(ReduceMotion.System) : undefined}
         accessibilityRole="button"
         accessibilityLabel="Swipe to grade — left for bad, right for good, up to skip"
       >
@@ -169,28 +180,15 @@ function TopDeckCard<T>({ item, renderItem, onAction }: TopDeckCardProps<T>) {
 // Static deck-card surface
 // ─────────────────────────────────────────────────────────────────────
 
-function DeckCard({
-  children,
-  peek = false,
-}: {
-  children: React.ReactNode;
-  peek?: boolean;
-}) {
+function DeckCard({ children, peek = false }: { children: React.ReactNode; peek?: boolean }) {
   return (
     <View
       className={cn(
-        'absolute inset-x-0 top-0 bottom-0 rounded-xl border p-4',
+        'absolute inset-x-0 top-0 bottom-0 overflow-hidden rounded-[24px] border p-4',
         'bg-bg-surface dark:bg-bg-surface-dark',
         'border-border-subtle dark:border-border-subtle-dark',
         peek && 'scale-95 opacity-60',
       )}
-      style={{
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: peek ? 0.04 : 0.12,
-        shadowRadius: 12,
-        elevation: peek ? 1 : 6,
-      }}
     >
       {children}
     </View>
@@ -204,8 +202,10 @@ function DeckCard({
 function ActionBar({
   actions,
   onAction,
+  disabled,
 }: {
   actions: SwipeAction[];
+  disabled: boolean;
   onAction: (direction: SwipeDirection) => void;
 }) {
   return (
@@ -214,27 +214,27 @@ function ActionBar({
         <Pressable
           key={a.direction}
           onPress={() => onAction(a.direction)}
+          disabled={disabled}
+          accessibilityState={{ disabled }}
           accessibilityRole="button"
           accessibilityLabel={a.accessibilityLabel ?? a.label}
           className={cn(
-            'h-12 flex-1 items-center justify-center rounded-md',
-            a.tone === 'gain' &&
-              'bg-gain-subtle dark:bg-gain-subtle-dark',
-            a.tone === 'loss' &&
-              'bg-loss-subtle dark:bg-loss-subtle-dark',
+            'min-h-[50px] flex-1 items-center justify-center rounded-full',
+            disabled && 'opacity-60',
+            a.tone === 'gain' && 'bg-gain-subtle dark:bg-gain-subtle-dark',
+            a.tone === 'loss' && 'bg-loss-subtle dark:bg-loss-subtle-dark',
             a.tone === 'neutral' &&
               'bg-bg-surface-elevated border border-border-strong dark:bg-bg-surface-elevated-dark dark:border-border-strong-dark',
           )}
         >
-          <View className="flex-row items-center gap-2">
+          <View className="flex-row flex-wrap items-center justify-center gap-1">
             {a.icon ? (
               <Text
                 className={cn(
                   'text-[18px]',
                   a.tone === 'gain' && 'text-gain dark:text-gain-dark',
                   a.tone === 'loss' && 'text-loss dark:text-loss-dark',
-                  a.tone === 'neutral' &&
-                    'text-text-primary dark:text-text-primary-dark',
+                  a.tone === 'neutral' && 'text-text-primary dark:text-text-primary-dark',
                 )}
               >
                 {a.icon}
@@ -242,11 +242,10 @@ function ActionBar({
             ) : null}
             <Text
               className={cn(
-                'text-[14px] font-semibold',
+                'font-sans text-[14px] font-semibold',
                 a.tone === 'gain' && 'text-gain dark:text-gain-dark',
                 a.tone === 'loss' && 'text-loss dark:text-loss-dark',
-                a.tone === 'neutral' &&
-                  'text-text-primary dark:text-text-primary-dark',
+                a.tone === 'neutral' && 'text-text-primary dark:text-text-primary-dark',
               )}
             >
               {a.label}

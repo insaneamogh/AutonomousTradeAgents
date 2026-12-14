@@ -23,7 +23,7 @@
  * between an open position closing and the next fetch invalidation below.
  */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
 import type {
   ClosedPositionListResponse,
   ClosePositionResponse,
@@ -50,7 +50,10 @@ export interface ClosedPositionsFilter {
   offset?: number;
 }
 
-export function useClosedPositions(filter: ClosedPositionsFilter = {}) {
+export function useClosedPositions(
+  filter: ClosedPositionsFilter = {},
+  refetchInterval: number | false | ((query: Query<ClosedPositionListResponse>) => number | false) = false,
+) {
   const { symbol, limit = 50, offset = 0 } = filter;
   const params = new URLSearchParams();
   if (symbol) params.set('symbol', symbol);
@@ -59,6 +62,7 @@ export function useClosedPositions(filter: ClosedPositionsFilter = {}) {
 
   return useQuery<ClosedPositionListResponse>({
     queryKey: ['positions', 'history', { symbol, limit, offset }],
+    refetchInterval,
     queryFn: ({ signal }) =>
       request<ClosedPositionListResponse>(
         `/api/v1/positions/history?${params.toString()}`,
@@ -77,8 +81,8 @@ export function useClosePosition() {
         { method: 'POST' },
       ),
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: POSITIONS_KEY });
-      qc.invalidateQueries({ queryKey: ['portfolio'] });
+      void qc.invalidateQueries({ queryKey: POSITIONS_KEY });
+      void qc.invalidateQueries({ queryKey: ['portfolio'] });
       // The decision doesn't get closed_at until order_sync confirms the
       // fill (a later reconciler tick), so this row won't move to history
       // instantly — but invalidating now means the NEXT time the user
@@ -86,7 +90,7 @@ export function useClosePosition() {
       // stale 30s cache for no reason. Not applicable to the unmanaged
       // close below: that path has no decision row to ever gain a
       // closed_at in the first place.
-      qc.invalidateQueries({ queryKey: ['positions', 'history'] });
+      void qc.invalidateQueries({ queryKey: ['positions', 'history'] });
     },
   });
 }
@@ -100,8 +104,8 @@ export function useCloseUnmanagedPosition() {
         { method: 'POST' },
       ),
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: POSITIONS_KEY });
-      qc.invalidateQueries({ queryKey: ['portfolio'] });
+      void qc.invalidateQueries({ queryKey: POSITIONS_KEY });
+      void qc.invalidateQueries({ queryKey: ['portfolio'] });
     },
   });
 }
@@ -118,12 +122,12 @@ export function useFlattenAll() {
     mutationFn: () =>
       request<FlattenAllResponse>('/api/v1/positions/flatten-all', { method: 'POST' }),
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: POSITIONS_KEY });
-      qc.invalidateQueries({ queryKey: ['portfolio'] });
-      qc.invalidateQueries({ queryKey: ['positions', 'history'] });
+      void qc.invalidateQueries({ queryKey: POSITIONS_KEY });
+      void qc.invalidateQueries({ queryKey: ['portfolio'] });
+      void qc.invalidateQueries({ queryKey: ['positions', 'history'] });
       // Consent was revoked server-side; the Settings toggle must not keep
       // showing it armed from cache.
-      qc.invalidateQueries({ queryKey: ['broker', 'connections'] });
+      void qc.invalidateQueries({ queryKey: ['broker', 'connections'] });
     },
   });
 }

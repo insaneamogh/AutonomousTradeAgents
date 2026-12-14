@@ -1,4 +1,10 @@
 /** Home tiles + decision screen states. Hooks mocked; component logic under test. */
+import type * as ButtonModule from '../../../../packages/ui/src/Button';
+import type * as CardModule from '../../../../packages/ui/src/Card';
+import type * as HapticPressableModule from '../../../../packages/ui/src/HapticPressable';
+import type * as EmptyStateModule from '../../../../packages/ui/src/EmptyState';
+import type * as ErrorStateModule from '../../../../packages/ui/src/ErrorState';
+import type * as UtilsModule from '../../../../packages/ui/src/utils';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestRenderer } from 'react-test-renderer';
 
@@ -7,14 +13,13 @@ import { AutonomyTile } from '@/components/home/AutonomyTile';
 import { EquityTile } from '@/components/home/EquityTile';
 
 jest.mock('@app/ui', () => {
-  const dir = '../../../../packages/ui/src/';
   return {
-    ...require(dir + 'Button'),
-    ...require(dir + 'Card'),
-    ...require(dir + 'HapticPressable'),
-    ...require(dir + 'EmptyState'),
-    ...require(dir + 'ErrorState'),
-    ...require(dir + 'utils'),
+    ...jest.requireActual<typeof ButtonModule>('../../../../packages/ui/src/Button'),
+    ...jest.requireActual<typeof CardModule>('../../../../packages/ui/src/Card'),
+    ...jest.requireActual<typeof HapticPressableModule>('../../../../packages/ui/src/HapticPressable'),
+    ...jest.requireActual<typeof EmptyStateModule>('../../../../packages/ui/src/EmptyState'),
+    ...jest.requireActual<typeof ErrorStateModule>('../../../../packages/ui/src/ErrorState'),
+    ...jest.requireActual<typeof UtilsModule>('../../../../packages/ui/src/utils'),
     Skeleton: () => null,
   };
 });
@@ -28,12 +33,10 @@ jest.mock('@/hooks/useAccount');
 jest.mock('@/hooks/useBrokerConnections');
 jest.mock('@/hooks/useDecisionTimeline');
 
-/* eslint-disable @typescript-eslint/no-var-requires */
-const { useAutonomy } = require('@/hooks/useAutonomy') as Record<string, jest.Mock>;
-const { useAccount } = require('@/hooks/useAccount') as Record<string, jest.Mock>;
-const { useBrokerConnections } = require('@/hooks/useBrokerConnections') as Record<string, jest.Mock>;
-const { useDecisionTimeline } = require('@/hooks/useDecisionTimeline') as Record<string, jest.Mock>;
-/* eslint-enable @typescript-eslint/no-var-requires */
+const { useAutonomy } = jest.requireMock<Record<string, jest.Mock>>('@/hooks/useAutonomy');
+const { useAccount } = jest.requireMock<Record<string, jest.Mock>>('@/hooks/useAccount');
+const { useBrokerConnections } = jest.requireMock<Record<string, jest.Mock>>('@/hooks/useBrokerConnections');
+const { useDecisionTimeline } = jest.requireMock<Record<string, jest.Mock>>('@/hooks/useDecisionTimeline');
 
 const mounted: ReactTestRenderer[] = [];
 function render(el: React.ReactElement) {
@@ -65,7 +68,8 @@ describe('AutonomyTile', () => {
     const t = render(<AutonomyTile />);
     expect(text(t)).toContain('BLOCKED');
     expect(text(t)).not.toContain('GLM_API_KEY');
-    act(() => t.root.findByProps({ testID: 'autonomy-toggle' }).props.onPress());
+    const { onPress } = t.root.findByProps({ testID: 'autonomy-toggle' }).props as { onPress: () => void };
+    act(() => onPress());
     expect(text(t)).toContain('set GLM_API_KEY on Railway');
   });
 
@@ -73,6 +77,26 @@ describe('AutonomyTile', () => {
     useAutonomy.mockReturnValue({ data: undefined, isLoading: false, isError: true });
     const t = render(<AutonomyTile />);
     expect(text(t)).toContain('Status unavailable');
+  });
+
+  it('shows the routing order and reveals observed provider failures in the checklist', () => {
+    useAutonomy.mockReturnValue({
+      data: {
+        ...blocked,
+        checks: [
+          { id: 'llm', label: 'Model routing', ok: true, severity: 'info', detail: 'Hybrid model order: OpenAI → Gemini.', fix: null },
+          { id: 'model_openai', label: 'OpenAI', ok: false, severity: 'warning', detail: 'Latest model call was rate limited.', fix: null },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+    });
+    const tile = render(<AutonomyTile />);
+    expect(text(tile)).toContain('Hybrid model order: OpenAI → Gemini.');
+    expect(text(tile)).not.toContain('rate limited');
+    const { onPress } = tile.root.findByProps({ testID: 'autonomy-toggle' }).props as { onPress: () => void };
+    act(() => onPress());
+    expect(text(tile)).toContain('Latest model call was rate limited.');
   });
 });
 

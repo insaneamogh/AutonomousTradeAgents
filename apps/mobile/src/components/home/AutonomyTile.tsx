@@ -44,6 +44,7 @@ export function AutonomyTile() {
 
   const v = VERDICT[data.state] ?? { word: String(data.state).toUpperCase(), tone: '' };
   const checks = data.checks ?? [];
+  const modelRouting = checks.find((c) => c.id === 'llm');
   const failing = checks.filter((c) => !c.ok).length;
 
   return (
@@ -66,6 +67,11 @@ export function AutonomyTile() {
         <Text className="text-[13px] leading-[18px] text-text-secondary dark:text-text-secondary-dark">
           {data.headline}
         </Text>
+        {!open && modelRouting && (
+          <Text className="text-[12px] text-text-secondary dark:text-text-secondary-dark">
+            {modelRouting.detail}
+          </Text>
+        )}
         <Text className="text-[11px] text-text-tertiary dark:text-text-tertiary-dark">
           {failing > 0 ? `${failing} of ${checks.length} checks failing` : `${checks.length} checks ok`}
           {open ? ' · tap to hide' : ' · tap for checklist'}

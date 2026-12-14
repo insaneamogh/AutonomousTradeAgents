@@ -1,5 +1,7 @@
+import {MarketScan} from '@/components/daybook/AgentProgress';
 /** Strategies — per-strategy performance from the Reflection ledger. */
 
+import { StrategyLab } from '@/components/daybook';
 import { useStrategiesPerformance } from '@/hooks/useStrategiesPerformance';
 
 import { ago, signedPct, signedUsd, tone } from '../format';
@@ -25,13 +27,20 @@ export function StrategiesScreen() {
   const perf = useStrategiesPerformance(30);
   const { go } = useNav();
 
+  const tools = (
+    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 360px),1fr))',alignItems:'start',gap:24}}>
+      <MarketScan />
+      <StrategyLab />
+    </div>
+  );
+
   if (perf.isError) {
     return (
-      <DataStreamInterrupted
+      <>{tools}<DataStreamInterrupted
         code="STRATEGIES_READ_FAILED"
         node="api · /v1/strategies/performance"
         onRetry={() => void perf.refetch()}
-      />
+      /></>
     );
   }
 
@@ -45,11 +54,12 @@ export function StrategiesScreen() {
   return (
     <>
       <PageHead
-        title="Strategies"
-        sub="Confidence is earned: the Reflection loop moves it, not the model’s self-report."
+        title="Agents"
+        sub="Review the trades each strategy selected and how its confidence changed after closing."
         right={<Pill>{perf.data ? `${perf.data.windowDays}D WINDOW` : '30D WINDOW'}</Pill>}
       />
 
+      {tools}
       <div className="pg-grid pg-fade-up">
         <Cell span={3}>
           <StatTile label="Strategies" value={String(rows.length)} loading={perf.isLoading} caption="Registered and eligible" />
@@ -90,7 +100,7 @@ export function StrategiesScreen() {
           <Cell span={12}>
             <Card>
               <CardHead label="Per-strategy performance" />
-              <SkelRows rows={5} h={22} />
+              {perf.isLoading ? <SkelRows rows={5} h={22} /> : <p>No strategies have reported results yet.</p>}
             </Card>
           </Cell>
         ) : (
@@ -102,7 +112,6 @@ export function StrategiesScreen() {
                     <span className="pg-h3" style={{ fontSize: 18 }}>
                       {s.displayName}
                     </span>
-                    <span className="pg-caption pg-num">{s.strategyId}</span>
                   </Stack>
                   <Pill tone={s.realizedPnl > 0 ? 'bull' : s.realizedPnl < 0 ? 'bear' : 'neutral'}>
                     {signedUsd(s.realizedPnl)}

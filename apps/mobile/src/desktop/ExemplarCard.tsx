@@ -18,10 +18,12 @@
  * the elapsed trading-day count, not something to compute separately.
  */
 
+import { decisionText } from '@/lib/decisionText';
+import type { VetoRuleDto } from '@app/shared-types';
 import { useVetoExemplar } from '@/hooks/useInsights';
 import { ApiError } from '@/lib/api';
 
-import { ago, ruleLabel, usd } from './format';
+import { ago, ruleLabel, money, signedMoney } from './format';
 import { Button, Card, CardHead, Label, Pill, Row, SkelRows, Stack } from './primitives';
 import type { Tone } from './primitives';
 
@@ -31,14 +33,20 @@ function wouldHaveTone(ghostPnl: number): Tone {
   return 'neutral';
 }
 
-function wouldHaveVerdict(ghostPnl: number, preventedLossUsd: number): string {
-  if (ghostPnl < 0) return `That refusal saved ${usd(preventedLossUsd)}.`;
-  if (ghostPnl > 0) return `That refusal would have made ${usd(ghostPnl)}.`;
+function wouldHaveVerdict(ghostPnl: number, preventedLossUsd: number, currency: 'USD' | 'INR'): string {
+  if (ghostPnl < 0) return `That refusal saved ${money(preventedLossUsd,currency)}.`;
+  if (ghostPnl > 0) return `That refusal would have made ${money(ghostPnl,currency)}.`;
   return 'That refusal was a wash.';
 }
 
-export function ExemplarCard({ rule, onClose }: { rule: string; onClose: () => void }) {
-  const exemplar = useVetoExemplar(rule);
+export function ExemplarCard({ rule, onClose, market = 'US', aggregate }: {
+  rule: string;
+  onClose: () => void;
+  market?: 'US' | 'IN';
+  aggregate?: VetoRuleDto;
+}) {
+  const exemplar = useVetoExemplar(rule,market,30);
+  const currency = market === 'IN' ? 'INR' : 'USD';
   const d = exemplar.data;
   // The real endpoint's ONLY "nothing to show" signal is a 404 (see the
   // module docstring) — never a data shape with found:false. Any OTHER
@@ -50,7 +58,7 @@ export function ExemplarCard({ rule, onClose }: { rule: string; onClose: () => v
   return (
     <Card>
       <CardHead
-        label="Story trade"
+        label="Blocked trade"
         right={
           <Button size="sm" kind="ghost" onClick={onClose} ariaLabel="Close the story trade">
             Close
@@ -62,10 +70,14 @@ export function ExemplarCard({ rule, onClose }: { rule: string; onClose: () => v
       ) : notFinalizedYet ? (
         <div className="pg-empty">
           <p className="pg-empty-title">No finalized refusal yet</p>
-          <p className="pg-empty-body">
-            Every {ruleLabel(rule)} refusal in this window is still marking. Check back once a ghost
-            finalizes.
-          </p>
+          {aggregate?.markedPnl != null ? (
+            <p className="pg-body-sm">
+              {signedMoney(aggregate.markedPnl, currency)} marked so far across this rule.
+            </p>
+          ) : (
+            <p className="pg-empty-body">A final hypothetical outcome is still unavailable for {ruleLabel(rule)}.</p>
+          )}
+          <Button size="sm" onClick={() => void exemplar.refetch()}>Check for final mark</Button>
         </div>
       ) : exemplar.isError || !d ? (
         <div className="pg-empty">
@@ -75,7 +87,14 @@ export function ExemplarCard({ rule, onClose }: { rule: string; onClose: () => v
           </p>
         </div>
       ) : (
+        <div className="pg-fade-up" key={d.decisionId}>
         <Stack gap={14}>
+          <Card variant="hero" className="db-outcome-card db-outcome-card--ghost">
+            <CardHead label="Hypothetical result" right={<Pill>Final</Pill>} />
+            <strong className="pg-h2 pg-num">{signedMoney(d.ghostPnl, currency, 2)}</strong>
+            <div className="db-review-progress" aria-hidden="true"><div className="pg-bar"><i style={{ width: '100%' }} /></div></div>
+            <span className="pg-caption">{d.horizonDays} trading days · {ruleLabel(d.rule)}</span>
+          </Card>
           <Stack gap={4}>
             <Row gap={8} style={{ flexWrap: 'wrap' }}>
               <span className="pg-num" style={{ fontSize: 16, fontWeight: 600 }}>
@@ -87,28 +106,27 @@ export function ExemplarCard({ rule, onClose }: { rule: string; onClose: () => v
           </Stack>
 
           <p className="pg-body-sm">
-            The council wanted {d.qty} contract{d.qty === 1 ? '' : 's'} at {usd(d.entryPrice, 2)}
-            {d.estimatedNotional != null ? <> ({usd(d.estimatedNotional)})</> : null}.
+            The council wanted {d.qty} {d.isOption ? (d.qty === 1 ? 'contract' : 'contracts') : (d.qty === 1 ? 'share' : 'shares')} at {money(d.entryPrice,currency,2)}
+            {d.estimatedNotional != null ? <> ({money(d.estimatedNotional,currency)})</> : null}.
           </p>
 
           {d.bullCase ? (
             <Stack gap={4}>
               <Label>Bull case</Label>
-              <p className="pg-body-sm">{d.bullCase}</p>
+              <p className="pg-body-sm">{decisionText(d.bullCase)}</p>
             </Stack>
           ) : null}
 
           {d.bearCase ? (
             <Stack gap={4}>
               <Label>Bear case</Label>
-              <p className="pg-body-sm">{d.bearCase}</p>
+              <p className="pg-body-sm">{decisionText(d.bearCase)}</p>
             </Stack>
           ) : null}
 
           {d.lastPrice != null ? (
             <p className="pg-body-sm">
-              {d.horizonDays} session{d.horizonDays === 1 ? '' : 's'} later, the contract was worth{' '}
-              <span className="pg-num">{usd(d.lastPrice, 2)}</span>.
+              Entry to final mark · <span className="pg-num">{money(d.entryPrice, currency, 2)} → {money(d.lastPrice,currency,2)}</span>
             </p>
           ) : null}
 
@@ -118,11 +136,13 @@ export function ExemplarCard({ rule, onClose }: { rule: string; onClose: () => v
                 {d.ghostPnl < 0 ? 'SAVED' : d.ghostPnl > 0 ? 'MISSED' : 'EVEN'}
               </Pill>
               <span style={{ fontWeight: 600, fontSize: 13 }}>
-                {wouldHaveVerdict(d.ghostPnl, d.preventedLossUsd)}
+                {wouldHaveVerdict(d.ghostPnl, d.preventedLossUsd,currency)}
               </span>
             </Row>
+            <p className="pg-caption" style={{ marginTop: 6 }}>Separate from realized account P&L.</p>
           </div>
         </Stack>
+        </div>
       )}
     </Card>
   );

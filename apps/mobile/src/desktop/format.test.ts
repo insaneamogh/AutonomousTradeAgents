@@ -16,6 +16,7 @@
  */
 import {
   currencyOf,
+  flattenSummary,
   emptyBucketCaption,
   ghostSideUsd,
   money,
@@ -200,8 +201,6 @@ describe('emptyBucketCaption', () => {
 });
 
 describe('flattenSummary', () => {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { flattenSummary } = require('./format') as typeof import('./format');
 
   it('names what is still open and why', () => {
     expect(

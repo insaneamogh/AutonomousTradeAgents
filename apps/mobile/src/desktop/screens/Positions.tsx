@@ -1,14 +1,15 @@
 /** Positions / portfolio — open agent-managed holdings + manual close +
  * closed-position history (what was opened, closed, and what it realized). */
 
+import { CompanyLogo } from '@/components/daybook';
 import { useAccount } from '@/hooks/useAccount';
 import {
   useCloseUnmanagedPosition,
-  useClosedPositions,
   useClosePosition,
   useFlattenAll,
   useOpenPositions,
 } from '@/hooks/usePositions';
+import { useCloseReview } from '@/hooks/useCloseReview';
 import { runErrorMessage } from '@/lib/api';
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
 import type { ClosedPositionDto, OpenPositionDto } from '@app/shared-types';
@@ -29,6 +30,7 @@ import {
   Stack,
   StatTile,
 } from '../primitives';
+import { useNav } from '../nav';
 import { TimelineCard } from '../TradeBiography';
 import { useState } from 'react';
 
@@ -69,7 +71,8 @@ function closeReasonLabel(reason: string | null): string {
 export function PositionsScreen() {
   const [view, setView] = useState<'open' | 'closed'>('open');
   const positions = useOpenPositions();
-  const closedQuery = useClosedPositions({ limit: 100 });
+  const closeReview = useCloseReview();
+  const closedQuery = closeReview.history;
   const account = useAccount();
   const close = useClosePosition();
   const closeUnmanaged = useCloseUnmanagedPosition();
@@ -87,7 +90,13 @@ export function PositionsScreen() {
       ? `Cancel the working ${p.symbol} order? This cancels it at the broker before it fills — nothing was ever bought or sold.`
       : `Close ${p.qty} ${p.symbol} now? This places a market sell through the same risk checks the agent uses. Resting stop/target orders are cancelled first.`;
     if (!window.confirm(message)) return;
-    close.mutate(p.decisionId!);
+    if (p.decisionId == null) return;
+    const decisionId = p.decisionId;
+    close.mutate(decisionId, {
+      onSuccess: (response) => {
+        if (response.closed && !pending) closeReview.follow(decisionId, p.symbol);
+      },
+    });
   };
 
   const confirmAndCloseUnmanaged = (p: OpenPositionDto) => {
@@ -130,13 +139,13 @@ export function PositionsScreen() {
     );
   }
 
-  const rows = positions.data ?? [];
+  const rows = (positions.data ?? []).filter((position) => position.decisionId !== closeReview.result?.decisionId);
   const closedRows = closedQuery.data?.positions ?? [];
-  const acct = account.data;
+  const acct = account.data?.status !== 'connected' || account.data.snapshotPending ? undefined : account.data;
   // The tiles show one broker's book, in its currency. Dollars and rupees
   // are never added together: the other currency's unrealised P&L is a
   // caption, not part of the sum.
-  const cur = acct?.currency ?? 'USD';
+  const cur = account.data?.currency ?? 'USD';
   const unrealized = rows
     .filter((p) => currencyOf(p.symbol) === cur)
     .reduce((sum, p) => sum + (p.unrealizedPnl ?? 0), 0);
@@ -147,7 +156,7 @@ export function PositionsScreen() {
   return (
     <>
       <PageHead
-        title="Positions"
+        title="Portfolio"
         sub={
           view === 'closed'
             ? 'What was opened, closed, and what it realized.'
@@ -156,7 +165,7 @@ export function PositionsScreen() {
               : 'Everything the agent is holding, and who owns each exit.'
         }
         right={
-          <Row gap={8}>
+          <Row gap={8} style={{flexWrap:"wrap"}}>
             <Button
               size="sm"
               kind={view === 'open' ? 'primary' : 'ghost'}
@@ -196,6 +205,24 @@ export function PositionsScreen() {
         }
       />
 
+      {closeReview.result ? (
+        <ClosedTradeReview key={closeReview.result.decisionId} position={closeReview.result} />
+      ) : closeReview.submitted ? (
+        <Card variant="dense">
+          <Label>{closeReview.submitted.symbol} · Close submitted</Label>
+          <p className="pg-body-sm" role="status">
+            {closedQuery.isError
+              ? 'Couldn’t check the closed-position history.'
+              : closeReview.checking
+                ? 'Waiting for broker confirmation.'
+                : 'A confirmed close is still unavailable. Check history for the latest status.'}
+          </p>
+          {!closeReview.checking || closedQuery.isError ? (
+            <Button size="sm" onClick={() => void closedQuery.refetch()}>Check for confirmation</Button>
+          ) : null}
+        </Card>
+      ) : null}
+
       <div className="pg-grid pg-fade-up">
         {flattenNote ? (
           <Cell span={12}>
@@ -205,7 +232,7 @@ export function PositionsScreen() {
           </Cell>
         ) : null}
         <Cell span={3}>
-          <StatTile label="Equity" value={acct ? money(acct.equity, cur) : '—'} caption={acct?.brokerName} loading={account.isLoading} />
+          <StatTile label="Equity" value={acct ? money(acct.equity, cur) : '—'} caption={account.data?.snapshotPending ? 'Awaiting first broker sync' : acct?.brokerName} loading={account.isLoading} />
         </Cell>
         <Cell span={3}>
           <StatTile
@@ -243,7 +270,7 @@ export function PositionsScreen() {
                 <div className="pg-empty">
                   <p className="pg-empty-title">Nothing closed yet</p>
                   <p className="pg-empty-body">
-                    Once a position closes — by the agent, by you, or directly at Alpaca — it
+                    Once a position closes — by the agent, by you, or directly at the broker — it
                     shows here with what it realized.
                   </p>
                 </div>
@@ -270,6 +297,7 @@ export function PositionsScreen() {
                           <td>
                             <Stack gap={2}>
                               <Row gap={8}>
+                                <CompanyLogo symbol={p.symbol} size={32} />
                                 <Numeral size={15} weight={600}>
                                   {p.isOption
                                     ? `${p.symbol} $${p.strike?.toFixed(2) ?? '—'} ${(p.contractType ?? '').toUpperCase()}`
@@ -315,7 +343,7 @@ export function PositionsScreen() {
                           </td>
                           <td className="pg-num-right">
                             <span className={p.realizedPnl != null && p.realizedPnl < 0 ? 'pg-bear' : 'pg-bull'}>
-                              {signedMoney(p.realizedPnl, currencyOf(p.symbol))}
+                              {signedMoney(p.realizedPnl, currencyOf(p.symbol), 2)}
                             </span>
                           </td>
                           <td>
@@ -373,7 +401,8 @@ export function PositionsScreen() {
                       <td>
                         <Stack gap={2}>
                           <Row gap={8}>
-                            <Numeral size={15} weight={600}>
+                            <CompanyLogo symbol={p.symbol} size={32} />
+                                <Numeral size={15} weight={600}>
                               {p.isOption
                                 ? `${p.symbol} $${p.strike?.toFixed(2) ?? '—'} ${(p.contractType ?? '').toUpperCase()}`
                                 : p.symbol}
@@ -433,7 +462,7 @@ export function PositionsScreen() {
                             size="sm"
                             kind={p.status === 'pending_fill' ? 'secondary' : 'primary'}
                             onClick={() => confirmAndClose(p)}
-                            disabled={close.isPending || isDemo}
+                            disabled={close.isPending || isDemo || (closeReview.checking && closeReview.submitted?.decisionId === p.decisionId)}
                             title={isDemo ? DEMO_DISABLED_REASON : undefined}
                             ariaLabel={
                               p.status === 'pending_fill'
@@ -485,6 +514,9 @@ export function PositionsScreen() {
 
         {selected ? (
           <Cell span={4}>
+            {view === 'closed' && closedRows.find((p) => p.decisionId === selected) ? (
+              <ReviewLink decisionId={selected} />
+            ) : null}
             <TimelineCard decisionId={selected} onClose={() => setSelected(null)} />
           </Cell>
         ) : null}
@@ -514,3 +546,41 @@ function closeErrorMessage(err: unknown): string {
   return runErrorMessage(err);
 }
 
+
+function ReviewLink({ decisionId }: { decisionId: string }) {
+  const { go } = useNav();
+  return <Button kind="primary" onClick={() => go({ name: 'review', decisionId })}>Review decision</Button>;
+}
+
+function ClosedTradeReview({ position }: { position: ClosedPositionDto }) {
+  const currency = currencyOf(position.symbol);
+  return (
+    <div className="pg-grid pg-fade-up" style={{ marginBottom: 16 }}>
+      <Cell span={6}>
+        <Card variant="hero" className="db-outcome-card db-outcome-card--closed">
+          <CardHead label={position.symbol} right={<Pill>Closed</Pill>} />
+          <Row gap={10}><CompanyLogo symbol={position.symbol} size={36} /><Label>Gross realized P&L</Label></Row>
+          <Numeral size={34}>{signedMoney(position.realizedPnl, currency, 2)}</Numeral>
+          <p className="pg-caption">{position.qty} {position.isOption ? 'contracts' : 'shares'} · Confirmed {new Date(position.closedAt).toLocaleString()}</p>
+        </Card>
+      </Cell>
+      <Cell span={6}>
+        <Card>
+          <CardHead label="Trade review" />
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Stack gap={4}><Label>Entry</Label><Numeral size={22}>{position.avgEntryPrice == null ? '—' : money(position.avgEntryPrice, currency, 2)}</Numeral></Stack>
+            <Stack gap={4}><Label>Exit {position.exitPriceSource === 'estimated_from_pnl' ? '(est.)' : ''}</Label><Numeral size={22}>{position.exitPrice == null ? '—' : money(position.exitPrice, currency, 2)}</Numeral></Stack>
+          </Row>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Label>Exit reason</Label><span className="pg-body-sm">{closeReasonLabel(position.closeReason)}</span>
+          </Row>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Label>Gross realized P&L</Label><Numeral size={16} tone={tone(position.realizedPnl)}>{signedMoney(position.realizedPnl, currency, 2)}</Numeral>
+          </Row>
+          <p className="pg-caption">Fees unavailable</p>
+          <ReviewLink decisionId={position.decisionId} />
+        </Card>
+      </Cell>
+    </div>
+  );
+}

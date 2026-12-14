@@ -23,6 +23,7 @@
  * Google Cloud OAuth client) this hook can't set up on its own.
  */
 
+import {useQuery} from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { Platform } from 'react-native';
 import * as AuthSession from 'expo-auth-session';
@@ -47,12 +48,6 @@ interface IssuedTokensResponse {
   refreshExpiresInSeconds: number;
 }
 
-/** `process.env[name]` narrowed to a definite `string` (never the literal `'undefined'`). */
-function envString(name: string): string {
-  const value: unknown = process.env[name];
-  return typeof value === 'string' ? value : '';
-}
-
 /**
  * Google issues a SEPARATE OAuth client id per platform for one logical
  * app. An empty string (not configured yet for this platform) is handled
@@ -60,9 +55,9 @@ function envString(name: string): string {
  * authorize an empty client id.
  */
 function resolveClientId(): string {
-  if (Platform.OS === 'ios') return envString('EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID');
-  if (Platform.OS === 'android') return envString('EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID');
-  return envString('EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID');
+  if (Platform.OS === 'ios') return process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? '';
+  if (Platform.OS === 'android') return process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID ?? '';
+  return process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '';
 }
 
 export interface UseGoogleSignInResult {
@@ -82,7 +77,14 @@ export function useGoogleSignIn(): UseGoogleSignInResult {
     () => AuthSession.makeRedirectUri({ scheme: 'autotrader', path: 'auth/google/callback' }),
     [],
   );
-  const discovery = AuthSession.useAutoDiscovery(GOOGLE_DISCOVERY_ISSUER);
+  // A failed optional identity-provider lookup must not interrupt email sign-in.
+  const {data: discovery = null} = useQuery({
+    queryKey: ['google-discovery', GOOGLE_DISCOVERY_ISSUER],
+    queryFn: () => AuthSession.resolveDiscoveryAsync(GOOGLE_DISCOVERY_ISSUER),
+    enabled: !!clientId,
+    staleTime: 3600000,
+    retry: 1,
+  });
 
   const [authRequest, , promptAsync] = AuthSession.useAuthRequest(
     {

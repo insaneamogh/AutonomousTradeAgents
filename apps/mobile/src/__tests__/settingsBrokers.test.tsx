@@ -3,6 +3,13 @@
  * Hooks are mocked; the screen's own state logic is what is under test.
  * (Lives outside app/ so expo-router does not treat it as a route.)
  */
+import type * as ButtonModule from '../../../../packages/ui/src/Button';
+import type * as CardModule from '../../../../packages/ui/src/Card';
+import type * as ToggleModule from '../../../../packages/ui/src/Toggle';
+import type * as HapticPressableModule from '../../../../packages/ui/src/HapticPressable';
+import type * as EmptyStateModule from '../../../../packages/ui/src/EmptyState';
+import type * as ErrorStateModule from '../../../../packages/ui/src/ErrorState';
+import type * as UtilsModule from '../../../../packages/ui/src/utils';
 import { AppState, Linking } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -12,15 +19,14 @@ import { BrokersCard, TradingModeCard } from '../../app/(tabs)/settings';
 // The @app/ui barrel pulls in reanimated + gesture-handler (native worklets),
 // which this environment can't initialise. Load only the primitives used.
 jest.mock('@app/ui', () => {
-  const dir = '../../../../packages/ui/src/';
   return {
-    ...require(dir + 'Button'),
-    ...require(dir + 'Card'),
-    ...require(dir + 'Toggle'),
-    ...require(dir + 'HapticPressable'),
-    ...require(dir + 'EmptyState'),
-    ...require(dir + 'ErrorState'),
-    ...require(dir + 'utils'),
+    ...jest.requireActual<typeof ButtonModule>('../../../../packages/ui/src/Button'),
+    ...jest.requireActual<typeof CardModule>('../../../../packages/ui/src/Card'),
+    ...jest.requireActual<typeof ToggleModule>('../../../../packages/ui/src/Toggle'),
+    ...jest.requireActual<typeof HapticPressableModule>('../../../../packages/ui/src/HapticPressable'),
+    ...jest.requireActual<typeof EmptyStateModule>('../../../../packages/ui/src/EmptyState'),
+    ...jest.requireActual<typeof ErrorStateModule>('../../../../packages/ui/src/ErrorState'),
+    ...jest.requireActual<typeof UtilsModule>('../../../../packages/ui/src/utils'),
     Skeleton: () => null,
   };
 });
@@ -28,6 +34,7 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn(), back: jes
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
 jest.mock('@/hooks/usePushRegistration', () => ({ revokeRegisteredDevice: jest.fn() }));
 jest.mock('@/hooks/useBrokerConnections');
+jest.mock('@/hooks/useAccount');
 jest.mock('@/hooks/useTradingMode', () => ({
   LIVE_CONFIRM_PHRASE: 'ENABLE LIVE TRADING',
   useTradingMode: jest.fn(),
@@ -38,10 +45,9 @@ jest.mock('@/lib/demoSession', () => ({
   useIsDemoSession: jest.fn(() => false),
 }));
 
-/* eslint-disable @typescript-eslint/no-var-requires */
-const bc = require('@/hooks/useBrokerConnections') as Record<string, jest.Mock>;
-const tmHooks = require('@/hooks/useTradingMode') as Record<string, jest.Mock>;
-/* eslint-enable @typescript-eslint/no-var-requires */
+const { useAccount } = jest.requireMock<{ useAccount: jest.Mock }>('@/hooks/useAccount');
+const bc = jest.requireMock<Record<string, jest.Mock>>('@/hooks/useBrokerConnections');
+const tmHooks = jest.requireMock<Record<string, jest.Mock>>('@/hooks/useTradingMode');
 
 const baseConn = {
   id: 'c1',
@@ -90,10 +96,16 @@ afterEach(() => {
 
 const text = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON());
 const byId = (tree: ReactTestRenderer, id: string) => tree.root.findByProps({ testID: id });
+const press = (tree: ReactTestRenderer, id: string) =>
+  (byId(tree, id).props as { onPress: () => unknown }).onPress();
+const changeText = (tree: ReactTestRenderer, id: string, value: string) =>
+  (byId(tree, id).props as { onChangeText: (text: string) => void }).onChangeText(value);
+
 const has = (tree: ReactTestRenderer, id: string) => tree.root.findAllByProps({ testID: id }).length > 0;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  useAccount.mockReturnValue({ data: undefined, refetch });
   bc.useBrokerCatalog.mockReturnValue({ data: undefined, isError: true });
   bc.useRevokeBrokerConnection.mockReturnValue({ mutate: jest.fn(), isPending: false });
   bc.useVerifyBrokerConnection.mockReturnValue({ mutateAsync: verifyAsync, isPending: false });
@@ -121,13 +133,13 @@ describe('BrokersCard', () => {
 
     const tree = render(<BrokersCard />);
     await act(async () => {
-      byId(tree, 'connect-alpaca-paper').props.onPress();
+      await press(tree, 'connect-alpaca-paper');
     });
     expect(text(tree)).toContain('Waiting for browser');
     expect(byId(tree, 'connect-alpaca-paper').props.disabled).toBe(true);
     expect(has(tree, 'cancel-alpaca-pending')).toBe(true);
 
-    await act(async () => {
+    act(() => {
       handler?.('active');
     });
     expect(text(tree)).not.toContain('Waiting for browser');
@@ -139,10 +151,10 @@ describe('BrokersCard', () => {
     setConnections([]);
     const tree = render(<BrokersCard />);
     await act(async () => {
-      byId(tree, 'connect-alpaca-paper').props.onPress();
+      await press(tree, 'connect-alpaca-paper');
     });
     act(() => {
-      byId(tree, 'cancel-alpaca-pending').props.onPress();
+      press(tree, 'cancel-alpaca-pending');
     });
     expect(text(tree)).not.toContain('Waiting for browser');
   });
@@ -153,6 +165,31 @@ describe('BrokersCard', () => {
     expect(text(tree)).toContain('Session expired');
     expect(has(tree, 'reconnect-zerodha')).toBe(true);
     expect(has(tree, 'broker-status-ok-zerodha')).toBe(false);
+  });
+
+  it('reveals cash and open positions from the matched account snapshot together', () => {
+    setConnections([baseConn]);
+    const data = {
+      connectionId: baseConn.id, status: 'connected', currency: 'USD', isPaper: true,
+      capturedAt: '2026-09-01T00:01:00Z', equity: 2450, cash: 1000, buyingPower: 3000,
+      openPositions: 2,
+    };
+    useAccount.mockReturnValue({ data: { ...data, snapshotPending: true }, refetch });
+    const tree = render(<BrokersCard />);
+    expect(text(tree)).toContain('Balance pending');
+    expect(text(tree)).not.toContain('$2,450.00');
+    expect(text(tree)).not.toContain('Positions received');
+
+    useAccount.mockReturnValue({ data, refetch });
+    act(() => tree.update(<BrokersCard />));
+    expect(text(tree)).toContain('$2,450.00');
+    expect(text(tree)).toContain('$1,000.00');
+    expect(text(tree)).toContain('Positions received');
+
+    setConnections([{ ...baseConn, needsReconnect: true }]);
+    act(() => tree.update(<BrokersCard />));
+    expect(text(tree)).toContain('Balance unavailable');
+    expect(text(tree)).not.toContain('$2,450.00');
   });
 
   it('a healthy connection shows the green dot and no Reconnect', () => {
@@ -167,7 +204,7 @@ describe('BrokersCard', () => {
     verifyAsync.mockResolvedValue({ ok: false, error: 'Invalid API key', currency: 'USD' });
     const tree = render(<BrokersCard />);
     await act(async () => {
-      await byId(tree, 'verify-alpaca').props.onPress();
+      await press(tree, 'verify-alpaca');
     });
     expect(text(tree)).toContain('Invalid API key');
   });
@@ -177,7 +214,7 @@ describe('BrokersCard', () => {
     verifyAsync.mockResolvedValue({ ok: true, equity: 123456.5, buyingPower: 5000, currency: 'INR', error: null });
     const tree = render(<BrokersCard />);
     await act(async () => {
-      await byId(tree, 'verify-zerodha').props.onPress();
+      await press(tree, 'verify-zerodha');
     });
     const out = text(tree);
     expect(out).toContain('₹1,23,456.50');
@@ -237,19 +274,19 @@ describe('TradingModeCard', () => {
     mode();
     const tree = render(<TradingModeCard />);
     act(() => {
-      byId(tree, 'trading-mode-to-live').props.onPress();
+      press(tree, 'trading-mode-to-live');
     });
     expect(byId(tree, 'trading-mode-confirm-live').props.disabled).toBe(true);
     act(() => {
-      byId(tree, 'trading-mode-phrase').props.onChangeText('enable live trading');
+      changeText(tree, 'trading-mode-phrase', 'enable live trading');
     });
     expect(byId(tree, 'trading-mode-confirm-live').props.disabled).toBe(true);
     act(() => {
-      byId(tree, 'trading-mode-phrase').props.onChangeText('ENABLE LIVE TRADING');
+      changeText(tree, 'trading-mode-phrase', 'ENABLE LIVE TRADING');
     });
     expect(byId(tree, 'trading-mode-confirm-live').props.disabled).toBe(false);
     act(() => {
-      byId(tree, 'trading-mode-confirm-live').props.onPress();
+      press(tree, 'trading-mode-confirm-live');
     });
     expect(mutate).toHaveBeenCalledWith({ mode: 'live', confirm: 'ENABLE LIVE TRADING' }, expect.anything());
   });

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { GhostSummaryResponse, VetoExemplarResponse, VetoLedgerResponse } from '@app/shared-types';
 
 import { request } from '@/lib/api';
+import { useAuthStore } from '@/stores/authStore';
 
 export type InsightsMarket = 'US' | 'IN';
 export type InsightsCurrency = 'USD' | 'INR';
@@ -13,8 +14,10 @@ export type InsightsCurrency = 'USD' | 'INR';
 export type WithMarket<T> = T & { market?: InsightsMarket; currency?: InsightsCurrency };
 
 export function useGhostSummary(windowDays = 30, market: InsightsMarket = 'US') {
+  const userId = useAuthStore((s) => s.user?.userId);
   return useQuery<WithMarket<GhostSummaryResponse>>({
-    queryKey: ['ghostSummary', windowDays, market],
+    queryKey: ['ghostSummary', windowDays, market, userId],
+    enabled: !!userId,
     queryFn: ({ signal }) =>
       request<WithMarket<GhostSummaryResponse>>(
         `/api/v1/ghost/summary?windowDays=${windowDays}&market=${market}`,
@@ -26,8 +29,11 @@ export function useGhostSummary(windowDays = 30, market: InsightsMarket = 'US') 
 }
 
 export function useVetoLedger(windowDays = 30, market: InsightsMarket = 'US') {
+  const userId = useAuthStore((s) => s.user?.userId);
   return useQuery<WithMarket<VetoLedgerResponse>>({
-    queryKey: ['vetoLedger', windowDays, market],
+    refetchInterval: 60000,
+    queryKey: ['vetoLedger', windowDays, market, userId],
+    enabled: !!userId,
     queryFn: ({ signal }) =>
       request<WithMarket<VetoLedgerResponse>>(
         `/api/v1/risk/vetoes?windowDays=${windowDays}&market=${market}`,
@@ -41,14 +47,17 @@ export function useVetoLedger(windowDays = 30, market: InsightsMarket = 'US') {
 /** The story trade for one rule (docs/IMPL_REFUSAL_LEDGER.md §2.2) — the
  * single most extreme finalized refusal under it. `rule` null disables the
  * query, for "no row selected". */
-export function useVetoExemplar(rule: string | null) {
+export function useVetoExemplar(rule: string | null, market: InsightsMarket = 'US', windowDays = 30) {
+  const userId = useAuthStore((s) => s.user?.userId);
   return useQuery<VetoExemplarResponse>({
-    queryKey: ['vetoExemplar', rule],
-    enabled: rule != null,
+    queryKey: ['vetoExemplar', rule, market, windowDays, userId],
+    refetchInterval: 60_000,
+    enabled: rule != null && !!userId,
     queryFn: ({ signal }) =>
-      request<VetoExemplarResponse>(`/api/v1/risk/vetoes/${encodeURIComponent(rule ?? '')}/exemplar`, {
-        signal,
-      }),
+      request<VetoExemplarResponse>(
+        `/api/v1/risk/vetoes/${encodeURIComponent(rule ?? '')}/exemplar?market=${market}&windowDays=${windowDays}`,
+        { signal },
+      ),
     staleTime: 60_000,
     retry: false,
   });

@@ -26,7 +26,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppStateStatus } from 'react-native';
 import { AppState, Platform, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as LocalAuthentication from 'expo-local-authentication';
 
 import { Button } from '@app/ui';
@@ -91,7 +91,7 @@ export function BiometricGate({ children, enabled }: Props) {
 
     setReadOnly(false);
     const res = await LocalAuthentication.authenticateAsync({
-      promptMessage: 'Unlock Autonomous Trader',
+      promptMessage: 'Unlock Morrow',
       cancelLabel: 'Cancel',
       disableDeviceFallback: false,
       requireConfirmation: false,
@@ -170,11 +170,16 @@ export function BiometricGate({ children, enabled }: Props) {
   }
 
   if (unlocked) {
+    if (!readOnly) return <>{children}</>;
+    // The read-only notice owns the top inset. Measure the remaining
+    // navigator area again so screens don't apply it a second time.
     return (
-      <>
-        {readOnly ? <ReadOnlyBanner onRetry={retry} /> : null}
-        {children}
-      </>
+      <View className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
+        <SafeAreaView edges={['top']}>
+          <ReadOnlyBanner onRetry={retry} />
+        </SafeAreaView>
+        <SafeAreaProvider>{children}</SafeAreaProvider>
+      </View>
     );
   }
 
@@ -183,7 +188,7 @@ export function BiometricGate({ children, enabled }: Props) {
   return (
     <SafeAreaView className="flex-1 bg-bg-base dark:bg-bg-base-dark">
       <View className="flex-1 items-center justify-center px-6 gap-4">
-        <Text className="text-[22px] font-bold text-text-primary dark:text-text-primary-dark">
+        <Text className="font-serif text-[29px] text-text-primary dark:text-text-primary-dark">
           Locked
         </Text>
         <Text className="text-center text-[14px] leading-[20px] text-text-secondary dark:text-text-secondary-dark">

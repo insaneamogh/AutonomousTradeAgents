@@ -1,3 +1,6 @@
+import { AutoApproveControl } from '../AutoApproveControl';
+import { BrokerSync } from '@/components/daybook/BrokerSync';
+import { CompanyLogo } from '@/components/daybook/CompanyLogo';
 /** Settings — broker connections, watchlist, appearance, session. */
 
 import { useEffect, useRef, useState } from 'react';
@@ -109,7 +112,8 @@ function BrokerConnectionsCard({ isDemo }: { isDemo: boolean }) {
   const [starting, setStarting] = useState<string | null>(null);
   const [showRevoked, setShowRevoked] = useState(false);
   const [verifying, setVerifying] = useState<string | null>(null);
-  const [outcomes, setOutcomes] = useState<Record<string, VerifyOutcome>>({});
+  const [outcomes, setOutcomes] = useState<Record<string, { expiry: string | null; result: VerifyOutcome }>>({});
+  const [reconnectStartedAt, setReconnectStartedAt] = useState<Record<string, number>>({});
   const [consentError, setConsentError] = useState<string | null>(null);
 
   const all = connections.data ?? [];
@@ -171,13 +175,15 @@ function BrokerConnectionsCard({ isDemo }: { isDemo: boolean }) {
     }
   };
 
-  const runVerify = async (id: string) => {
+  const runVerify = async (connection: BrokerConnection) => {
+    const { id, tokenExpiresAt: expiry } = connection;
     setVerifying(id);
     try {
       const r = await verify.mutateAsync(id);
-      setOutcomes((o) => ({ ...o, [id]: verifyOutcome(r) }));
+      setOutcomes((o) => ({ ...o, [id]: { expiry, result: verifyOutcome(r) } }));
     } catch (err) {
-      setOutcomes((o) => ({ ...o, [id]: { kind: 'fail', text: apiErrorMessage(err, 'Could not reach the server to verify.') } }));
+      const result: VerifyOutcome = { kind: 'fail', text: apiErrorMessage(err, 'Could not reach the server to verify.') };
+      setOutcomes((o) => ({ ...o, [id]: { expiry, result } }));
     } finally {
       setVerifying(null);
     }
@@ -205,7 +211,9 @@ function BrokerConnectionsCard({ isDemo }: { isDemo: boolean }) {
 
   const renderRow = (c: BrokerConnection) => {
     const revoked = c.status === 'revoked';
-    const outcome = outcomes[c.id];
+    const expired = c.needsReconnect || c.status === 'expired';
+    const verification = outcomes[c.id];
+    const outcome = verification?.expiry === c.tokenExpiresAt ? verification?.result : undefined;
     return (
       <div key={c.id} className="pg-inset" style={{ minWidth: 0 }}>
         <Stack gap={8}>
@@ -215,7 +223,7 @@ function BrokerConnectionsCard({ isDemo }: { isDemo: boolean }) {
             </Numeral>
             <Pill>{c.isPaper ? 'PAPER' : 'LIVE'}</Pill>
             <Pill>{c.currency}</Pill>
-            {c.needsReconnect && !revoked ? (
+            {expired && !revoked ? (
               <Pill tone="warn" title={c.tokenExpiresAt ? `Expired ${new Date(c.tokenExpiresAt).toLocaleString()}` : undefined}>
                 SESSION EXPIRED
               </Pill>
@@ -232,23 +240,33 @@ function BrokerConnectionsCard({ isDemo }: { isDemo: boolean }) {
             {c.accountNumber ?? '—'} · connected{' '}
             <span title={new Date(c.createdAt).toLocaleString()}>{ago(c.createdAt)}</span> · last used {ago(c.lastUsedAt)}
           </span>
+          {!revoked ? <BrokerSync connection={c} reconnectStartedAt={reconnectStartedAt[c.id]} /> : null}
+          {expired ? (
+            <p className="pg-caption pg-bear">
+              Your session expired. Reconnect to refresh balances and positions.
+            </p>
+          ) : null}
           {!revoked ? (
             <Row gap={8} style={{ flexWrap: 'wrap' }}>
-              {c.needsReconnect ? (
-                <Button
+              {expired ? (
+                <div className="pg-fade-up"><Button
                   size="sm"
                   kind="primary"
-                  onClick={() => void startConnect(c.broker, c.isPaper)}
+                  onClick={() => {
+                    setOutcomes(({ [c.id]: _previous, ...rest }) => rest);
+                    setReconnectStartedAt((previous) => ({ ...previous, [c.id]: Date.now() }));
+                    void startConnect(c.broker, c.isPaper);
+                  }}
                   disabled={starting === c.broker || isDemo}
                   title={demoTitle}
                   ariaLabel={`Reconnect ${c.broker}`}
                 >
                   Reconnect
-                </Button>
+                </Button></div>
               ) : c.status === 'active' ? (
                 <Button
                   size="sm"
-                  onClick={() => void runVerify(c.id)}
+                  onClick={() => void runVerify(c)}
                   disabled={verifying === c.id || isDemo}
                   title={demoTitle}
                   ariaLabel={`Verify the ${c.broker} connection`}
@@ -256,7 +274,7 @@ function BrokerConnectionsCard({ isDemo }: { isDemo: boolean }) {
                   {verifying === c.id ? 'Verifying…' : 'Verify'}
                 </Button>
               ) : null}
-              {!c.isPaper && c.status === 'active' ? (
+              {!expired && !c.isPaper && c.status === 'active' ? (
                 <button
                   type="button"
                   className={`pg-btn pg-btn-${c.liveTradingConsent ? 'primary' : 'secondary'} pg-btn-sm`}
@@ -280,7 +298,7 @@ function BrokerConnectionsCard({ isDemo }: { isDemo: boolean }) {
               </Button>
             </Row>
           ) : null}
-          {outcome ? (
+          {!expired && outcome ? (
             <span
               role="status"
               className={`pg-body-sm ${outcome.kind === 'ok' ? 'pg-bull' : 'pg-bear'}`}
@@ -593,6 +611,10 @@ export function SettingsScreen() {
   const watchlist = useWatchlist();
   const addSymbol = useAddWatchlistSymbol();
   const removeSymbol = useRemoveWatchlistSymbol();
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [duplicate, setDuplicate] = useState<string | null>(null);
+  const savedItem = watchlist.data?.find((item) => item.id === savedId);
+  const watched = savedItem ? [savedItem, ...(watchlist.data ?? []).filter((item) => item.id !== savedId)] : (watchlist.data ?? []);
   const preference = useThemeStore((s) => s.preference);
   const setPreference = useThemeStore((s) => s.setPreference);
   const { colorScheme } = useColorScheme();
@@ -613,10 +635,21 @@ export function SettingsScreen() {
    */
   const commitSymbol = (raw: string) => {
     const value = raw.trim().toUpperCase();
-    if (!value) return;
+    if (!value || addSymbol.isPending) return;
     setQuery(value);
     close();
-    addSymbol.mutate(value, { onSuccess: () => reset() });
+    setSavedId(null);
+    setDuplicate(null);
+    if (watchlist.data?.some((item) => item.symbol === value && item.assetClass === 'equity')) {
+      setDuplicate(`${value} is already on your watchlist.`);
+      return;
+    }
+    addSymbol.mutate(value, {
+      onSuccess: (saved) => {
+        setSavedId(saved.id);
+        reset();
+      },
+    });
   };
 
   /** Arrow/Enter/Escape over the suggestion list — lifted from CouncilLauncher. */
@@ -640,7 +673,7 @@ export function SettingsScreen() {
 
   return (
     <>
-      <PageHead title="Settings" sub={email} right={<Pill>{colorScheme === 'light' ? 'LIGHT' : 'DARK'}</Pill>} />
+      <PageHead title="Controls" sub={email} right={<Pill>{colorScheme === 'light' ? 'LIGHT' : 'DARK'}</Pill>} />
 
       <div className="pg-grid pg-fade-up">
         <Cell span={7}>
@@ -650,6 +683,10 @@ export function SettingsScreen() {
         <Cell span={5}>
           <Stack gap={20} style={{ flex: 1 }}>
             <TradingModeCard isDemo={isDemo} />
+            <Card style={{ background: 'var(--pg-primary-container)' }}>
+              <CardHead label="Entry permissions" right={<Pill>ALPACA PAPER</Pill>} />
+              <AutoApproveControl permissions />
+            </Card>
 
             <Card>
               <CardHead label="Appearance" />
@@ -667,7 +704,7 @@ export function SettingsScreen() {
                 ))}
               </Row>
               <span className="pg-caption">
-                Desktop renders the Platinum Glass system; the phone build keeps its own calmer palette.
+                Choose System to follow this device’s light or dark appearance.
               </span>
             </Card>
 
@@ -690,7 +727,7 @@ export function SettingsScreen() {
 
         <Cell span={7}>
           <Card>
-            <CardHead label="Watchlist" right={<Pill>{(watchlist.data ?? []).length} SYMBOLS</Pill>} />
+            <CardHead label="Watchlist" right={<span aria-live="polite"><Pill>{watched.length} SYMBOLS</Pill></span>} />
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -703,7 +740,8 @@ export function SettingsScreen() {
                   className="pg-input"
                   style={{ width: '100%' }}
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => { setDuplicate(null); setQuery(e.target.value); }}
+                  disabled={addSymbol.isPending}
                   onFocus={() => setOpen(true)}
                   onBlur={() => {
                     // Delay so a mousedown on a suggestion lands before the
@@ -752,15 +790,19 @@ export function SettingsScreen() {
                 {addSymbol.isPending ? 'Adding…' : 'Add'}
               </Button>
             </form>
-            {addSymbol.isError ? (
-              <span className="pg-body-sm pg-bear">{addSymbolErrorMessage(addSymbol.error)}</span>
+            {duplicate || addSymbol.isError ? (
+              <span role="alert" className="pg-body-sm pg-bear">{duplicate ?? addSymbolErrorMessage(addSymbol.error)}</span>
+            ) : null}
+            {savedItem ? (
+              <span role="status" className="pg-body-sm pg-bull pg-fade-up" key={savedItem.id}>✓ {savedItem.symbol} saved</span>
             ) : null}
             {watchlist.isLoading ? (
               <SkelRows rows={2} h={30} />
             ) : (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {(watchlist.data ?? []).map((item) => (
-                  <span key={item.id} className="pg-pill" style={{ padding: '6px 6px 6px 12px', gap: 8 }}>
+                {watched.map((item) => (
+                  <span key={item.id} className={`pg-pill${item.id === savedId ? ' pg-fade-up' : ''}`} style={{ padding: '6px 6px 6px 8px', gap: 8 }}>
+                    <CompanyLogo symbol={item.symbol} size={24} />
                     {item.symbol}
                     <button
                       type="button"

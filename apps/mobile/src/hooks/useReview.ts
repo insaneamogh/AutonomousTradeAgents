@@ -60,9 +60,10 @@ export function useReviewQueue(windowDays = 30) {
 
   return useQuery({
     queryKey: reviewQueueKey(userId, windowDays),
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       request<ReviewQueueResponse>(
         `/api/v1/review/queue?windowDays=${windowDays}`,
+        { signal },
       ),
     enabled: isAuthed,
     staleTime: 60_000,
@@ -103,37 +104,20 @@ export function useGradeDecision(windowDays = 30) {
         `/api/v1/review/${decisionId}`,
         { method: 'POST', body: { grade, notes } },
       ),
-    onMutate: async ({ decisionId }) => {
-      // Optimistic: remove the graded item from the queue so the swipe
-      // deck visibly advances even before the round-trip finishes.
-      await queryClient.cancelQueries({ queryKey: reviewQueueKey(userId, windowDays) });
-      const prev = queryClient.getQueryData<ReviewQueueResponse>(
-        reviewQueueKey(userId, windowDays),
-      );
-      if (prev) {
-        queryClient.setQueryData<ReviewQueueResponse>(
-          reviewQueueKey(userId, windowDays),
-          {
-            ...prev,
-            items: prev.items.filter((i) => i.decisionId !== decisionId),
-            gradedInWindow: prev.gradedInWindow + 1,
-          },
-        );
-      }
-      return { prev };
-    },
-    onError: (_err, _vars, ctx) => {
-      // Rollback on failure.
-      if (ctx?.prev) {
-        queryClient.setQueryData(
-          reviewQueueKey(userId, windowDays),
-          ctx.prev,
-        );
-      }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: reviewQueueKey(userId, windowDays) });
-      queryClient.invalidateQueries({ queryKey: reviewAgreementKey(userId, windowDays) });
+    onSuccess: async (_result, { decisionId }) => {
+      const key = reviewQueueKey(userId, windowDays);
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData<ReviewQueueResponse>(key, (current) => {
+        if (!current?.items.some((item) => item.decisionId === decisionId)) return current;
+        return {
+          ...current,
+          items: current.items.filter((item) => item.decisionId !== decisionId),
+          gradedInWindow: current.gradedInWindow + 1,
+        };
+      });
+      void queryClient.invalidateQueries({ queryKey: ['review', 'queue', userId ?? 'anon'] });
+      void queryClient.invalidateQueries({ queryKey: ['review', 'agreement', userId ?? 'anon'] });
+      void queryClient.invalidateQueries({ queryKey: ['calibrationScorecard', userId ?? 'anon'] });
     },
   });
 }

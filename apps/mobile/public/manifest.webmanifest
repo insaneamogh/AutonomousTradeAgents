@@ -1,6 +1,6 @@
 {
-  "name": "Autonomous Trader",
-  "short_name": "Trader",
+  "name": "Morrow",
+  "short_name": "Morrow",
   "description": "An autonomous trading desk that shows its refusals.",
   "start_url": "/",
   "scope": "/",

@@ -1,11 +1,9 @@
-// Tab navigator. Phase 3 adds Settings for broker OAuth + biometric toggle.
-// Phase 3.5 will add: Strategies, Journal.
 import { Tabs } from 'expo-router';
 import {
-  BarChart3,
-  CheckCircle2,
+  Orbit,
+  History,
   ClipboardCheck,
-  House,
+  BookOpen,
   Settings as SettingsIcon,
 } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
@@ -21,24 +19,16 @@ export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
-        // Bento (Design D): tab bar sits on the canvas, active = primary text
-        // color (platinum in dark, ink in light) — accent blue is retired
-        // from chrome.
-        tabBarActiveTintColor: pal.textPrimary,
-        tabBarInactiveTintColor: pal.textTertiary,
+        headerShown: false,
+        tabBarActiveTintColor: pal.accentPrimary,
+        tabBarInactiveTintColor: pal.textSecondary,
+        tabBarLabelStyle: { fontFamily: 'Figtree', fontSize: 12 },
         tabBarStyle: {
           backgroundColor: pal.bgCanvas,
           borderTopColor: pal.hairline,
           borderTopWidth: 1,
           elevation: 0,
         },
-        tabBarLabelStyle: {
-          fontSize: 10,
-          fontWeight: '600',
-          letterSpacing: 0.3,
-          textTransform: 'uppercase',
-        },
-        // Fixed-size labels: OS font scaling made 5 uppercase labels truncate at 375px.
         tabBarAllowFontScaling: false,
         headerStyle: { backgroundColor: pal.bgCanvas },
         headerTitleStyle: { color: pal.textPrimary, fontWeight: '600' },
@@ -49,23 +39,22 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
-          tabBarIcon: ({ color, size }) => <House color={color} size={size} />,
+          title: 'Journal',
+          tabBarIcon: ({ color, size }) => <BookOpen color={color} size={size} />,
         }}
       />
       <Tabs.Screen
         name="approvals"
         options={{
-          title: 'Approve',
-          tabBarIcon: ({ color, size }) => <CheckCircle2 color={color} size={size} />,
+          title: 'Ledger',
+          tabBarIcon: ({ color, size }) => <History color={color} size={size} />,
         }}
       />
       <Tabs.Screen
         name="strategies"
         options={{
-          title: 'Strategies',
-          tabBarLabel: 'Strategy',
-          tabBarIcon: ({ color, size }) => <BarChart3 color={color} size={size} />,
+          title: 'Agents',
+          tabBarIcon: ({ color, size }) => <Orbit color={color} size={size} />,
         }}
       />
       <Tabs.Screen

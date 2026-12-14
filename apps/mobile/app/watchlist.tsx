@@ -1,3 +1,6 @@
+import { MotionReveal } from '@/components/MotionReveal';
+import { CompanyLogo } from '@/components/daybook/CompanyLogo';
+import { Paper } from '@/components/daybook/Paper';
 // Watchlist — the symbols the agent tracks for this user.
 //
 // The daily council runs over this list (or the default 10 names when
@@ -36,6 +39,7 @@ export default function WatchlistScreen() {
   // `setDraft('')`. It only bumps in `onSuccess`, so a failed add leaves
   // the attempted text in place next to the error, same as before.
   const [addKey, setAddKey] = useState(0);
+  const [savedId, setSavedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [assetClass, setAssetClass] = useState<WatchlistAssetClass>('equity');
 
@@ -43,16 +47,25 @@ export default function WatchlistScreen() {
   // fallback (SymbolTypeahead calls this for either) — one validate +
   // mutate + success/error handler, not two copies of it.
   const commitSymbol = (raw: string) => {
+    if (addSymbol.isPending) return;
+    setSavedId(null);
     const symbol = raw.trim().toUpperCase();
     if (!SYMBOL_PATTERN.test(symbol)) {
       setError(`"${symbol}" isn't a valid US stock/ETF ticker.`);
+      return;
+    }
+    if (items?.some((item) => item.symbol === symbol && item.assetClass === assetClass)) {
+      setError(`${symbol} is already on your watchlist.`);
       return;
     }
     setError(null);
     addSymbol.mutate(
       { symbol, assetClass },
       {
-        onSuccess: () => setAddKey((k) => k + 1),
+        onSuccess: (saved) => {
+          setSavedId(saved.id);
+          setAddKey((k) => k + 1);
+        },
         onError: (err) => {
           const detail =
             err instanceof ApiError && typeof (err.body as { detail?: string })?.detail === 'string'
@@ -64,12 +77,13 @@ export default function WatchlistScreen() {
     );
   };
 
-  const list = items ?? [];
+  const savedItem = items?.find((item) => item.id === savedId);
+  const list = savedItem ? [savedItem, ...(items ?? []).filter((item) => item.id !== savedId)] : (items ?? []);
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <ScrollView
-        contentContainerClassName="px-4 pb-16 pt-4 gap-3"
+        contentContainerClassName="px-5 pb-16 pt-4 gap-4"
         keyboardShouldPersistTaps="handled"
       >
         <Pressable
@@ -78,7 +92,7 @@ export default function WatchlistScreen() {
           accessibilityLabel="Back"
           className="min-h-[44px] justify-center"
         >
-          <Text className="text-[13px] text-text-secondary dark:text-text-secondary-dark">
+          <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
             ← Back
           </Text>
         </Pressable>
@@ -88,11 +102,12 @@ export default function WatchlistScreen() {
           <HeroSub>
             {list.length > 0
               ? `The agent evaluates these ${list.length} name${list.length === 1 ? '' : 's'} every trading day.`
-              : 'Empty - the agent falls back to its default 10-name list.'}
+              : 'Your agent follows its default watchlist until you add a symbol.'}
           </HeroSub>
         </View>
 
-        <Tile className="gap-2">
+        <Tile className="gap-3 overflow-hidden">
+          <Paper tone="cyan" />
           <TileLabel>Add a symbol</TileLabel>
           <View className="flex-row gap-2">
             {(['equity', 'option'] as WatchlistAssetClass[]).map((ac) => (
@@ -103,7 +118,7 @@ export default function WatchlistScreen() {
                 accessibilityLabel={`Track new symbols as ${ac}`}
                 accessibilityState={{ selected: assetClass === ac }}
                 className={cn(
-                  'min-h-[36px] flex-1 items-center justify-center rounded-lg border px-3 py-1.5',
+                  'min-h-[44px] flex-1 items-center justify-center rounded-full border px-3 py-1.5',
                   assetClass === ac
                     ? 'border-cta bg-cta/10 dark:border-cta-dark dark:bg-cta-dark/10'
                     : 'border-hairline dark:border-hairline-dark',
@@ -111,7 +126,7 @@ export default function WatchlistScreen() {
               >
                 <Text
                   className={cn(
-                    'text-[12px] font-semibold uppercase tracking-[0.5px]',
+                    'text-[14px] font-semibold',
                     assetClass === ac
                       ? 'text-cta dark:text-cta-dark'
                       : 'text-text-secondary dark:text-text-secondary-dark',
@@ -122,14 +137,25 @@ export default function WatchlistScreen() {
               </Pressable>
             ))}
           </View>
-          <SymbolTypeahead key={addKey} onCommitSymbol={commitSymbol} isPending={addSymbol.isPending} />
+          <SymbolTypeahead
+            key={addKey}
+            onCommitSymbol={commitSymbol}
+            isPending={addSymbol.isPending}
+          />
+          {savedItem ? (
+            <MotionReveal key={savedItem.id}>
+              <Text accessibilityLiveRegion="polite" className="text-[14px] font-semibold text-cta dark:text-cta-dark">
+                ✓ {savedItem.symbol} saved
+              </Text>
+            </MotionReveal>
+          ) : null}
           {error != null && (
-            <Text className="text-[11px] text-rose dark:text-rose-dark">{error}</Text>
+            <Text className="font-sans text-[13px] text-rose dark:text-rose-dark">{error}</Text>
           )}
-          <Text className="text-[10px] text-text-tertiary dark:text-text-tertiary-dark">
+          <Text className="font-sans text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
             {assetClass === 'option'
-              ? 'Options track the underlying’s ticker (Phase A: long calls/puts only). Still gated by the options rollout flag server-side.'
-              : 'US stocks & ETFs. Futures are out of scope (and don’t exist on Alpaca anyway).'}
+              ? 'Use the underlying ticker for long calls and puts. Availability depends on your account.'
+              : 'Search US stocks and ETFs by ticker or company name.'}
           </Text>
         </Tile>
 
@@ -155,15 +181,17 @@ export default function WatchlistScreen() {
           </Tile>
         ) : (
           list.map((item) => (
-            <Tile key={item.id} inset className="flex-row items-center justify-between">
+            <MotionReveal key={item.id} animate={item.id === savedId}>
+            <Tile className="flex-row flex-wrap items-center justify-between gap-2">
+              <CompanyLogo symbol={item.symbol} size={38} />
               <View>
                 <Text
-                  className="text-[15px] font-medium text-text-primary dark:text-text-primary-dark"
+                  className="font-sans text-[15px] font-medium text-text-primary dark:text-text-primary-dark"
                   style={{ fontVariant: ['tabular-nums'] }}
                 >
                   {item.symbol}
                 </Text>
-                <Text className="text-[10px] uppercase tracking-[1px] text-text-tertiary dark:text-text-tertiary-dark">
+                <Text className="font-sans text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
                   {item.assetClass}
                 </Text>
               </View>
@@ -179,12 +207,13 @@ export default function WatchlistScreen() {
                     'border border-hairline dark:border-hairline-dark',
                   )}
                 >
-                  <Text className="text-[13px] text-text-secondary dark:text-text-secondary-dark">
+                  <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
                     ✕
                   </Text>
                 </Pressable>
               )}
             </Tile>
+            </MotionReveal>
           ))
         )}
       </ScrollView>

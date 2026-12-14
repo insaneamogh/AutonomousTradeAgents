@@ -1,3 +1,12 @@
+import { decisionText, strategyLabel } from '@/lib/decisionText';
+import { CompanyLogo } from '@/components/daybook/CompanyLogo';
+import { Paper } from '@/components/daybook/Paper';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { MotionReveal } from '@/components/MotionReveal';
+import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
+import { currencyOf, money, signedMoney } from '@/desktop/format';
 // Review — Phase 4 month-1 hand-grading.
 //
 // One card at a time. Swipe right = good, swipe left = bad, swipe up =
@@ -8,7 +17,7 @@
 // the caller yet). Day-1-of-Phase-4 reality is the operator opens this
 // tab and sees the empty state until trades start closing.
 
-import { Text, View } from 'react-native';
+import { Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -16,14 +25,13 @@ import {
   ConfidenceBar,
   EmptyState,
   ErrorState,
-  PnLPill,
   SkeletonCardStack,
   SwipeDeck,
   cn,
   formatRelative,
 } from '@app/ui';
 
-import { HeroHeadline, HeroSub, Tile, TileLabel, TileValue } from '@/components/bento';
+import { BentoQuiet, HeroHeadline, Tile, TileLabel, TileValue } from '@/components/bento';
 import type { Grade, ReviewQueueItem } from '@/hooks/useReview';
 import { useGradeDecision, useReviewQueue } from '@/hooks/useReview';
 
@@ -32,7 +40,7 @@ const WINDOW_DAYS = 30;
 export default function ReviewScreen() {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
-      <View className="flex-1 px-4 pb-4 pt-4 gap-3">
+      <View className="flex-1 px-5 pb-4 pt-5 gap-3">
         <Header />
         <Body />
       </View>
@@ -45,6 +53,7 @@ export default function ReviewScreen() {
 // ─────────────────────────────────────────────────────────────────────
 
 function Header() {
+  const router = useRouter();
   const { data } = useReviewQueue(WINDOW_DAYS);
 
   const total = data?.totalInWindow ?? 0;
@@ -54,9 +63,9 @@ function Header() {
 
   return (
     <View className="gap-3">
-      <View>
-        <HeroHeadline>Review</HeroHeadline>
-        <HeroSub>Closed trades · grade why it won or lost</HeroSub>
+      <View className="flex-row items-center justify-between">
+        <HeroHeadline>Trade review</HeroHeadline>
+        <BentoQuiet label="Calibration" onPress={() => router.push('/calibration')} />
       </View>
       {total > 0 ? (
         <View className="flex-row gap-2">
@@ -74,6 +83,31 @@ function Header() {
           </Tile>
         </View>
       ) : null}
+      {total > 0 ? (
+        <ReviewProgress total={total} graded={graded} percentage={pct} />
+      ) : null}
+    </View>
+  );
+}
+
+function ReviewProgress({ total, graded, percentage }: { total: number; graded: number; percentage: number }) {
+  const progress = useSharedValue(percentage);
+  useEffect(() => {
+    progress.value = withTiming(percentage, {
+      duration: 300,
+      easing: Easing.out(Easing.cubic),
+      reduceMotion: ReduceMotion.System,
+    });
+  }, [percentage, progress]);
+  const progressStyle = useAnimatedStyle(() => ({ width: `${progress.value}%` }));
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel="Review progress"
+      accessibilityValue={{ min: 0, max: total, now: graded }}
+      className="h-2 overflow-hidden rounded-full bg-bg-tile-inset dark:bg-bg-tile-inset-dark"
+    >
+      <Animated.View style={progressStyle} className="h-2 rounded-full bg-accent-primary dark:bg-accent-primary-dark" />
     </View>
   );
 }
@@ -85,6 +119,12 @@ function Header() {
 function Body() {
   const { data, isLoading, isError, refetch } = useReviewQueue(WINDOW_DAYS);
   const grade = useGradeDecision(WINDOW_DAYS);
+  const router = useRouter();
+  const { decisionId } = useLocalSearchParams<{ decisionId?: string }>();
+  const isDemo = useIsDemoSession();
+  const [saved, setSaved] = useState<{ id: string; symbol: string } | null>(null);
+  const [reviewedTarget, setReviewedTarget] = useState<string | null>(null);
+  const inFlight = useRef(false);
 
   if (isLoading) {
     return (
@@ -94,7 +134,7 @@ function Body() {
     );
   }
 
-  if (isError) {
+  if (isError && !data) {
     return (
       <Card variant="default">
         <ErrorState
@@ -107,37 +147,79 @@ function Body() {
   }
 
   const items = data?.items ?? [];
+  const requested = items.find((item) => item.decisionId === decisionId);
+  const deck = requested ? [requested, ...items.filter((item) => item !== requested)] : items;
+  const targetUnavailable = decisionId && !requested && reviewedTarget !== decisionId;
+  const handOff = targetUnavailable ? (
+    <Tile inset className="gap-2">
+      <TileLabel>This decision is outside the current review queue</TileLabel>
+      <BentoQuiet label="View decision history" onPress={() => router.push(`/decision/${decisionId}`)} />
+    </Tile>
+  ) : null;
+  const refreshNotice = isError ? (
+    <BentoQuiet label="Couldn’t refresh queue · Retry" onPress={() => void refetch()} />
+  ) : null;
+  const savedNotice = saved ? (
+    <MotionReveal key={saved.id}>
+      <Tile inset><Text accessibilityLiveRegion="polite" className="text-text-primary dark:text-text-primary-dark">✓ {saved.symbol} review saved</Text></Tile>
+    </MotionReveal>
+  ) : null;
 
   if (items.length === 0) {
     const graded = data?.gradedInWindow ?? 0;
     if ((data?.totalInWindow ?? 0) === 0) {
       return (
-        <Card variant="default" className="flex-1 items-center justify-center">
+        <>
+        {refreshNotice}
+        {handOff}
+        <Card variant="default" className="flex-1 items-center justify-center overflow-hidden">
+          <Paper tone="cyan" />
           <EmptyState
             title="Nothing to review yet"
-            description={`Closed trades from the last ${WINDOW_DAYS} days show up here. Run the council + wait for fills.`}
+            description={`Closed trades from the last ${WINDOW_DAYS} days show up here. Grade a decision once the trade closes.`}
           />
         </Card>
+        </>
       );
     }
     return (
-      <Card variant="default" className="flex-1 items-center justify-center">
+      <>
+      {refreshNotice}
+      {handOff}
+      {savedNotice}
+      <Card variant="default" className="flex-1 items-center justify-center overflow-hidden">
+        <Paper tone="cyan" />
         <EmptyState
-          title="Inbox zero ✓"
+          title="All caught up"
           description={`You've graded all ${graded} closed trades in the last ${WINDOW_DAYS} days. Come back tomorrow.`}
         />
       </Card>
+      </>
     );
   }
 
   const onAction = (direction: 'left' | 'right' | 'up', item: ReviewQueueItem) => {
     const g: Grade = direction === 'right' ? 'good' : direction === 'left' ? 'bad' : 'skip';
-    grade.mutate({ decisionId: item.decisionId, grade: g });
+    if (inFlight.current || isDemo) return;
+    inFlight.current = true;
+    setSaved(null);
+    grade.mutate({ decisionId: item.decisionId, grade: g }, {
+      onSuccess: () => {
+        setSaved({ id: item.decisionId, symbol: item.symbol });
+        if (item.decisionId === decisionId) setReviewedTarget(decisionId);
+      },
+      onSettled: () => { inFlight.current = false; },
+    });
   };
 
   return (
+    <>
+    {refreshNotice}
+    {handOff}
     <SwipeDeck
-      items={items}
+      items={deck}
+      awaitAction
+      disabled={grade.isPending || isDemo}
       keyFor={(i) => i.decisionId}
       renderItem={(i) => <ReviewCardBody item={i} />}
       onAction={onAction}
@@ -165,6 +247,12 @@ function Body() {
         },
       ]}
     />
+    {grade.isPending || grade.isError || isDemo ? (
+      <Text accessibilityLiveRegion="polite" className="text-[14px] text-text-secondary dark:text-text-secondary-dark">
+        {isDemo ? DEMO_DISABLED_REASON : grade.isPending ? 'Saving review…' : 'Couldn’t save this review. Try again.'}
+      </Text>
+    ) : savedNotice}
+    </>
   );
 }
 
@@ -173,16 +261,19 @@ function Body() {
 // ─────────────────────────────────────────────────────────────────────
 
 function ReviewCardBody({ item }: { item: ReviewQueueItem }) {
-  const pnl = item.realizedPnl ?? 0;
+  const compact = useWindowDimensions().height < 760;
+  const pnl = item.realizedPnl;
+  const router = useRouter();
   const sideTone = item.side === 'BUY' ? 'gain' : item.side === 'SELL' ? 'loss' : 'neutral';
 
   return (
-    <View className="flex-1 gap-3.5">
+    <View className="flex-1 gap-2">
       {/* Header: symbol + side + relative time */}
       <View className="flex-row items-center justify-between">
-        <View className="flex-row items-baseline gap-2">
+        <View className="flex-row items-center gap-2">
+          <CompanyLogo size={36} symbol={item.symbol} />
           <Text
-            className="text-[22px] font-bold text-text-primary dark:text-text-primary-dark"
+            className="font-sans text-[22px] font-bold text-text-primary dark:text-text-primary-dark"
             style={{ fontVariant: ['tabular-nums'] }}
           >
             {item.symbol}
@@ -198,20 +289,25 @@ function ReviewCardBody({ item }: { item: ReviewQueueItem }) {
             {item.side}
           </Text>
         </View>
-        <Text className="text-[11px] text-text-tertiary dark:text-text-tertiary-dark">
+        <Text className="font-sans text-[13px] text-text-tertiary dark:text-text-tertiary-dark">
           {formatRelative(item.triggeredAt)}
         </Text>
       </View>
 
       {/* Realized P&L pill */}
       <View className="flex-row items-center justify-between">
-        <PnLPill value={pnl} size="md" />
+        <View className="gap-1">
+          <TileLabel>Gross realized P&L</TileLabel>
+          <TileValue tone={pnl == null ? 'default' : pnl < 0 ? 'rose' : 'mint'}>
+            {signedMoney(pnl, currencyOf(item.symbol), 2)}
+          </TileValue>
+        </View>
         {item.fillQty != null && item.fillAvgPrice != null ? (
           <Text
-            className="text-[12px] text-text-tertiary dark:text-text-tertiary-dark"
+            className="font-sans text-[14px] text-text-tertiary dark:text-text-tertiary-dark"
             style={{ fontVariant: ['tabular-nums'] }}
           >
-            {item.fillQty} @ ${item.fillAvgPrice.toFixed(2)}
+            {item.fillQty} @ {money(item.fillAvgPrice, currencyOf(item.symbol), 2)}
           </Text>
         ) : null}
       </View>
@@ -219,12 +315,12 @@ function ReviewCardBody({ item }: { item: ReviewQueueItem }) {
       {/* Strategy + confidence */}
       {item.selectedStrategy ? (
         <View className="gap-1.5 pt-1">
-          <View className="flex-row items-baseline justify-between">
-            <Text className="text-[11px] font-semibold uppercase tracking-[1.1px] text-text-secondary dark:text-text-secondary-dark">
-              Strategy · {item.selectedStrategy}
+          <View className="flex-row flex-wrap items-baseline justify-between">
+            <Text className="font-sans text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
+              Strategy · {strategyLabel(item.selectedStrategy)}
             </Text>
             {item.regime ? (
-              <Text className="text-[11px] text-text-tertiary dark:text-text-tertiary-dark">
+              <Text className="font-sans text-[13px] text-text-tertiary dark:text-text-tertiary-dark">
                 regime: {item.regime}
               </Text>
             ) : null}
@@ -234,10 +330,18 @@ function ReviewCardBody({ item }: { item: ReviewQueueItem }) {
       ) : null}
 
       {/* Bull / bear narrative — the operator's main signal for grading */}
-      <View className="flex-1 gap-3 pt-1">
-        {item.bullCase ? <CaseBlock label="Bull case" tone="gain" text={item.bullCase} /> : null}
-        {item.bearCase ? <CaseBlock label="Bear case" tone="loss" text={item.bearCase} /> : null}
+      <View className="flex-1 gap-3 overflow-hidden">
+        {!compact && item.bullCase ? (
+          <CaseBlock label="Bull case" tone="gain" text={decisionText(item.bullCase)} />
+        ) : null}
+        {!compact && item.bearCase ? (
+          <CaseBlock label="Bear case" tone="loss" text={decisionText(item.bearCase)} />
+        ) : null}
       </View>
+      <BentoQuiet
+        label="Full decision"
+        onPress={() => router.push(`/decision/${item.decisionId}`)}
+      />
     </View>
   );
 }
@@ -247,14 +351,17 @@ function CaseBlock({ label, tone, text }: { label: string; tone: 'gain' | 'loss'
     <View className="gap-1">
       <Text
         className={cn(
-          'text-[10px] font-bold uppercase tracking-[1.2px]',
+          'text-[12px] font-bold',
           tone === 'gain' && 'text-gain dark:text-gain-dark',
           tone === 'loss' && 'text-loss dark:text-loss-dark',
         )}
       >
         {label}
       </Text>
-      <Text className="text-[13px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
+      <Text
+        numberOfLines={3}
+        className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark"
+      >
         {text}
       </Text>
     </View>

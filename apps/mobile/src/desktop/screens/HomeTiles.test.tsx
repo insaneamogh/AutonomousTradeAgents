@@ -21,7 +21,7 @@ const BLOCKED: AutonomyStatus = {
   state: 'blocked',
   headline: 'The desk cannot trade on its own',
   checks: [
-    { id: 'llm', label: 'LLM usable', ok: true, severity: 'blocker', detail: 'glm', fix: null },
+    { id: 'llm', label: 'Model routing', ok: true, severity: 'info', detail: 'Quant mode uses deterministic signals without an API key.', fix: null },
     {
       id: 'breaker',
       label: 'Breaker clear',
@@ -47,10 +47,11 @@ describe('Autonomy tile', () => {
       r = create(<AutonomyTileView status={BLOCKED} loading={false} failed={false} />);
     });
     expect(text(r)).toContain('BLOCKED');
+    expect(text(r)).toContain('Quant mode uses deterministic signals without an API key.');
     expect(text(r)).not.toContain('acknowledge the breaker');
     const tile = r.root.findAll((n) => n.props.role === 'button' && typeof n.props.onClick === 'function')[0];
     act(() => {
-      tile.props.onClick();
+      (tile.props.onClick as (event: object) => void)({target:null});
     });
     expect(text(r)).toContain('acknowledge the breaker in Settings');
   });
@@ -90,8 +91,8 @@ describe('Autonomy tile', () => {
 });
 
 describe('Refusal Ledger dot grid', () => {
-  const rules: Pick<VetoRuleDto, 'count' | 'markedCount' | 'lossAvoidedUsd' | 'upsideBlockedUsd' | 'markedPnl'>[] = [
-    { count: 5, markedCount: 4, lossAvoidedUsd: 300, upsideBlockedUsd: 100, markedPnl: -200 },
+  const rules: Pick<VetoRuleDto, 'count' | 'lossAvoidedCount' | 'gainMissedCount' | 'markedCount' | 'lossAvoidedUsd' | 'upsideBlockedUsd' | 'markedPnl'>[] = [
+    { count: 5, markedCount: 4, lossAvoidedCount: 3, gainMissedCount: 1, lossAvoidedUsd: 50, upsideBlockedUsd: 250, markedPnl: 200 },
     { count: 3, markedCount: 0, lossAvoidedUsd: null, upsideBlockedUsd: null, markedPnl: null },
   ];
 
@@ -101,6 +102,11 @@ describe('Refusal Ledger dot grid', () => {
     expect(dots.filter((d) => d === 'avoided')).toHaveLength(3);
     expect(dots.filter((d) => d === 'blocked')).toHaveLength(1);
     expect(dots.filter((d) => d === 'pending')).toHaveLength(4);
+  });
+
+  it('does not guess outcomes from a dollar total on older servers', () => {
+    const legacy = { count: 2, markedCount: 2, markedPnl: -500 };
+    expect(ledgerDots([legacy])).toEqual(['pending','pending']);
   });
 
   it('renders one <i> per refusal', () => {

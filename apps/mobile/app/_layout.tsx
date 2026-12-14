@@ -1,3 +1,6 @@
+import assetNewsreader_500Medium from '../assets/daybook/fonts/Newsreader_500Medium.ttf';
+import assetFigtree_500Medium from '../assets/daybook/fonts/Figtree_500Medium.ttf';
+import assetOnest_500Medium from '../assets/daybook/fonts/Onest_500Medium.ttf';
 // Root layout.
 //
 // Owns:
@@ -27,6 +30,8 @@ import {
   useRouter,
   useSegments,
 } from 'expo-router';
+import { useFonts } from 'expo-font';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -101,6 +106,11 @@ registerAuthSnapshot(() => {
 });
 
 export default function RootLayout() {
+  const [fontsReady, fontError] = useFonts({
+    Newsreader: assetNewsreader_500Medium,
+    Figtree: assetFigtree_500Medium,
+    Onest: assetOnest_500Medium,
+  });
   // Apply the persisted appearance preference before the tree renders so the
   // first paint is already in the right theme (no flash). The store's initial
   // value is read synchronously from MMKV.
@@ -108,13 +118,16 @@ export default function RootLayout() {
     useThemeStore.getState().applyTheme();
   }, []);
 
+  if (!fontsReady && !fontError) return null;
   return (
-    <QueryClientProvider client={queryClient}>
-      <SafeAreaProvider>
-        <StatusBar style="auto" />
-        <RootGate />
-      </SafeAreaProvider>
-    </QueryClientProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <QueryClientProvider client={queryClient}>
+        <SafeAreaProvider>
+          <StatusBar style="auto" />
+          <RootGate />
+        </SafeAreaProvider>
+      </QueryClientProvider>
+    </GestureHandlerRootView>
   );
 }
 

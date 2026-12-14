@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { Animated, Pressable, View } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, Pressable, View } from 'react-native';
 
 import { cn } from './utils';
 
@@ -40,11 +40,42 @@ export function Toggle({
   const anim = useRef(new Animated.Value(value ? 1 : 0)).current;
 
   useEffect(() => {
-    Animated.timing(anim, {
-      toValue: value ? 1 : 0,
-      duration: 160,
-      useNativeDriver: false,
-    }).start();
+    let cancelled = false;
+    const position = value ? 1 : 0;
+    const setPosition = (reduced: boolean) => {
+      if (cancelled) return;
+      if (reduced) {
+        anim.stopAnimation();
+        anim.setValue(position);
+        return;
+      }
+      Animated.timing(anim, {
+        toValue: position,
+        duration: 160,
+        useNativeDriver: Platform.OS !== 'web',
+      }).start();
+    };
+    const preference = Platform.OS === 'web' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+    const onChange = (event: MediaQueryListEvent) => { if (event.matches) setPosition(true); };
+    preference?.addEventListener('change', onChange);
+    const subscription = preference ? null : AccessibilityInfo.addEventListener?.(
+      'reduceMotionChanged', (reduced) => { if (reduced) setPosition(true); },
+    );
+    if (preference) {
+      setPosition(preference.matches);
+    } else {
+      const setting = AccessibilityInfo.isReduceMotionEnabled?.();
+      if (setting) void setting.then(setPosition).catch(() => setPosition(true));
+      else setPosition(true);
+    }
+    return () => {
+      cancelled = true;
+      anim.stopAnimation();
+      subscription?.remove();
+      preference?.removeEventListener('change', onChange);
+    };
   }, [value, anim]);
 
   const trackWidth = size === 'md' ? 48 : 36;

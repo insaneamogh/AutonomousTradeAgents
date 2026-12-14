@@ -12,6 +12,7 @@ import {
   useBrokerConnections,
   useRevokeBrokerConnection,
   useSetLiveTradingConsent,
+  useSetAutoApproveConsent,
   useVerifyBrokerConnection,
 } from '@/hooks/useBrokerConnections';
 import type { BrokerConnection } from '@/hooks/useBrokerConnections';
@@ -23,6 +24,7 @@ import { useAddWatchlistSymbol, useRemoveWatchlistSymbol, useWatchlist } from '@
 import { SettingsScreen } from './Settings';
 
 jest.mock('@/hooks/useBrokerConnections');
+jest.mock('@/hooks/useAccount', () => ({ useAccount: () => ({ refetch: jest.fn() }) }));
 jest.mock('@/hooks/useTradingMode', () => ({
   LIVE_CONFIRM_PHRASE: 'ENABLE LIVE TRADING',
   useTradingMode: jest.fn(),
@@ -84,9 +86,7 @@ async function press(tree: ReactTestRenderer, label: string) {
   const btn = tree.root.findAll(
     (n) => n.type === 'button' && (n.props['aria-label'] === label),
   )[0];
-  await act(async () => {
-    btn.props.onClick();
-  });
+  await act(async () => { await (btn.props.onClick as () => Promise<void>)(); });
 }
 
 const textOf = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON());
@@ -106,6 +106,7 @@ beforeEach(() => {
   (useBrokerCatalog as jest.Mock).mockReturnValue({ data: CATALOG });
   (useRevokeBrokerConnection as jest.Mock).mockReturnValue({ mutate: jest.fn(), isPending: false });
   (useVerifyBrokerConnection as jest.Mock).mockReturnValue({ mutateAsync: verifyAsync });
+  (useSetAutoApproveConsent as jest.Mock).mockReturnValue({ mutate: jest.fn(), isPending: false });
   (useSetLiveTradingConsent as jest.Mock).mockReturnValue({ mutate: jest.fn(), isPending: false });
   (useSetTradingMode as jest.Mock).mockReturnValue({ mutate: setModeMutate, isPending: false });
   (useHealthFull as jest.Mock).mockReturnValue({ data: undefined, isLoading: true });
@@ -178,7 +179,7 @@ describe('SettingsScreen — broker connections', () => {
     });
     const tree = render();
     expect(textOf(tree)).toContain('Server is missing: KITE_API_KEY, KITE_API_SECRET');
-    const btn = tree.root.findAll((n) => n.type === 'button' && n.props['aria-label']?.startsWith('Connect Zerodha'))[0];
+    const btn = tree.root.findAll((n) => n.type === 'button' && String(n.props['aria-label']).startsWith('Connect Zerodha'))[0];
     expect(btn.props.disabled).toBe(true);
   });
 
@@ -209,12 +210,12 @@ describe('SettingsScreen — trading mode', () => {
     expect(enable().props.disabled).toBe(true);
 
     const input = tree.root.findAll((n) => n.type === 'input')[0];
-    await act(async () => input.props.onChange({ target: { value: 'enable live trading' } }));
+    act(() => (input.props.onChange as (event:object) => void)({ target: { value: 'enable live trading' } }));
     expect(enable().props.disabled).toBe(true);
-    await act(async () => input.props.onChange({ target: { value: 'ENABLE LIVE TRADING' } }));
+    act(() => (input.props.onChange as (event:object) => void)({ target: { value: 'ENABLE LIVE TRADING' } }));
     expect(enable().props.disabled).toBe(false);
 
-    await act(async () => enable().props.onClick());
+    act(() => (enable().props.onClick as () => void)());
     expect(setModeMutate).toHaveBeenCalledWith({ mode: 'live', confirm: 'ENABLE LIVE TRADING' }, expect.any(Object));
   });
 

@@ -7,15 +7,16 @@
  * id reachable from anywhere in the app once the sweep moved past it.
  */
 
-import { useQuery } from '@tanstack/react-query';
+import { type QueryClient, useQuery } from '@tanstack/react-query';
 import type { DecisionListResponse } from '@app/shared-types';
 
 import { request } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 
 export interface DecisionsFilter {
+  q?: string;
   symbol?: string;
-  action?: 'BUY' | 'SELL' | 'HOLD';
+  action?: 'BUY' | 'SELL' | 'HOLD' | 'VETOED';
   limit?: number;
   offset?: number;
 }
@@ -25,20 +26,30 @@ export const decisionsKey = (
   filter: DecisionsFilter,
 ) => ['decisions', 'list', userId ?? 'anon', filter] as const;
 
+/** One decision changes the ledger, timeline, dot totals and recent activity. */
+export function invalidateDecisionFeeds(client: QueryClient) {
+  for (const key of ['portfolio','decisions', 'decisionTimeline', 'vetoLedger', 'ghostSummary', 'vetoExemplar', 'activity']) {
+    void client.invalidateQueries({ queryKey: [key] });
+  }
+}
+
 export function useDecisions(filter: DecisionsFilter = {}) {
   const userId = useAuthStore((s) => s.user?.userId ?? null);
   const { symbol, action, limit = 50, offset = 0 } = filter;
+  const q = filter.q?.trim().slice(0, 120);
 
   const params = new URLSearchParams();
+  if (q) params.set('q', q);
   if (symbol) params.set('symbol', symbol);
   if (action) params.set('action', action);
   params.set('limit', String(limit));
   params.set('offset', String(offset));
 
   return useQuery({
-    queryKey: decisionsKey(userId, { symbol, action, limit, offset }),
-    queryFn: () => request<DecisionListResponse>(`/api/v1/decisions?${params.toString()}`),
+    queryKey: decisionsKey(userId, { symbol, action, q, limit, offset }),
+    queryFn: ({ signal }) =>
+      request<DecisionListResponse>(`/api/v1/decisions?${params.toString()}`, { signal }),
     enabled: Boolean(userId),
-    staleTime: 30_000,
+    staleTime: 30_000, refetchInterval: 60000,
   });
 }

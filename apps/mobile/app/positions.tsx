@@ -1,3 +1,6 @@
+import { MotionReveal } from '@/components/MotionReveal';
+import { Paper } from '@/components/daybook/Paper';
+import { CompanyLogo } from '@/components/daybook/CompanyLogo';
 // Positions — open agent-managed holdings + a manual "Close now" control.
 //
 // Each row is an open agent decision (approved + filled + not closed). It
@@ -16,14 +19,15 @@ import { ApiError, runErrorMessage } from '@/lib/api';
 import { EmptyState, ErrorState, Skeleton, cn } from '@app/ui';
 import type { ClosedPositionDto, ClosePositionResponse } from '@app/shared-types';
 
-import { DirectionPill, HeroHeadline, HeroSub, Tile, TileLabel } from '@/components/bento';
+import { BentoQuiet, DirectionPill, HeroHeadline, HeroSub, Tile, TileLabel, TileValue } from '@/components/bento';
 import { ClosePositionButton } from '@/components/ClosePositionButton';
 import {
   useCloseUnmanagedPosition,
-  useClosedPositions,
   useClosePosition,
   useOpenPositions,
 } from '@/hooks/usePositions';
+import { useCloseReview } from '@/hooks/useCloseReview';
+import { currencyOf, money as formatMoney, signedMoney } from '@/desktop/format';
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
 
 function money(n: number | null): string {
@@ -46,7 +50,7 @@ const CLOSE_REASON_COPY: Record<string, string> = {
   option_stop_loss: 'premium stop-loss hit',
   option_trail_stop: 'trailing stop hit',
   user_manual: 'closed in the app',
-  external_broker: 'closed directly at Alpaca',
+  external_broker: 'closed directly at the broker',
 };
 
 function closeReasonLabel(reason: string | null): string {
@@ -89,11 +93,12 @@ export default function PositionsScreen() {
   const router = useRouter();
   const [tab, setTab] = useState<'open' | 'closed'>('open');
   const { data, isLoading, isError, error, refetch } = useOpenPositions();
-  const closedQuery = useClosedPositions({ limit: 100 });
+  const closeReview = useCloseReview();
+  const closedQuery = closeReview.history;
   const close = useClosePosition();
   const closeUnmanaged = useCloseUnmanagedPosition();
   const isDemo = useIsDemoSession();
-  const list = data ?? [];
+  const list = (data ?? []).filter((position) => position.decisionId !== closeReview.result?.decisionId);
   const closedList = closedQuery.data?.positions ?? [];
 
   // Two close mutations, one confirm flow. `target` picks which one fires:
@@ -109,7 +114,7 @@ export default function PositionsScreen() {
     Alert.alert(
       pending ? `Cancel the ${symbol} order?` : `Close ${qty} ${symbol}?`,
       pending
-        ? "This cancels the order at the broker before it fills. Nothing was ever bought or sold."
+        ? 'This cancels the order at the broker before it fills. Nothing was ever bought or sold.'
         : target.kind === 'unmanaged'
           ? 'This position has no council decision behind it. Closing places a market sell now, through the same risk checks as any other close. Resting stop/target orders are cancelled first.'
           : 'This places a market sell now, through the same risk checks the agent uses. Resting stop/target orders are cancelled first.',
@@ -122,13 +127,13 @@ export default function PositionsScreen() {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
             const onSuccess = (res: ClosePositionResponse) => {
               if (!res.closed) {
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
-                  () => {},
-                );
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
                 Alert.alert(
                   pending ? 'Not cancelled' : 'Not closed',
                   res.detail ?? CLOSE_ERROR_COPY[res.error ?? ''] ?? 'Try again shortly.',
                 );
+              } else if (!pending && target.kind === 'decision') {
+                closeReview.follow(target.decisionId, symbol);
               }
             };
             const onError = (err: unknown) => {
@@ -148,9 +153,15 @@ export default function PositionsScreen() {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <ScrollView
-        contentContainerClassName="px-4 pb-16 pt-4 gap-3"
+        contentContainerClassName="px-5 pb-16 pt-4 gap-4"
         refreshControl={
-          <RefreshControl refreshing={isLoading} onRefresh={() => refetch()} />
+          <RefreshControl
+            refreshing={tab === 'closed' ? closedQuery.isRefetching : isLoading}
+            onRefresh={() => {
+              if (tab === 'closed') void closedQuery.refetch();
+              else void refetch();
+            }}
+          />
         }
       >
         <Pressable
@@ -159,7 +170,7 @@ export default function PositionsScreen() {
           accessibilityLabel="Back"
           className="min-h-[44px] justify-center"
         >
-          <Text className="text-[13px] text-text-secondary dark:text-text-secondary-dark">
+          <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
             ← Back
           </Text>
         </Pressable>
@@ -188,14 +199,12 @@ export default function PositionsScreen() {
               accessibilityState={{ selected: tab === key }}
               className={cn(
                 'min-h-[36px] flex-1 items-center justify-center rounded-lg',
-                tab === key
-                  ? 'bg-bg-tile-inset dark:bg-bg-tile-inset-dark'
-                  : 'bg-transparent',
+                tab === key ? 'bg-bg-tile-inset dark:bg-bg-tile-inset-dark' : 'bg-transparent',
               )}
             >
               <Text
                 className={cn(
-                  'text-[13px] font-semibold uppercase tracking-[0.5px]',
+                  'text-[14px] font-semibold',
                   tab === key
                     ? 'text-text-primary dark:text-text-primary-dark'
                     : 'text-text-tertiary dark:text-text-tertiary-dark',
@@ -207,153 +216,183 @@ export default function PositionsScreen() {
           ))}
         </View>
 
+        {closeReview.result ? (
+          <ClosedTradeReview key={closeReview.result.decisionId} position={closeReview.result} />
+        ) : closeReview.submitted ? (
+          <Tile inset className="gap-2">
+            <TileLabel>{closeReview.submitted.symbol} · Close submitted</TileLabel>
+            <Text accessibilityLiveRegion="polite" className="text-text-secondary dark:text-text-secondary-dark">
+              {closedQuery.isError
+                ? 'Couldn’t check the closed-position history.'
+                : closeReview.checking
+                  ? 'Waiting for broker confirmation.'
+                  : 'A confirmed close is still unavailable. Check history for the latest status.'}
+            </Text>
+            {!closeReview.checking || closedQuery.isError ? (
+              <BentoQuiet label="Check for confirmation" onPress={() => void closedQuery.refetch()} />
+            ) : null}
+          </Tile>
+        ) : null}
+
         {tab === 'open' ? (
           isLoading ? (
-          <Tile className="gap-3">
-            <Skeleton className="h-5 w-full" />
-            <Skeleton className="h-5 w-2/3" />
-          </Tile>
-        ) : isError ? (
-          <Tile>
-            <ErrorState
-              title="Couldn't load positions"
-              description={runErrorMessage(error)}
-              onRetry={() => refetch()}
-            />
-          </Tile>
-        ) : list.length === 0 ? (
-          <Tile>
-            <EmptyState
-              title="Nothing open"
-              description="When you approve a trade, it shows here with its exit plan and a close-now control."
-            />
-          </Tile>
-        ) : (
-          list.map((p) => {
-            const pnl = p.unrealizedPnl;
-            const pnlClass =
-              pnl == null
-                ? 'text-text-tertiary dark:text-text-tertiary-dark'
-                : pnl >= 0
-                  ? 'text-gain dark:text-gain-dark'
-                  : 'text-rose dark:text-rose-dark';
-            const busy =
-              (close.isPending && close.variables === p.decisionId) ||
-              (closeUnmanaged.isPending && closeUnmanaged.variables === p.symbol);
-            // Options are always `side: BUY` (Phase A never sells to open),
-            // so the header reads the contract instead of a side that
-            // can't tell a call from a put apart.
-            const isOption = p.isOption === true;
-            return (
-              <Tile key={p.decisionId ?? `broker:${p.symbol}`} className="gap-2">
-                <View className="flex-row items-center justify-between">
-                  <Text
-                    className="text-[16px] font-semibold text-text-primary dark:text-text-primary-dark"
-                    style={{ fontVariant: ['tabular-nums'] }}
-                  >
-                    {isOption
-                      ? `${p.symbol} $${p.strike?.toFixed(2) ?? '—'} ${(p.contractType ?? '').toUpperCase()} x${p.qty}`
-                      : `${p.side} ${p.qty} ${p.symbol}`}
-                  </Text>
-                  <View className="flex-row items-center gap-2">
-                    {/* Broker side, not thesis direction — a bearish options
+            <Tile className="gap-3">
+              <Skeleton className="h-5 w-full" />
+              <Skeleton className="h-5 w-2/3" />
+            </Tile>
+          ) : isError ? (
+            <Tile>
+              <ErrorState
+                title="Couldn't load positions"
+                description={runErrorMessage(error)}
+                onRetry={() => refetch()}
+              />
+            </Tile>
+          ) : list.length === 0 ? (
+            <Tile>
+              <EmptyState
+                title="Nothing open"
+                description="When you approve a trade, it shows here with its exit plan and a close-now control."
+              />
+            </Tile>
+          ) : (
+            list.map((p) => {
+              const pnl = p.unrealizedPnl;
+              const pnlClass =
+                pnl == null
+                  ? 'text-text-tertiary dark:text-text-tertiary-dark'
+                  : pnl >= 0
+                    ? 'text-gain dark:text-gain-dark'
+                    : 'text-rose dark:text-rose-dark';
+              const busy =
+                (close.isPending && close.variables === p.decisionId) ||
+                (closeReview.checking && closeReview.submitted?.decisionId === p.decisionId) ||
+                (closeUnmanaged.isPending && closeUnmanaged.variables === p.symbol);
+              // Options are always `side: BUY` (Phase A never sells to open),
+              // so the header reads the contract instead of a side that
+              // can't tell a call from a put apart.
+              const isOption = p.isOption === true;
+              return (
+                <Tile key={p.decisionId ?? `broker:${p.symbol}`} className="gap-2">
+                  <View className="flex-row flex-wrap items-center gap-2">
+                    <CompanyLogo symbol={p.symbol} size={38} />
+                    <Text
+                      className="font-sans text-[16px] font-semibold text-text-primary dark:text-text-primary-dark"
+                      style={{ fontVariant: ['tabular-nums'] }}
+                    >
+                      {isOption
+                        ? `${p.symbol} $${p.strike?.toFixed(2) ?? '—'} ${(p.contractType ?? '').toUpperCase()} x${p.qty}`
+                        : `${p.side} ${p.qty} ${p.symbol}`}
+                    </Text>
+                    <View className="flex-row items-center gap-2">
+                      {/* Broker side, not thesis direction — a bearish options
                         bet is a LONG put, and Alpaca calls it Long. Badging it
                         "SHORT" collided with that (verified live 2026-09-01).
                         PUT/CALL in the title already conveys the thesis. */}
-                    <DirectionPill
-                      label={p.side === 'SELL' ? 'SHORT' : 'LONG'}
-                      tone={p.side === 'SELL' ? 'rose' : 'mint'}
-                    />
-                    <View
-                      className={cn(
-                        'rounded-full px-2 py-0.5',
-                        'border border-hairline dark:border-hairline-dark',
-                      )}
-                    >
-                      <Text className="text-[10px] uppercase tracking-[1px] text-text-secondary dark:text-text-secondary-dark">
-                        {p.status === 'pending_fill'
-                          ? 'Awaiting fill'
-                          : !p.managed
-                            ? 'Unmanaged'
-                            : p.exitMode === 'agent'
-                              ? 'Agent exit'
-                              : 'Manual exit'}
-                      </Text>
+                      <DirectionPill
+                        label={p.side === 'SELL' ? 'SHORT' : 'LONG'}
+                        tone={p.side === 'SELL' ? 'rose' : 'mint'}
+                      />
+                      <View
+                        className={cn(
+                          'rounded-full px-2 py-0.5',
+                          'border border-hairline dark:border-hairline-dark',
+                        )}
+                      >
+                        <Text className="font-sans text-[12px] text-text-secondary dark:text-text-secondary-dark">
+                          {p.status === 'pending_fill'
+                            ? 'Awaiting fill'
+                            : !p.managed
+                              ? 'Unmanaged'
+                              : p.exitMode === 'agent'
+                                ? 'Agent exit'
+                                : 'Manual exit'}
+                        </Text>
+                      </View>
                     </View>
                   </View>
-                </View>
 
-                <View className="flex-row justify-between">
-                  <TileLabel>Entry</TileLabel>
-                  <Text
-                    className="text-[13px] text-text-secondary dark:text-text-secondary-dark"
-                    style={{ fontVariant: ['tabular-nums'] }}
-                  >
-                    {p.status === 'pending_fill' ? 'order working — not filled yet' : `${money(p.avgEntryPrice)} → ${money(p.lastPrice)}`}
-                  </Text>
-                </View>
-
-                {p.status !== 'pending_fill' && (
                   <View className="flex-row justify-between">
-                    <TileLabel>Unrealized</TileLabel>
-                    <Text className={cn('text-[13px] font-medium', pnlClass)} style={{ fontVariant: ['tabular-nums'] }}>
-                      {money(pnl)}
+                    <TileLabel>Entry</TileLabel>
+                    <Text
+                      className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark"
+                      style={{ fontVariant: ['tabular-nums'] }}
+                    >
+                      {p.status === 'pending_fill'
+                        ? 'order working — not filled yet'
+                        : `${money(p.avgEntryPrice)} → ${money(p.lastPrice)}`}
                     </Text>
                   </View>
-                )}
 
-                {isOption ? (
-                  <Text className="text-[10px] text-text-tertiary dark:text-text-tertiary-dark">
-                    {p.expiryDate ? `Expires ${p.expiryDate}` : 'Expiry unknown'} · no bracket on
-                    options — expiry sweep + time-stop own the close
-                    {p.timeStopDays != null ? ` · time-stop ${p.timeStopDays}d` : ''}
-                  </Text>
-                ) : (
-                  (p.stopLoss != null || p.targetPrice != null || p.timeStopDays != null) && (
-                    <Text className="text-[10px] text-text-tertiary dark:text-text-tertiary-dark">
-                      Plan: stop {money(p.stopLoss)} · target {money(p.targetPrice)}
+                  {p.status !== 'pending_fill' && (
+                    <View className="flex-row justify-between">
+                      <TileLabel>Unrealized</TileLabel>
+                      <Text
+                        className={cn('text-[14px] font-medium', pnlClass)}
+                        style={{ fontVariant: ['tabular-nums'] }}
+                      >
+                        {money(pnl)}
+                      </Text>
+                    </View>
+                  )}
+
+                  {isOption ? (
+                    <Text className="font-sans text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
+                      {p.expiryDate ? `Expires ${p.expiryDate}` : 'Expiry unknown'} · no bracket on
+                      options — expiry sweep + time-stop own the close
                       {p.timeStopDays != null ? ` · time-stop ${p.timeStopDays}d` : ''}
                     </Text>
-                  )
-                )}
+                  ) : (
+                    (p.stopLoss != null || p.targetPrice != null || p.timeStopDays != null) && (
+                      <Text className="font-sans text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
+                        Plan: stop {money(p.stopLoss)} · target {money(p.targetPrice)}
+                        {p.timeStopDays != null ? ` · time-stop ${p.timeStopDays}d` : ''}
+                      </Text>
+                    )
+                  )}
 
-                {!p.managed && (
-                  <Text className="text-[10px] text-text-tertiary dark:text-text-tertiary-dark">
-                    Held at the broker with no council decision behind it.
-                  </Text>
-                )}
+                  {!p.managed && (
+                    <Text className="font-sans text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
+                      Held at the broker with no council decision behind it.
+                    </Text>
+                  )}
 
-                {p.decisionId ? (
-                  <ClosePositionButton
-                    symbol={p.symbol}
-                    qty={p.qty}
-                    pending={p.status === 'pending_fill'}
-                    busy={busy}
-                    disabledForDemo={isDemo}
-                    onPress={() =>
-                      confirmClose(
-                        { kind: 'decision', decisionId: p.decisionId! },
-                        p.symbol,
-                        p.qty,
-                        p.status === 'pending_fill',
-                      )
-                    }
-                  />
-                ) : (
-                  <ClosePositionButton
-                    symbol={p.symbol}
-                    qty={p.qty}
-                    pending={false}
-                    busy={busy}
-                    disabledForDemo={isDemo}
-                    onPress={() =>
-                      confirmClose({ kind: 'unmanaged', symbol: p.symbol }, p.symbol, p.qty, false)
-                    }
-                  />
-                )}
-              </Tile>
-            );
-          })
+                  {p.decisionId ? (
+                    <ClosePositionButton
+                      symbol={p.symbol}
+                      qty={p.qty}
+                      pending={p.status === 'pending_fill'}
+                      busy={busy}
+                      disabledForDemo={isDemo}
+                      onPress={() =>
+                        confirmClose(
+                          { kind: 'decision', decisionId: p.decisionId! },
+                          p.symbol,
+                          p.qty,
+                          p.status === 'pending_fill',
+                        )
+                      }
+                    />
+                  ) : (
+                    <ClosePositionButton
+                      symbol={p.symbol}
+                      qty={p.qty}
+                      pending={false}
+                      busy={busy}
+                      disabledForDemo={isDemo}
+                      onPress={() =>
+                        confirmClose(
+                          { kind: 'unmanaged', symbol: p.symbol },
+                          p.symbol,
+                          p.qty,
+                          false,
+                        )
+                      }
+                    />
+                  )}
+                </Tile>
+              );
+            })
           )
         ) : closedQuery.isLoading ? (
           <Tile className="gap-3">
@@ -372,7 +411,7 @@ export default function PositionsScreen() {
           <Tile>
             <EmptyState
               title="Nothing closed yet"
-              description="Once a position closes — by the agent, by you, or directly at Alpaca — it shows here with what it realized."
+              description="Once a position closes — by the agent, by you, or directly at the broker — it shows here with what it realized."
             />
           </Tile>
         ) : (
@@ -387,9 +426,10 @@ export default function PositionsScreen() {
             const isOption = p.isOption === true;
             return (
               <Tile key={p.decisionId} className="gap-2">
-                <View className="flex-row items-center justify-between">
+                <View className="flex-row flex-wrap items-center gap-2">
+                  <CompanyLogo symbol={p.symbol} size={38} />
                   <Text
-                    className="text-[16px] font-semibold text-text-primary dark:text-text-primary-dark"
+                    className="font-sans text-[16px] font-semibold text-text-primary dark:text-text-primary-dark"
                     style={{ fontVariant: ['tabular-nums'] }}
                   >
                     {isOption
@@ -406,40 +446,86 @@ export default function PositionsScreen() {
                 <View className="flex-row justify-between">
                   <TileLabel>Entry → exit</TileLabel>
                   <Text
-                    className="text-[13px] text-text-secondary dark:text-text-secondary-dark"
+                    className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark"
                     style={{ fontVariant: ['tabular-nums'] }}
                   >
-                    {money(p.avgEntryPrice)} → {money(p.exitPrice)}
+                    {positionPrice(p.avgEntryPrice, p.symbol)} → {positionPrice(p.exitPrice, p.symbol)}
                     {p.exitPriceSource === 'estimated_from_pnl' ? ' (est.)' : ''}
                   </Text>
                 </View>
 
                 <View className="flex-row justify-between">
-                  <TileLabel>Realized</TileLabel>
-                  <Text className={cn('text-[13px] font-medium', pnlClass)} style={{ fontVariant: ['tabular-nums'] }}>
-                    {money(pnl)}
+                  <TileLabel>Gross realized P&L</TileLabel>
+                  <Text
+                    className={cn('text-[14px] font-medium', pnlClass)}
+                    style={{ fontVariant: ['tabular-nums'] }}
+                  >
+                    {signedMoney(pnl, currencyOf(p.symbol), 2)}
                   </Text>
                 </View>
 
                 <View className="flex-row items-center justify-between">
-                  <Text className="text-[10px] text-text-tertiary dark:text-text-tertiary-dark">
+                  <Text className="font-sans text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
                     Opened {formatDateTime(p.openedAt)} · closed {formatDateTime(p.closedAt)}
                   </Text>
                   <View className="rounded-full border border-hairline px-2 py-0.5 dark:border-hairline-dark">
-                    <Text className="text-[10px] uppercase tracking-[1px] text-text-secondary dark:text-text-secondary-dark">
+                    <Text className="font-sans text-[12px] text-text-secondary dark:text-text-secondary-dark">
                       {p.exitMode === 'agent' ? 'Agent exit' : 'Manual exit'}
                     </Text>
                   </View>
                 </View>
 
-                <Text className="text-[10px] text-text-tertiary dark:text-text-tertiary-dark">
-                  {closeReasonLabel(p.closeReason)}
+                <Text className="font-sans text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
+                  {closeReasonLabel(p.closeReason)} · Fees unavailable
                 </Text>
+                <BentoQuiet label="Review decision" onPress={() => router.push({ pathname: '/(tabs)/review', params: { decisionId: p.decisionId } })} />
               </Tile>
             );
           })
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function positionPrice(price: number | null, symbol: string) {
+  return price == null ? '—' : formatMoney(price, currencyOf(symbol), 2);
+}
+
+function ClosedTradeReview({ position }: { position: ClosedPositionDto }) {
+  const router = useRouter();
+  const gross = signedMoney(position.realizedPnl, currencyOf(position.symbol), 2);
+  return (
+    <MotionReveal>
+      <View className="gap-3">
+        <Tile className="gap-2 overflow-hidden">
+          <Paper tone="blue" />
+          <View className="flex-row items-center gap-2">
+            <CompanyLogo symbol={position.symbol} size={36} />
+            <TileLabel>{position.symbol} · Closed</TileLabel>
+          </View>
+          <TileLabel>Gross realized P&L</TileLabel>
+          <TileValue size="lg">{gross}</TileValue>
+          <TileLabel>{position.qty} {position.isOption ? 'contracts' : 'shares'} · Confirmed {formatDateTime(position.closedAt)}</TileLabel>
+        </Tile>
+        <Tile className="gap-3">
+          <TileLabel>Trade review</TileLabel>
+          <View className="flex-row justify-between">
+            <View><TileLabel>Entry</TileLabel><TileValue>{positionPrice(position.avgEntryPrice, position.symbol)}</TileValue></View>
+            <View className="items-end"><TileLabel>Exit {position.exitPriceSource === 'estimated_from_pnl' ? '(est.)' : ''}</TileLabel><TileValue>{positionPrice(position.exitPrice, position.symbol)}</TileValue></View>
+          </View>
+          <View className="flex-row items-center justify-between gap-3">
+            <TileLabel>Exit reason</TileLabel>
+            <HeroSub>{closeReasonLabel(position.closeReason)}</HeroSub>
+          </View>
+          <View className="flex-row items-center justify-between gap-3">
+            <TileLabel>Gross realized P&L</TileLabel>
+            <TileValue tone={position.realizedPnl == null ? 'default' : position.realizedPnl < 0 ? 'rose' : 'mint'}>{gross}</TileValue>
+          </View>
+          <HeroSub>Fees unavailable</HeroSub>
+          <BentoQuiet label="Review decision" onPress={() => router.push({ pathname: '/(tabs)/review', params: { decisionId: position.decisionId } })} />
+        </Tile>
+      </View>
+    </MotionReveal>
   );
 }

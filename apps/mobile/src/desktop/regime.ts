@@ -12,6 +12,7 @@
  * than the data supports.
  */
 
+import { displayDailyPnl } from './portfolioPnl';
 import type { Regime } from './theme';
 import { useAccount } from '@/hooks/useAccount';
 import { useReviewQueue } from '@/hooks/useReview';
@@ -48,7 +49,9 @@ export function useRegime(): RegimeRead {
     };
   }
 
-  const pct = account.data?.todayPnlPct ?? null;
+  const pct = account.data?.status === 'connected' && !account.data.snapshotPending
+    ? displayDailyPnl(account.data.todayPnlPct)
+    : null;
   if (account.isLoading || (review.isLoading && pct == null)) {
     return { regime: 'neutral', label: '—', caption: '', loading: true };
   }
@@ -56,7 +59,7 @@ export function useRegime(): RegimeRead {
   const regime: Regime = pct == null || pct === 0 ? 'neutral' : pct > 0 ? 'bull' : 'bear';
   return {
     regime,
-    label: regime === 'bull' ? 'RISK ON' : regime === 'bear' ? 'RISK OFF' : 'FLAT',
+    label: pct == null ? '—' : regime === 'bull' ? 'UP TODAY' : regime === 'bear' ? 'DOWN TODAY' : 'FLAT',
     caption: 'Derived from today’s portfolio P&L',
     loading: false,
   };

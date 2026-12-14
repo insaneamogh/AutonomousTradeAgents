@@ -1,14 +1,8 @@
-// Settings — Phase 3.3.
-//
-// Sections (top → bottom):
-//   1. Notifications  Permission + token state, toggle + "open system settings" CTA when denied.
-//   2. Brokers        Alpaca OAuth + Zerodha (Kite) connect/disconnect.
-//   3. Security       Biometric require-on-launch toggle.
-//   4. Account        Signed-in identity + sign out.
-//
-// Each section is its own self-contained sub-component so the screen
-// re-renders are scoped to the slice that changed.
-
+import { BrokerSync } from '@/components/daybook/BrokerSync';
+import { AutoApprovePill } from '@/components/AutoApprovePill';
+import { MotionReveal } from '@/components/MotionReveal';
+import { Paper } from '@/components/daybook/Paper';
+import { HeroHeadline, HeroSub } from '@/components/bento';
 import { useEffect, useState } from 'react';
 import { Alert, AppState, Linking, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -42,24 +36,27 @@ import { useThemeStore } from '@/stores/themeStore';
 
 export default function SettingsScreen() {
   return (
-    <SafeAreaView edges={['top']} className="flex-1 bg-bg-base dark:bg-bg-base-dark">
-      <ScrollView contentContainerClassName="px-4 pb-32 pt-4 gap-4">
+    <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
+      <ScrollView contentContainerClassName="px-5 pb-20 pt-5 gap-4">
+        <HeroHeadline>Settings</HeroHeadline>
+        <View className="gap-1 overflow-hidden rounded-[22px] p-5">
+          <Paper tone="blue" />
+          <Text className="font-serif text-[26px] text-text-primary dark:text-text-primary-dark">
+            Broker connections
+          </Text>
+          <HeroSub>Link your accounts, verify access and choose where agents can trade.</HeroSub>
+        </View>
+        <BrokersCard />
+        <SectionLabel>Trading mode</SectionLabel>
+        <TradingModeCard />
+        <AutoApprovePill permissions />
         <SectionLabel>Appearance</SectionLabel>
         <AppearanceCard />
-
         <SectionLabel>Agent</SectionLabel>
         <WatchlistCard />
         <PositionsCard />
-
         <SectionLabel>Notifications</SectionLabel>
         <NotificationsCard />
-
-        <SectionLabel>Trading mode</SectionLabel>
-        <TradingModeCard />
-
-        <SectionLabel>Brokers</SectionLabel>
-        <BrokersCard />
-
         <SectionLabel>Security</SectionLabel>
         <SecurityCard />
 
@@ -72,7 +69,7 @@ export default function SettingsScreen() {
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <Text className="mt-2 text-[11px] font-semibold uppercase tracking-[1.2px] text-text-secondary dark:text-text-secondary-dark">
+    <Text className="mt-2 font-serif text-[27px] text-text-primary dark:text-text-primary-dark">
       {children}
     </Text>
   );
@@ -95,14 +92,14 @@ function AppearanceCard() {
   return (
     <Card variant="default" className="gap-3">
       <View className="gap-1">
-        <Text className="text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+        <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
           Theme
         </Text>
-        <Text className="text-[12px] leading-[17px] text-text-tertiary dark:text-text-tertiary-dark">
+        <Text className="font-sans text-[14px] leading-[19px] text-text-tertiary dark:text-text-tertiary-dark">
           System follows your device. Light and Dark override it everywhere in the app.
         </Text>
       </View>
-      <View className="flex-row gap-1 rounded-lg bg-bg-surface-muted p-1 dark:bg-bg-surface-muted-dark">
+      <View className="flex-row gap-1 rounded-full bg-bg-surface-muted p-1 dark:bg-bg-surface-muted-dark">
         {THEME_OPTIONS.map((opt) => {
           const active = preference === opt.value;
           return (
@@ -115,13 +112,13 @@ function AppearanceCard() {
               accessibilityState={{ selected: active }}
               testID={`theme-${opt.value}`}
               className={cn(
-                'flex-1 items-center justify-center rounded-md py-2',
+                'min-h-[44px] flex-1 items-center justify-center rounded-full py-2',
                 active && 'bg-bg-surface dark:bg-bg-surface-elevated-dark',
               )}
             >
               <Text
                 className={cn(
-                  'text-[13px] font-medium',
+                  'text-[14px] font-medium',
                   active
                     ? 'text-text-primary dark:text-text-primary-dark'
                     : 'text-text-secondary dark:text-text-secondary-dark',
@@ -147,10 +144,10 @@ function WatchlistCard() {
     <Card>
       <View className="flex-row items-center justify-between">
         <View className="flex-1 pr-3">
-          <Text className="text-[15px] font-medium text-text-primary dark:text-text-primary-dark">
+          <Text className="font-sans text-[15px] font-medium text-text-primary dark:text-text-primary-dark">
             Watchlist
           </Text>
-          <Text className="mt-0.5 text-[12px] leading-[17px] text-text-secondary dark:text-text-secondary-dark">
+          <Text className="mt-0.5 text-[14px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
             The symbols the agent evaluates every trading day. Stocks &amp; ETFs only in v1.
           </Text>
         </View>
@@ -172,10 +169,10 @@ function PositionsCard() {
     <Card>
       <View className="flex-row items-center justify-between">
         <View className="flex-1 pr-3">
-          <Text className="text-[15px] font-medium text-text-primary dark:text-text-primary-dark">
+          <Text className="font-sans text-[15px] font-medium text-text-primary dark:text-text-primary-dark">
             Positions
           </Text>
-          <Text className="mt-0.5 text-[12px] leading-[17px] text-text-secondary dark:text-text-secondary-dark">
+          <Text className="mt-0.5 text-[14px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
             Open holdings the agent is managing — see the exit plan or close one yourself.
           </Text>
         </View>
@@ -229,10 +226,10 @@ function NotificationsCard() {
     <Card variant="default" className="gap-3">
       <View className="flex-row items-center justify-between">
         <View className="flex-1 gap-1 pr-3">
-          <Text className="text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+          <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
             Proposal alerts
           </Text>
-          <Text className="text-[12px] leading-[17px] text-text-tertiary dark:text-text-tertiary-dark">
+          <Text className="font-sans text-[14px] leading-[19px] text-text-tertiary dark:text-text-tertiary-dark">
             Get a push when the agent council has a new trade for you to approve.
           </Text>
         </View>
@@ -253,14 +250,14 @@ function NotificationsCard() {
             statusTone === 'neutral' && 'bg-text-tertiary dark:bg-text-tertiary-dark',
           )}
         />
-        <Text className="text-[11px] font-semibold uppercase tracking-[1.1px] text-text-secondary dark:text-text-secondary-dark">
+        <Text className="font-sans text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
           {statusLabel}
         </Text>
       </View>
 
       {permission === 'denied' && enabled ? (
         <View className="gap-2">
-          <Text className="text-[12px] leading-[17px] text-text-secondary dark:text-text-secondary-dark">
+          <Text className="font-sans text-[14px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
             Notifications are blocked in iOS / Android settings. Open the system settings to grant
             permission.
           </Text>
@@ -275,7 +272,7 @@ function NotificationsCard() {
       ) : null}
 
       {lastError ? (
-        <Text className="text-[12px] leading-[17px] text-danger dark:text-danger-dark">
+        <Text className="font-sans text-[14px] leading-[19px] text-danger dark:text-danger-dark">
           {lastError}
         </Text>
       ) : null}
@@ -355,22 +352,20 @@ export function TradingModeCard() {
   return (
     <Card variant="default" className="gap-3" testID="trading-mode-card">
       <View className="flex-row items-center justify-between">
-        <Text className="text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+        <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
           Trading mode
         </Text>
         <View
           className={cn(
             'rounded-full border px-2.5 py-0.5',
-            live
-              ? 'border-loss dark:border-loss-dark'
-              : 'border-gain dark:border-gain-dark',
+            live ? 'border-loss dark:border-loss-dark' : 'border-gain dark:border-gain-dark',
           )}
           accessibilityLabel={`Trading mode is ${live ? 'live' : 'paper'}`}
           testID="trading-mode-badge"
         >
           <Text
             className={cn(
-              'text-[11px] font-semibold uppercase tracking-[1px]',
+              'text-[13px] font-semibold',
               live ? 'text-loss dark:text-loss-dark' : 'text-gain dark:text-gain-dark',
             )}
           >
@@ -380,12 +375,12 @@ export function TradingModeCard() {
       </View>
 
       {tm.locked ? (
-        <Text className="text-[13px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
+        <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
           The server environment locks the trading mode; it cannot be changed here.
         </Text>
       ) : !tm.isAdmin ? (
         <Text
-          className="text-[13px] leading-[19px] text-text-secondary dark:text-text-secondary-dark"
+          className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark"
           testID="trading-mode-readonly"
         >
           {live
@@ -395,7 +390,7 @@ export function TradingModeCard() {
       ) : null}
 
       {isDemo && tm.isAdmin ? (
-        <Text className="text-[12px] leading-[17px] text-text-tertiary dark:text-text-tertiary-dark">
+        <Text className="font-sans text-[14px] leading-[19px] text-text-tertiary dark:text-text-tertiary-dark">
           {DEMO_DISABLED_REASON}.
         </Text>
       ) : null}
@@ -413,11 +408,11 @@ export function TradingModeCard() {
           />
         ) : confirming ? (
           <View className="gap-2" accessibilityLabel="Confirm live trading">
-            <Text className="text-[13px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
+            <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
               Live mode sends real orders with real money. Each broker connection still needs its
               own real-money consent. Auto-approve and the options agents stay paper-only.
             </Text>
-            <Text className="text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
+            <Text className="font-sans text-[14px] text-text-tertiary dark:text-text-tertiary-dark">
               Type {LIVE_CONFIRM_PHRASE} to confirm
             </Text>
             <TextInput
@@ -467,7 +462,7 @@ export function TradingModeCard() {
 
       {error ? (
         <Text
-          className="text-[13px] leading-[19px] text-danger dark:text-danger-dark"
+          className="font-sans text-[14px] leading-[21px] text-danger dark:text-danger-dark"
           testID="trading-mode-error"
         >
           {error}
@@ -484,12 +479,28 @@ export function TradingModeCard() {
 /** Used when /broker/catalog is unreachable: today's two cards. */
 const FALLBACK_CATALOG: BrokerCatalogEntry[] = [
   {
-    id: 'alpaca', name: 'Alpaca', market: 'US', currency: 'USD', auth: 'oauth',
-    status: 'available', supportsPaper: true, supportsOptions: true, note: null, missingConfig: [],
+    id: 'alpaca',
+    name: 'Alpaca',
+    market: 'US',
+    currency: 'USD',
+    auth: 'oauth',
+    status: 'available',
+    supportsPaper: true,
+    supportsOptions: true,
+    note: null,
+    missingConfig: [],
   },
   {
-    id: 'zerodha', name: 'Zerodha', market: 'IN', currency: 'INR', auth: 'kite',
-    status: 'available', supportsPaper: false, supportsOptions: false, note: null, missingConfig: [],
+    id: 'zerodha',
+    name: 'Zerodha',
+    market: 'IN',
+    currency: 'INR',
+    auth: 'kite',
+    status: 'available',
+    supportsPaper: false,
+    supportsOptions: false,
+    note: null,
+    missingConfig: [],
   },
 ];
 
@@ -523,9 +534,7 @@ export function BrokersCard() {
       // See the desktop Settings screen for why this checks
       // oauthNotConfigured specifically, not just devWarning being set.
       if (started.oauthNotConfigured) {
-        setConnectError(
-          started.devWarning ?? 'Alpaca OAuth is not configured on this server.',
-        );
+        setConnectError(started.devWarning ?? 'Alpaca OAuth is not configured on this server.');
         return;
       }
       setPendingState(started.state);
@@ -582,7 +591,7 @@ export function BrokersCard() {
   const connections = data ?? [];
 
   const renderEntry = (entry: BrokerCatalogEntry) => {
-    const active = connections.find((c) => c.broker === entry.id && c.status === 'active');
+    const active = connections.find((c) => c.broker === entry.id && c.status !== 'revoked');
     const isAlpaca = entry.id === 'alpaca';
     const isZerodha = entry.id === 'zerodha';
 
@@ -594,11 +603,11 @@ export function BrokersCard() {
           className="gap-0.5 opacity-70"
           testID={`broker-planned-${entry.id}`}
         >
-          <Text className="text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
+          <Text className="font-sans text-[14px] font-semibold text-text-secondary dark:text-text-secondary-dark">
             {entry.name} · {entry.market} · planned
           </Text>
           {entry.note ? (
-            <Text className="text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
+            <Text className="font-sans text-[14px] text-text-tertiary dark:text-text-tertiary-dark">
               {entry.note}
             </Text>
           ) : null}
@@ -614,10 +623,10 @@ export function BrokersCard() {
           className="gap-2 opacity-70"
           testID={`broker-needs-config-${entry.id}`}
         >
-          <Text className="text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+          <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
             Connect {entry.name}
           </Text>
-          <Text className="text-[13px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
+          <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
             Not set up on this server yet.
             {entry.missingConfig.length > 0 ? ` Missing: ${entry.missingConfig.join(', ')}.` : ''}
             {entry.note ? ` ${entry.note}` : ''}
@@ -637,11 +646,16 @@ export function BrokersCard() {
     // available
     if (!isAlpaca && !isZerodha) {
       return (
-        <Card key={entry.id} variant="inset" className="gap-0.5" testID={`broker-nophone-${entry.id}`}>
-          <Text className="text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
+        <Card
+          key={entry.id}
+          variant="inset"
+          className="gap-0.5"
+          testID={`broker-nophone-${entry.id}`}
+        >
+          <Text className="font-sans text-[14px] font-semibold text-text-secondary dark:text-text-secondary-dark">
             {entry.name} · {entry.market}
           </Text>
-          <Text className="text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
+          <Text className="font-sans text-[14px] text-text-tertiary dark:text-text-tertiary-dark">
             {entry.note ?? 'Connect this broker from the desktop app.'}
           </Text>
         </Card>
@@ -662,10 +676,10 @@ export function BrokersCard() {
     if (isAlpaca) {
       return (
         <Card key={entry.id} variant="default" className="gap-3">
-          <Text className="text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+          <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
             Connect Alpaca
           </Text>
-          <Text className="text-[13px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
+          <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
             Link your Alpaca account so the agent can read positions and (with your approval per
             trade) place orders. Paper-only in Phase 3 - live is gated on the paper-validation
             phase.
@@ -694,10 +708,10 @@ export function BrokersCard() {
 
     return (
       <Card key={entry.id} variant="default" className="gap-3">
-        <Text className="text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+        <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
           Connect Zerodha
         </Text>
-        <Text className="text-[13px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
+        <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
           Log in at Kite in the browser; the connection completes there. Kite tokens expire daily
           around 6:00 IST, so you reconnect each trading day. Live account - orders stay blocked
           until live trading is enabled on the server.
@@ -716,7 +730,7 @@ export function BrokersCard() {
             variant="secondary"
             onPress={() => {
               setZerodhaPending(false);
-              refetch();
+              void refetch();
             }}
             fullWidth
             accessibilityLabel="Refresh broker connections after Zerodha login"
@@ -732,7 +746,7 @@ export function BrokersCard() {
       {catalog.map(renderEntry)}
 
       {connectError ? (
-        <Text className="text-[13px] leading-[19px] text-danger dark:text-danger-dark">
+        <Text className="font-sans text-[14px] leading-[21px] text-danger dark:text-danger-dark">
           {connectError}
         </Text>
       ) : null}
@@ -783,18 +797,21 @@ function ConnectedBrokerCard({
   const revoke = useRevokeBrokerConnection();
   const verify = useVerifyBrokerConnection();
   const consent = useSetLiveTradingConsent();
-  const [outcome, setOutcome] = useState<VerifyOutcome | null>(null);
+  const [verification, setVerification] = useState<{ session: string; outcome: VerifyOutcome } | null>(null);
   const [consentError, setConsentError] = useState<string | null>(null);
   const isEnvLinked = connection.connectionSource === 'environment';
   const isDemo = useIsDemoSession();
-  const expired = connection.needsReconnect;
+  const expired = connection.needsReconnect || connection.status === 'expired';
+  const [reconnectStartedAt, setReconnectStartedAt] = useState<number>();
 
+  const session = `${connection.id}:${connection.tokenExpiresAt ?? ''}`;
+  const outcome = verification?.session === session ? verification.outcome : null;
   const runVerify = async () => {
-    setOutcome(null);
+    setVerification(null);
     try {
-      setOutcome(verifyOutcome(await verify.mutateAsync(connection.id)));
+      setVerification({ session, outcome: verifyOutcome(await verify.mutateAsync(connection.id)) });
     } catch (err) {
-      setOutcome({ kind: 'fail', text: detailFromError(err, 'Verification failed.') });
+      setVerification({ session, outcome: { kind: 'fail', text: detailFromError(err, 'Verification failed.') } });
     }
   };
 
@@ -843,7 +860,7 @@ function ConnectedBrokerCard({
       <View className="flex-row items-center justify-between">
         <View className="flex-1 gap-1">
           <View className="flex-row flex-wrap items-center gap-2">
-            <Text className="text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+            <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
               {brokerLabel(connection)}
             </Text>
             {isEnvLinked ? (
@@ -853,7 +870,7 @@ function ConnectedBrokerCard({
                   'border border-hairline dark:border-hairline-dark',
                 )}
               >
-                <Text className="text-[10px] uppercase tracking-[1px] text-text-secondary dark:text-text-secondary-dark">
+                <Text className="font-sans text-[12px] text-text-secondary dark:text-text-secondary-dark">
                   Connected via server configuration
                 </Text>
               </View>
@@ -861,13 +878,13 @@ function ConnectedBrokerCard({
           </View>
           {connection.accountNumber ? (
             <Text
-              className="text-[12px] text-text-tertiary dark:text-text-tertiary-dark"
+              className="font-sans text-[14px] text-text-tertiary dark:text-text-tertiary-dark"
               style={{ fontVariant: ['tabular-nums'] }}
             >
               {connection.accountNumber}
             </Text>
           ) : null}
-          <Text className="text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
+          <Text className="font-sans text-[14px] text-text-tertiary dark:text-text-tertiary-dark">
             {connectedSince(connection.createdAt)}
           </Text>
         </View>
@@ -877,7 +894,7 @@ function ConnectedBrokerCard({
             accessibilityLabel="Session expired"
             testID={`broker-status-expired-${connection.broker}`}
           >
-            <Text className="text-[10px] font-semibold uppercase tracking-[1px] text-warning dark:text-warning-dark">
+            <Text className="font-sans text-[12px] font-semibold text-warning dark:text-warning-dark">
               Session expired
             </Text>
           </View>
@@ -889,25 +906,32 @@ function ConnectedBrokerCard({
         )}
       </View>
 
+      <BrokerSync connection={connection} reconnectStartedAt={reconnectStartedAt} />
       {expired ? (
-        <>
-          <Text className="text-[13px] leading-[19px] text-warning dark:text-warning-dark">
+        <MotionReveal>
+          <View className="gap-2">
+          <Text className="font-sans text-[14px] leading-[21px] text-warning dark:text-warning-dark">
             {connection.broker === 'zerodha'
-              ? 'Kite tokens expire daily. Log in again to resume.'
-              : 'This session is no longer valid. Reconnect to resume.'}
+              ? 'Kite tokens expire daily. Reconnect to refresh balances and positions.'
+              : 'This session expired. Reconnect to refresh balances and positions.'}
           </Text>
           <Button
             label={reconnectBusy ? 'Waiting for browser…' : 'Reconnect'}
-            onPress={onReconnect}
+            onPress={() => {
+              setVerification(null);
+              setReconnectStartedAt(Date.now());
+              onReconnect();
+            }}
             disabled={reconnectBusy || isDemo}
             fullWidth
             accessibilityLabel={`Reconnect ${brokerLabel(connection)}${isDemo ? ` — ${DEMO_DISABLED_REASON}` : ''}`}
             testID={`reconnect-${connection.broker}`}
           />
-        </>
+          </View>
+        </MotionReveal>
       ) : null}
 
-      <Button
+      {!expired ? <Button
         label={verify.isPending ? 'Verifying…' : 'Verify connection'}
         variant="secondary"
         onPress={runVerify}
@@ -915,11 +939,11 @@ function ConnectedBrokerCard({
         fullWidth
         accessibilityLabel={`Verify the ${brokerLabel(connection)} connection`}
         testID={`verify-${connection.broker}`}
-      />
-      {outcome ? (
+      /> : null}
+      {!expired && outcome ? (
         <Text
           className={cn(
-            'text-[13px] leading-[19px]',
+            'text-[14px] leading-[21px]',
             outcome.kind === 'ok'
               ? 'text-gain dark:text-gain-dark'
               : 'text-danger dark:text-danger-dark',
@@ -931,10 +955,10 @@ function ConnectedBrokerCard({
         </Text>
       ) : null}
 
-      {!connection.isPaper ? (
+      {!expired && !connection.isPaper ? (
         <View className="gap-1">
           <View className="flex-row items-center justify-between gap-3">
-            <Text className="flex-1 text-[13px] text-text-primary dark:text-text-primary-dark">
+            <Text className="flex-1 text-[14px] text-text-primary dark:text-text-primary-dark">
               Real-money consent
             </Text>
             <Toggle
@@ -946,7 +970,9 @@ function ConnectedBrokerCard({
             />
           </View>
           {consentError ? (
-            <Text className="text-[12px] text-danger dark:text-danger-dark">{consentError}</Text>
+            <Text className="font-sans text-[14px] text-danger dark:text-danger-dark">
+              {consentError}
+            </Text>
           ) : null}
         </View>
       ) : null}
@@ -960,11 +986,11 @@ function ConnectedBrokerCard({
         testID={`disconnect-${connection.broker}`}
       />
       {isDemo ? (
-        <Text className="text-[12px] leading-[17px] text-text-tertiary dark:text-text-tertiary-dark">
+        <Text className="font-sans text-[14px] leading-[19px] text-text-tertiary dark:text-text-tertiary-dark">
           {DEMO_DISABLED_REASON}.
         </Text>
       ) : isEnvLinked ? (
-        <Text className="text-[12px] leading-[17px] text-text-tertiary dark:text-text-tertiary-dark">
+        <Text className="font-sans text-[14px] leading-[19px] text-text-tertiary dark:text-text-tertiary-dark">
           Will relink automatically while the server has Alpaca keys configured.
         </Text>
       ) : null}
@@ -975,10 +1001,10 @@ function ConnectedBrokerCard({
 function RevokedBrokerCard({ connection }: { connection: BrokerConnection }) {
   return (
     <Card variant="inset" className="gap-1">
-      <Text className="text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
+      <Text className="font-sans text-[14px] font-semibold text-text-secondary dark:text-text-secondary-dark">
         {brokerLabel(connection)} - revoked
       </Text>
-      <Text className="text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
+      <Text className="font-sans text-[14px] text-text-tertiary dark:text-text-tertiary-dark">
         Reconnect anytime above.
       </Text>
     </Card>
@@ -1014,10 +1040,10 @@ function SecurityCard() {
     <Card variant="default" className="gap-3">
       <View className="flex-row items-center justify-between">
         <View className="flex-1 gap-1 pr-3">
-          <Text className="text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+          <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
             Require Face ID on launch
           </Text>
-          <Text className="text-[12px] leading-[17px] text-text-tertiary dark:text-text-tertiary-dark">
+          <Text className="font-sans text-[14px] leading-[19px] text-text-tertiary dark:text-text-tertiary-dark">
             Re-locks when you background the app - recommended for any device that holds broker
             access.
           </Text>
@@ -1032,10 +1058,10 @@ function SecurityCard() {
 
       {confirmingOff ? (
         <View className="gap-2 rounded-md bg-warning/10 px-3 py-3 dark:bg-warning-dark/10">
-          <Text className="text-[12px] font-semibold uppercase tracking-[1.1px] text-warning dark:text-warning-dark">
+          <Text className="font-sans text-[14px] font-semibold text-warning dark:text-warning-dark">
             Disable biometric?
           </Text>
-          <Text className="text-[12px] leading-[17px] text-text-secondary dark:text-text-secondary-dark">
+          <Text className="font-sans text-[14px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
             Anyone who can unlock your phone will be able to see open positions and approve trades.
             The session refresh token is still encrypted at rest, but the in-app gate is gone.
           </Text>
@@ -1080,10 +1106,10 @@ function AccountCard() {
   return (
     <Card variant="default" className="gap-3">
       <View className="gap-1">
-        <Text className="text-[11px] font-semibold uppercase tracking-[1.2px] text-text-secondary dark:text-text-secondary-dark">
+        <Text className="font-sans text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
           Signed in as
         </Text>
-        <Text className="text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+        <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
           {user.email}
         </Text>
       </View>

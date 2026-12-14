@@ -56,22 +56,22 @@ export function usePushRegistration(): void {
     if (inFlight.current) return;
 
     inFlight.current = true;
-    (async () => {
+    void (async () => {
       try {
         // Probe current permission. iOS gives 'undetermined' the first
         // time; Android usually 'granted' until the user denies.
         let perm = await Notifications.getPermissionsAsync();
-        if (perm.status === 'undetermined' || (!perm.granted && perm.canAskAgain)) {
+        if (perm.status === Notifications.PermissionStatus.UNDETERMINED || (!perm.granted && perm.canAskAgain)) {
           perm = await Notifications.requestPermissionsAsync();
         }
         if (!perm.granted) {
-          setPermission(perm.status === 'denied' ? 'denied' : 'undetermined');
+          setPermission(perm.status === Notifications.PermissionStatus.DENIED ? 'denied' : 'undetermined');
           return;
         }
         setPermission('granted');
 
         const projectId =
-          Constants.expoConfig?.extra?.eas?.projectId ??
+          (Constants.expoConfig?.extra?.eas as { projectId?: string } | undefined)?.projectId ??
           (Constants.easConfig as { projectId?: string } | undefined)?.projectId;
 
         // getExpoPushTokenAsync requires a projectId in EAS builds; in

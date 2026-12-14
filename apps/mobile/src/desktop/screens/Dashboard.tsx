@@ -1,23 +1,13 @@
-/**
- * Dashboard — the money screen. 12-col bento (§7.2), `gap-5`.
- *
- *   hero equity (col-8)          ·  pulse rail (col-4)
- *   4-up stat cards
- *   Opportunity Radar (col-7)    ·  Agent Activity (col-5)
- *   Scanner (col-12)
- *   Ghost P&L (col-5)            ·  Veto ledger (col-7)
- *   System health (col-12)
- *
- * Every card renders shimmer while pending OR empty — the dashboard never
- * prints "No data" (§8.2).
- */
+import { decisionText } from '@/lib/decisionText';
+import { AutoApproveControl } from '../AutoApproveControl';
+/** The journal surfaces decisions. System status keeps the full operational view. */
 
-import { useEffect, useState } from 'react';
-
+import { AgentDots, DecisionDeck, EquityChart, GrossResult } from '@/components/daybook';
+import { JournalOverview } from '@/components/daybook/JournalOverview';
 import { useAccount } from '@/hooks/useAccount';
 import { useActivity } from '@/hooks/useActivity';
 import { usePendingApprovals } from '@/hooks/useApprovals';
-import { useBrokerConnections, useSetAutoApproveConsent } from '@/hooks/useBrokerConnections';
+import { useBrokerConnections } from '@/hooks/useBrokerConnections';
 import { useHealthFull } from '@/hooks/useHealthFull';
 import type { ComponentHealth, ComponentStatus } from '@/hooks/useHealthFull';
 import { useGhostSummary, useVetoLedger } from '@/hooks/useInsights';
@@ -27,6 +17,9 @@ import type { ScanSignalDto } from '@/hooks/useScannerStatus';
 
 import {
   ago,
+  currencyOf,
+  money,
+  signedMoney,
   pendingAwareCaption,
   emptyBucketCaption,
   ghostSideUsd,
@@ -38,7 +31,6 @@ import {
   tone,
   usd,
 } from '../format';
-import { IconSpark } from '../icons';
 import { useNav } from '../nav';
 import {
   Button,
@@ -49,6 +41,7 @@ import {
   DeltaPill,
   Label,
   Numeral,
+  PageHead,
   Pill,
   Row,
   ScorePill,
@@ -58,9 +51,101 @@ import {
   StatTile,
 } from '../primitives';
 import { useRegime } from '../regime';
+import { useIsCompact } from '../viewport';
 import { HomeTiles } from './HomeTiles';
 
 export function DashboardScreen() {
+  const {go} = useNav();
+  const compact = useIsCompact();
+  const account = useAccount();
+  const connections = useBrokerConnections();
+  const vetoes = useVetoLedger(30);
+  const rules = vetoes.data?.rules ?? [];
+  const marked = rules.filter((r) => r.markedPnl != null);
+  const net = marked.length ? marked.reduce((sum,r) => sum - (r.markedPnl ?? 0), 0) : null;
+  const ledger = () => go({name:'decisions'});
+  const portfolio = () => go({name:'positions'});
+  const insights = () => go({name:'insights'});
+  const connected = connections.data?.some((c) => c.status === 'active' && !c.needsReconnect);
+  const expired = connections.data?.some((c) => c.needsReconnect || c.status === 'expired');
+
+  return (
+    <>
+      <PageHead title="Journal"
+        sub={
+          <Row gap={10} style={{ flexWrap:'wrap' }}>
+            <GrossResult />
+            {account.data?.snapshotPending ? <span>Awaiting first broker sync</span> : account.data?.status === 'connected' ? (
+              <button className="db-link" onClick={portfolio}>
+                {signedMoney(account.data.todayPnl, account.data.currency, 2)} today ↗
+              </button>
+            ) : account.isError ? (
+              <button className="db-link" onClick={() => void account.refetch()}>Balance unavailable · Retry</button>
+            ) : null}
+            {vetoes.data ? <span>{vetoes.data.totalVetoes} blocked · US · 30 days</span> : null}
+          </Row>
+        }
+        right={connected ? <Row gap={8}><AutoApproveControl /></Row> : connections.data ? (
+          <Button kind="primary" onClick={() => go({name:'settings'})}>
+            {expired ? 'Reconnect broker ↗' : 'Connect broker ↗'}
+          </Button>
+        ) : null}
+      />
+      <JournalOverview
+        wide={!compact}
+        onPortfolio={portfolio}
+        onApprovals={() => go({ name: 'picks' })}
+        onAgents={() => go({ name: 'strategies' })}
+        onLedger={ledger}
+        onDecision={(id) => go({ name: 'decisions', id })}
+        onStatus={() => go({ name: 'status' })}
+      />
+      <div className="db-journal">
+        <div className="db-column">
+          <CardHead label="Today’s decisions" />
+          <DecisionDeck onPick={(id:string) => go({name:'pick', id})} onLedger={ledger}
+            onDecision={(id:string) => go({name:'decisions', id})} />
+          <section>
+            <CardHead label="Blocked trades" right={<button className="db-link" onClick={insights}>Breakdown ↗</button>} />
+            {vetoes.isLoading ? <SkelRows rows={2} /> : vetoes.isError ? (
+              <button className="db-link" onClick={() => void vetoes.refetch()}>Risk data unavailable · Retry</button>
+            ) : rules.length === 0 ? (
+              <p className="db-entry pg-muted">No US trades were blocked in the last 30 days.</p>
+            ) : (
+              <>
+                {rules.slice(0,2).map((rule) => {
+                  const result = rule.markedPnl == null ? null : -rule.markedPnl;
+                  return (
+                    <button key={rule.rule} className="db-entry" onClick={() => go({name:'insights',rule:rule.rule})}>
+                      <span className="db-rule" aria-hidden>{rule.count}</span>
+                      <span>{ruleLabel(rule.rule)}<small>{rule.count === 1 ? '1 trade' : rule.count + ' trades'} blocked</small></span>
+                      <span className={'pg-num pg-'+tone(result)}>{signedUsd(result,2)}
+                        <small>{result == null ? 'Awaiting price' : result > 0 ? 'Est. loss avoided' : result < 0 ? 'Est. gain missed' : 'No change'}</small>
+                      </span>
+                    </button>
+                  );
+                })}
+                <div className="db-entry" style={{border:0}}>
+                  <span>Estimated net saved <small>All US rules · 30 days · includes provisional marks</small></span>
+                  <strong className="pg-num" style={{color:'var(--pg-primary)'}}>{signedUsd(net,2)}</strong>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+        <div className="db-column">
+          <section>
+            <CardHead label="Portfolio" right={<button className="db-link" onClick={portfolio}>All holdings ↗</button>} />
+            <EquityChart />
+          </section>
+          <section><AgentDots onPress={ledger} /></section>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function StatusScreen() {
   const account = useAccount();
   const positions = useOpenPositions();
   const pending = usePendingApprovals();
@@ -77,7 +162,8 @@ export function DashboardScreen() {
   if (account.isError) {
     return (
       <>
-        <HomeTiles />
+        <PageHead title="System status" sub="Account, scanner and trading checks" />
+      <HomeTiles />
         <DataStreamInterrupted
           code="ACCOUNT_READ_FAILED"
           node="api · /v1/account"
@@ -87,12 +173,13 @@ export function DashboardScreen() {
     );
   }
 
-  const acct = account.data;
+  const acct = account.data?.snapshotPending ? undefined : account.data;
   const deployed = acct ? Math.max(0, acct.equity - acct.cash) : 0;
   const deployedPct = acct && acct.equity > 0 ? (deployed / acct.equity) * 100 : 0;
 
   return (
     <>
+      <PageHead title="System status" sub="Account, scanner and trading checks" />
       <HomeTiles />
       <div className="pg-grid pg-fade-up">
         {/* ── Hero: portfolio ─────────────────────────────────── */}
@@ -115,16 +202,16 @@ export function DashboardScreen() {
 
             {acct ? (
               <Row gap={20} style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                <span className="pg-num-hero">{usd(acct.equity)}</span>
+                <span className="pg-num-hero">{money(acct.equity,acct.currency)}</span>
                 <div style={{ paddingBottom: 8 }}>
                   <DeltaPill
-                    text={`${signedUsd(acct.todayPnl)} · ${signedPct(acct.todayPnlPct)}`}
+                    text={`${signedMoney(acct.todayPnl,acct.currency)} · ${signedPct(acct.todayPnlPct)}`}
                     tone={tone(acct.todayPnl)}
                   />
                 </div>
               </Row>
             ) : (
-              <Skel h={60} w="55%" />
+              account.data?.snapshotPending ? <p>Awaiting first broker sync</p> : <Skel h={60} w="55%" />
             )}
 
             <Stack gap={8}>
@@ -140,9 +227,9 @@ export function DashboardScreen() {
             </Stack>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 12 }}>
-              <MiniStat label="Cash" value={acct ? usd(acct.cash) : null} />
-              <MiniStat label="Buying power" value={acct ? usd(acct.buyingPower) : null} />
-              <MiniStat label="Deployed" value={acct ? usd(deployed) : null} />
+              <MiniStat label="Cash" value={acct ? money(acct.cash,acct.currency) : null} />
+              <MiniStat label="Buying power" value={acct ? money(acct.buyingPower,acct.currency) : null} />
+              <MiniStat label="Deployed" value={acct ? money(deployed,acct.currency) : null} />
             </div>
           </Card>
         </Cell>
@@ -188,8 +275,8 @@ export function DashboardScreen() {
         <Cell span={3}>
           <StatTile
             label="Today P&L"
-            value={acct ? signedUsd(acct.todayPnl) : '—'}
-            caption={acct ? `${signedPct(acct.todayPnlPct)} on ${usd(acct.equity)}` : undefined}
+            value={acct ? signedMoney(acct.todayPnl,acct.currency) : '—'}
+            caption={acct ? `${signedPct(acct.todayPnlPct)} on ${money(acct.equity,acct.currency)}` : undefined}
             tone={tone(acct?.todayPnl)}
             loading={account.isLoading}
           />
@@ -331,12 +418,12 @@ export function DashboardScreen() {
                       <td>
                         <Stack gap={2}>
                           <span style={{ fontSize: 13 }}>
-                            {p.side} {p.qty} @ {p.orderType === 'LIMIT' && p.limitPrice ? usd(p.limitPrice, 2) : 'MKT'}
+                            {p.side} {p.qty} @ {p.orderType === 'LIMIT' && p.limitPrice ? money(p.limitPrice, currencyOf(p.symbol), 2) : 'MKT'}
                           </span>
                           <span className="pg-caption">{ago(p.proposedAt)}</span>
                         </Stack>
                       </td>
-                      <td className="pg-num-right">{usd(p.estimatedNotional)}</td>
+                      <td className="pg-num-right">{money(p.estimatedNotional,currencyOf(p.symbol))}</td>
                       <td className="pg-num-right">{p.rMultiple != null ? `${p.rMultiple.toFixed(2)}R` : '—'}</td>
                       <td className="pg-num-right">
                         <ScorePill score={p.convictionLevel * 20} />
@@ -353,8 +440,10 @@ export function DashboardScreen() {
         <Cell span={5}>
           <Card>
             <CardHead label="Agent activity" />
-            {activity.isLoading || !activity.data || activity.data.length === 0 ? (
+            {activity.isLoading ? (
               <SkelRows rows={6} />
+            ) : !activity.data?.length ? (
+              <p className="pg-body-sm">{activity.isError ? 'Activity unavailable.' : 'No recent agent activity.'}</p>
             ) : (
               <Stack gap={0}>
                 {activity.data.slice(0, 7).map((entry, i) => (
@@ -387,8 +476,8 @@ export function DashboardScreen() {
                           {entry.kind}
                         </span>
                       </Row>
-                      <span className="pg-body-sm pg-truncate" title={entry.headline}>
-                        {entry.headline}
+                      <span className="pg-body-sm pg-truncate" title={decisionText(entry.headline)}>
+                        {decisionText(entry.headline)}
                       </span>
                     </Stack>
                     <span className="pg-caption pg-num" style={{ flex: 'none' }}>
@@ -412,13 +501,15 @@ export function DashboardScreen() {
                 ) : null
               }
             />
-            {scanner.isLoading || !scanner.data ? (
+            {scanner.isLoading ? (
               <SkelRows rows={3} />
+            ) : !scanner.data ? (
+              <button className="db-link" onClick={() => void scanner.refetch()}>Scanner unavailable · Retry</button>
             ) : !scanner.data.schedulerEnabled ? (
               <div className="pg-empty">
                 <p className="pg-empty-title">Scheduler off</p>
                 <p className="pg-empty-body">
-                  The council scheduler isn't running, so nothing scans the watchlist on its own.
+                  The council scheduler isn’t running, so nothing scans the watchlist on its own.
                   Set <span className="pg-num">COUNCIL_SCHEDULER_ENABLED=1</span> and restart the API to
                   arm it.
                 </p>
@@ -503,8 +594,10 @@ export function DashboardScreen() {
         <Cell span={5}>
           <Card>
             <CardHead label="Ghost P&L · 30d" right={<Pill>COUNTERFACTUAL</Pill>} />
-            {ghost.isLoading || !ghost.data ? (
+            {ghost.isLoading ? (
               <SkelRows rows={3} h={26} />
+            ) : !ghost.data ? (
+              <button className="db-link" onClick={() => void ghost.refetch()}>Ghost P&L unavailable · Retry</button>
             ) : (
               <Stack gap={12}>
                 <GhostRow
@@ -540,8 +633,10 @@ export function DashboardScreen() {
                 </Button>
               }
             />
-            {vetoes.isLoading || !vetoes.data || vetoes.data.rules.length === 0 ? (
+            {vetoes.isLoading ? (
               <SkelRows rows={4} h={18} />
+            ) : !vetoes.data?.rules.length ? (
+              <p className="pg-body-sm">{vetoes.isError ? 'Risk data unavailable.' : 'No trades blocked in this window.'}</p>
             ) : (
               <table className="pg-table">
                 <thead>
@@ -599,156 +694,6 @@ export function DashboardScreen() {
 }
 
 /* ── pieces ──────────────────────────────────────────────────────── */
-
-/**
- * Auto-approve mode control (docs/PLAN_AUTO_APPROVE.md) — lives in the
- * hero card's header, top of the screen. ASK (default): every proposal
- * waits for a click. AUTO: the reconciler's sweeper may execute a
- * pending proposal by itself, up to the daily cap, paper-account only.
- *
- * Arming a real autonomous-trading feature isn't cosmetic, so turning it
- * ON gates behind `ConfirmAutoApproveOverlay`, which names the actual
- * consequence — this repo's desktop tree has no existing confirm/modal
- * component to mirror (unlike mobile's `Alert.alert` precedent), so this
- * is a small, purpose-built overlay rather than a reused primitive.
- * Turning it back OFF is immediate, same asymmetry as the mobile pill
- * and the CircuitBreakerBanner ("halt needs no confirmation, resume
- * does" — here, "safe needs no confirmation, armed does").
- *
- * Reflects the server's `autoApproveConsent` only — see
- * `useSetAutoApproveConsent`'s docstring for why there is no optimistic
- * flip.
- */
-function AutoApproveControl() {
-  const connections = useBrokerConnections();
-  const setConsent = useSetAutoApproveConsent();
-  const [confirming, setConfirming] = useState(false);
-
-  // Paper-only is hard-coded server-side (plan §2, gate 2) — the active
-  // paper Alpaca connection is the one thing this control can ever act on.
-  const connection = (connections.data ?? []).find(
-    (c) => c.broker === 'alpaca' && c.status === 'active' && c.isPaper,
-  );
-  const armed = connection?.autoApproveConsent === true;
-  const busy = setConsent.isPending;
-
-  const onClick = () => {
-    if (!connection) return;
-    if (armed) {
-      setConsent.mutate({ connectionId: connection.id, enabled: false });
-    } else {
-      setConfirming(true);
-    }
-  };
-
-  return (
-    <>
-      <button
-        type="button"
-        className={`pg-pill pg-pill-btn${armed ? ' pg-pill--warn' : ''}`}
-        onClick={onClick}
-        disabled={!connection || busy}
-        aria-pressed={armed}
-        aria-label={
-          !connection
-            ? 'Auto-approve unavailable — connect a broker first'
-            : armed
-              ? 'Auto-approve is on. The agent can open paper trades without approval, up to the daily cap. Click to turn off.'
-              : 'Auto-approve is off. Every trade waits for approval. Click to turn on autonomous entries.'
-        }
-        title={!connection ? 'Connect a broker in Settings first' : undefined}
-      >
-        {armed && !busy ? <IconSpark size={11} /> : null}
-        {busy ? (armed ? 'TURNING OFF…' : 'ARMING…') : armed ? 'AUTO' : 'ASK'}
-      </button>
-      {setConsent.isError ? <span className="pg-caption pg-bear">Failed — try again</span> : null}
-      {confirming ? (
-        <ConfirmAutoApproveOverlay
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => {
-            if (connection) {
-              setConsent.mutate({ connectionId: connection.id, enabled: true });
-            }
-            setConfirming(false);
-          }}
-        />
-      ) : null}
-    </>
-  );
-}
-
-function ConfirmAutoApproveOverlay({
-  onCancel,
-  onConfirm,
-}: {
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel]);
-
-  return (
-    <div
-      role="presentation"
-      // Only a click on the backdrop ITSELF cancels — a click that bubbles
-      // up from the card inside (e.currentTarget) must not, so the dialog
-      // content stays a plain non-interactive div with no onClick of its
-      // own to suppress under jsx-a11y's click/keyboard rules.
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onCancel();
-      }}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1000,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'rgba(0, 0, 0, 0.5)',
-        padding: 20,
-      }}
-    >
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="auto-approve-confirm-title"
-        className="pg-card pg-fade-up"
-        style={{ maxWidth: 440, gap: 16 }}
-      >
-        <Row gap={8}>
-          <span style={{ color: 'var(--pg-warn)' }}>
-            <IconSpark size={16} />
-          </span>
-          <h2 id="auto-approve-confirm-title" className="pg-h3">
-            Turn on autonomous entries?
-          </h2>
-        </Row>
-        <p className="pg-body-sm">
-          The agent will open new paper-account positions on its own, with no approval click
-          from you, up to the daily cap. Every auto-opened trade still passes the full risk
-          gate and is logged as machine-approved, not yours.
-        </p>
-        <p className="pg-body-sm">
-          Live trading stays fully blocked no matter what — this can only ever act on the
-          paper account. You can turn it back off instantly, any time.
-        </p>
-        <Row style={{ justifyContent: 'flex-end' }} gap={10}>
-          <Button kind="secondary" onClick={onCancel} ariaLabel="Cancel — keep auto-approve off">
-            Not yet
-          </Button>
-          <Button kind="primary" onClick={onConfirm} ariaLabel="Confirm — turn on autonomous entries">
-            Turn on
-          </Button>
-        </Row>
-      </div>
-    </div>
-  );
-}
 
 function MiniStat({ label, value }: { label: string; value: string | null }) {
   return (
@@ -879,7 +824,7 @@ function activityColor(kind: string): string {
   if (kind === 'filled' || kind === 'approved') return 'var(--pg-bull)';
   if (kind === 'vetoed' || kind === 'declined') return 'var(--pg-bear)';
   // "hold" (never reached the risk officer) is deliberately NOT bear —
-  // it isn't a refusal, it's the deterministic gate declining to spend
+  // it isn’t a refusal, it's the deterministic gate declining to spend
   // an LLM call on a non-setup, or the drafter itself saying no.
   return 'var(--pg-outline)';
 }

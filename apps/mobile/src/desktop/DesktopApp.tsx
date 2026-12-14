@@ -1,18 +1,8 @@
-/**
- * Desktop app root — Platinum Glass.
- *
- * Mounted ONLY from `DesktopShell` on `Platform.OS === 'web'` at
- * ≥ 1024px with an authenticated session. It replaces expo-router's
- * `<Slot />` rather than wrapping it, so no mobile screen is ever
- * mounted, styled or measured on this path — that is what keeps the
- * phone UI byte-identical.
- */
-
-import { installPlatinumGlass } from './runtime';
+import { installDaybook } from './runtime';
 import { NavProvider, useNav } from './nav';
 import { Shell } from './Shell';
 import { CouncilScreen } from './screens/Council';
-import { DashboardScreen } from './screens/Dashboard';
+import { DashboardScreen, StatusScreen } from './screens/Dashboard';
 import { DecisionsScreen } from './screens/Decisions';
 import { InsightsScreen } from './screens/Insights';
 import { PickDetailScreen } from './screens/PickDetail';
@@ -25,7 +15,7 @@ import { StrategiesScreen } from './screens/Strategies';
 export default function DesktopApp() {
   // Idempotent and synchronous, so the first paint is already themed
   // (no flash of unstyled canvas). Safe across Fast Refresh.
-  installPlatinumGlass();
+  installDaybook();
 
   return (
     <NavProvider>
@@ -52,11 +42,13 @@ function Route() {
     case 'strategies':
       return <StrategiesScreen />;
     case 'decisions':
-      return <DecisionsScreen />;
+      return <DecisionsScreen initialId={route.id} />;
+    case 'status':
+      return <StatusScreen />;
     case 'review':
-      return <ReviewScreen />;
+      return <ReviewScreen key={route.decisionId ?? 'review'} initialDecisionId={route.decisionId} showCalibration={route.calibration} />;
     case 'insights':
-      return <InsightsScreen />;
+      return <InsightsScreen initialRule={route.rule} />;
     case 'settings':
       return <SettingsScreen />;
     default:

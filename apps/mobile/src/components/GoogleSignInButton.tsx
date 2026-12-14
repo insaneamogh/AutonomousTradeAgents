@@ -64,7 +64,7 @@ export function GoogleSignInButton({
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       testID={testID}
       className={cn(
-        'h-11 flex-row items-center justify-center gap-2 self-stretch rounded-md border px-4',
+        'min-h-[50px] flex-row items-center justify-center gap-2 self-stretch rounded-full border px-4',
         'border-border-strong dark:border-border-strong-dark',
         'bg-bg-surface-elevated dark:bg-bg-surface-elevated-dark',
         isDisabled && 'opacity-50',
@@ -75,7 +75,7 @@ export function GoogleSignInButton({
       ) : (
         <>
           <GoogleGlyph />
-          <Text className="text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+          <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
             {label}
           </Text>
         </>

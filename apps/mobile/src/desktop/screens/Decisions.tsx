@@ -8,14 +8,17 @@
  * window" the Strategies screen counts but never let you open.
  */
 
-import { useState } from 'react';
+import { isBlocked, strategyLabel } from '@/lib/decisionText';
+import { useEffect, useRef, useState } from 'react';
+
+import { CompanyLogo } from '@/components/daybook';
 
 import { useDecisions } from '@/hooks/useDecisions';
 import type { DecisionsFilter } from '@/hooks/useDecisions';
 import { useFunnel } from '@/hooks/useFunnel';
 
 import { ContractFunnel } from '../components/ContractFunnel';
-import { ago } from '../format';
+import { ago, ruleLabel } from '../format';
 import {
   Card,
   CardHead,
@@ -59,6 +62,7 @@ const ACTIONS: Array<{ id: DecisionsFilter['action'] | 'all'; label: string }> =
   { id: 'BUY', label: 'Buy' },
   { id: 'SELL', label: 'Sell' },
   { id: 'HOLD', label: 'Hold' },
+  { id: 'VETOED', label: 'Blocked' },
 ];
 
 function actionTone(action: string): 'bull' | 'bear' | 'neutral' {
@@ -76,25 +80,48 @@ function outcomeLabel(d: {
   selectedStrategy: string | null;
   userResponse: string | null;
 }): string {
+  if (isBlocked(d)) return d.riskVetoRule ? ruleLabel(d.riskVetoRule) : 'Blocked by risk checks';
   if (d.finalAction !== 'HOLD') {
     if (d.riskApproved) {
-      return d.userResponse === 'approved' ? 'approved' : 'awaiting your decision';
+      return strategyLabel(d.userResponse) || 'Awaiting your decision';
     }
-    return d.riskVetoRule ? `risk vetoed · ${d.riskVetoRule}` : 'risk vetoed';
+    return d.riskVetoRule ? `Blocked · ${ruleLabel(d.riskVetoRule)}` : 'Blocked by risk checks';
   }
-  return d.selectedStrategy ? 'drafter held' : 'no strategy fit';
+  return d.selectedStrategy ? 'Agent chose to hold' : 'No matching strategy';
 }
 
-export function DecisionsScreen() {
+export function DecisionsScreen({initialId}: {initialId?: string}) {
   const [action, setAction] = useState<DecisionsFilter['action'] | 'all'>('all');
-  const [symbol, setSymbol] = useState('');
+  const [search, setSearch] = useState('');
+  const [q, setQuery] = useState('');
+  const preview = useRef<HTMLDivElement>(null);
+  const source = useRef<HTMLButtonElement | null>(null);
   const [offset, setOffset] = useState(0);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialId ?? null);
   const limit = 25;
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQuery(search.trim());
+      setOffset(0);
+    }, 230);
+    return () => clearTimeout(timer);
+  }, [search]);
+  useEffect(() => {
+    if (!selected || typeof document === 'undefined') return;
+    preview.current?.focus();
+    function closeOnEscape(event:KeyboardEvent) { if(event.key === 'Escape') closeDetail(); }
+    document.addEventListener('keydown',closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [selected]);
+  function closeDetail() {
+    setSelected(null);
+    source.current?.focus();
+  }
 
   const decisions = useDecisions({
     action: action === 'all' ? undefined : action,
-    symbol: symbol.trim() || undefined,
+    q: q || undefined,
     limit,
     offset,
   });
@@ -115,20 +142,21 @@ export function DecisionsScreen() {
   return (
     <>
       <PageHead
-        title="Decisions"
-        sub="Every council pass, whether or not it ever became a proposal."
-        right={<Pill tone="neutral">{total} TOTAL</Pill>}
+        title="Decision ledger"
+        sub="Open a decision to trace the strategy, risk checks and order history."
+        right={decisions.data ? <Pill>{total} {total === 1 ? 'decision' : 'decisions'}</Pill> : null}
       />
 
       <div className="pg-grid pg-fade-up">
         <Cell span={12}>
-          <Row gap={8} style={{ flexWrap: 'wrap' }}>
+          <Row gap={8} style={{width:'100%', flexWrap: 'wrap' }}>
             {ACTIONS.map((a) => (
               <button
                 key={a.id}
                 type="button"
                 className={`pg-btn pg-btn-${action === a.id ? 'primary' : 'secondary'} pg-btn-sm`}
                 onClick={() => {
+                  setSelected(null);
                   setAction(a.id);
                   setOffset(0);
                 }}
@@ -139,87 +167,67 @@ export function DecisionsScreen() {
             ))}
             <input
               className="pg-input"
-              placeholder="Filter by ticker…"
-              value={symbol}
+              type="search"
+              maxLength={120}
+              placeholder="Search ticker, rule, strategy or reason"
+              value={search}
               onChange={(e) => {
-                setSymbol(e.target.value.toUpperCase());
-                setOffset(0);
+                setSearch(e.target.value);
+                setSelected(null);
               }}
-              style={{ maxWidth: 160 }}
-              aria-label="Filter decisions by ticker"
+              style={{flex:'1 1 265px',minWidth:0}}
+              aria-label="Search the decision ledger"
             />
+            {search || action !== 'all' ? (
+              <button className="db-link" onClick={() => {
+                setSearch(''); setQuery(''); setOffset(0); setAction('all'); setSelected(null);
+              }}>Clear filters</button>
+            ) : null}
           </Row>
         </Cell>
+      </div>
 
-        <Cell span={selected ? 8 : 12}>
+      <div className={selected ? 'db-ledger' : undefined}>
           <Card>
-            <CardHead label="Council passes" />
+            <CardHead label="Agent decisions" />
             {decisions.isLoading ? (
               <SkelRows rows={8} h={20} />
             ) : rows.length === 0 ? (
               <div className="pg-empty">
-                <p className="pg-empty-title">No decisions match this filter</p>
+                <p className="pg-empty-title">{q || action !== 'all' ? 'No matching decisions' : 'No decisions yet'}</p>
                 <p className="pg-empty-body">
-                  {symbol || action !== 'all'
-                    ? 'Try clearing the ticker or action filter.'
-                    : 'Nothing has run yet — approve a symbol on Picks or wait for the next sweep.'}
+                  {q || action !== 'all'
+                    ? 'Try another search or clear your filters.'
+                    : 'Run a symbol in Approvals or wait for the next watchlist scan.'}
                 </p>
               </div>
             ) : (
               <>
-                <div style={{ overflowX: 'auto' }}>
-                  <table className="pg-table">
-                    <thead>
-                      <tr>
-                        <th>Ticker</th>
-                        <th>Action</th>
-                        <th>Outcome</th>
-                        <th>Strategy</th>
-                        <th className="pg-num-right">Fit conf.</th>
-                        <th className="pg-num-right">When</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((d) => (
-                        <tr
-                          key={d.id}
-                          className="pg-row-btn"
-                          onClick={() => setSelected(d.id === selected ? null : d.id)}
-                        >
-                          <td>
-                            <Stack gap={2}>
-                              <span className="pg-num" style={{ fontSize: 15, fontWeight: 600 }}>
-                                {d.symbol}
-                              </span>
-                              {d.regime ? <span className="pg-caption">{d.regime} regime</span> : null}
-                            </Stack>
-                          </td>
-                          <td>
-                            <Row gap={6}>
-                              <Pill tone={actionTone(d.finalAction)}>{d.finalAction}</Pill>
-                              {d.approvalMode === 'auto' ? (
-                                <Pill tone="warn" title="Executed by the auto-approve sweeper — no human tap">
-                                  AUTO
-                                </Pill>
-                              ) : null}
-                            </Row>
-                          </td>
-                          <td>
-                            <span className="pg-caption">{outcomeLabel(d)}</span>
-                          </td>
-                          <td>
-                            <span className="pg-caption">{d.selectedStrategy ?? '—'}</span>
-                          </td>
-                          <td className="pg-num-right">
-                            {d.selectedStrategy ? `${Math.round(d.selectorConfidence * 100)}%` : '—'}
-                          </td>
-                          <td className="pg-num-right">
-                            <span className="pg-caption">{ago(d.triggeredAt)}</span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div>
+                  {rows.map((d) => (
+                    <button
+                      type="button" key={d.id}
+                      className="db-entry db-decision"
+                      aria-pressed={selected === d.id}
+                      onClick={(e) => {
+                        source.current = e.currentTarget;
+                        setSelected(d.id === selected ? null : d.id);
+                      }}
+                    >
+                      <CompanyLogo symbol={d.symbol} size={38} />
+                      <span style={{flex:1,minWidth:0,overflowWrap:'anywhere'}}>
+                        <strong>{d.symbol}</strong> · {outcomeLabel(d)}
+                        <small>
+                          {d.selectedStrategy ? strategyLabel(d.selectedStrategy) + ' · ' + Math.round(d.selectorConfidence * 100) + '% fit' : 'No strategy'}
+                          {d.regime ? ' · ' + strategyLabel(d.regime) + ' regime' : ''}
+                        </small>
+                      </span>
+                      <span style={{textAlign:'right'}}>
+                        <Pill tone={isBlocked(d) ? 'bear' : actionTone(d.finalAction)}>{isBlocked(d) ? 'Blocked' : d.finalAction}{d.approvalMode === 'auto' ? ' · Auto' : ''}</Pill>
+                        <small>{ago(d.triggeredAt)}</small>
+                      </span>
+                    </button>
+                  ))}
                 </div>
                 <Row style={{ justifyContent: 'space-between', marginTop: 4 }}>
                   <span className="pg-caption">
@@ -247,15 +255,13 @@ export function DecisionsScreen() {
               </>
             )}
           </Card>
-        </Cell>
-
         {selected ? (
-          <Cell span={4}>
+          <div key={selected} className="db-preview pg-fade-up pg-scroll" tabIndex={-1} ref={preview}>
             <Stack gap={20}>
-              <TimelineCard decisionId={selected} onClose={() => setSelected(null)} />
+              <TimelineCard decisionId={selected} onClose={closeDetail} />
               <DecisionFunnelCard decisionId={selected} />
             </Stack>
-          </Cell>
+          </div>
         ) : null}
       </div>
     </>

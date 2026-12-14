@@ -1,13 +1,3 @@
-/**
- * Desktop navigation.
- *
- * The desktop tree does NOT use expo-router: it replaces `<Slot />`
- * wholesale on wide web, so there is no navigator mounted underneath it.
- * A tiny reducer + context is the whole router — seven top-level sections
- * plus two detail routes, all rendered inside one persistent shell (which
- * is what makes the sidebar + header stay put between sections).
- */
-
 import { createContext, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
@@ -18,14 +8,17 @@ export type DesktopRoute =
   | { name: 'council'; runId: string; symbol: string }
   | { name: 'positions' }
   | { name: 'strategies' }
-  | { name: 'decisions' }
-  | { name: 'review' }
-  | { name: 'insights' }
+  | { name: 'decisions'; id?: string }
+  | { name: 'status' }
+  | { name: 'review'; decisionId?: string; calibration?: boolean }
+  | { name: 'insights'; rule?: string }
   | { name: 'settings' };
 
 /** Sidebar sections (§ the ask). Detail routes map back onto one of these. */
 export type SectionId =
   | 'dashboard'
+  | 'decisions'
+  | 'status'
   | 'picks'
   | 'positions'
   | 'strategies'
@@ -34,13 +27,15 @@ export type SectionId =
   | 'settings';
 
 export const SECTION_LABEL: Record<SectionId, string> = {
-  dashboard: 'Home',
-  picks: 'Picks',
-  positions: 'Positions',
-  strategies: 'Strategies',
+  dashboard: 'Journal',
+  decisions: 'Ledger',
+  status: 'System status',
+  picks: 'Approvals',
+  positions: 'Portfolio',
+  strategies: 'Agents',
   review: 'Review',
-  insights: 'Insights',
-  settings: 'Settings',
+  insights: 'Ghost P&L',
+  settings: 'Controls',
 };
 
 export function sectionOf(route: DesktopRoute): SectionId {
@@ -48,8 +43,6 @@ export function sectionOf(route: DesktopRoute): SectionId {
     case 'pick':
     case 'council':
       return 'picks';
-    case 'decisions':
-      return 'strategies';
     default:
       return route.name;
   }
@@ -74,7 +67,8 @@ export function NavProvider({ children }: { children: ReactNode }) {
         setStack((prev) => {
           // Top-level sections reset the stack; detail routes push onto it.
           const isDetail =
-            route.name === 'pick' || route.name === 'council' || route.name === 'decisions';
+            route.name === 'pick' || route.name === 'council' ||
+            (route.name === 'review' && (!!route.decisionId || !!route.calibration)) || (route.name === 'decisions' && !!route.id);
           return isDetail ? [...prev, route] : [route];
         }),
       back: () => setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev)),

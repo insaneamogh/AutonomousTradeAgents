@@ -1,19 +1,25 @@
 import { act, create } from 'react-test-renderer';
 
+import type * as ButtonModule from '../../../../packages/ui/src/Button';
+import type * as CardModule from '../../../../packages/ui/src/Card';
+import type * as ToggleModule from '../../../../packages/ui/src/Toggle';
+import type * as HapticPressableModule from '../../../../packages/ui/src/HapticPressable';
+import type * as EmptyStateModule from '../../../../packages/ui/src/EmptyState';
+import type * as ErrorStateModule from '../../../../packages/ui/src/ErrorState';
+import type * as UtilsModule from '../../../../packages/ui/src/utils';
 import VetoLedgerScreen from '../../app/vetoes';
 
 // The @app/ui barrel pulls in reanimated + gesture-handler (native worklets),
 // which this environment can't initialise. Load only the primitives used.
 jest.mock('@app/ui', () => {
-  const dir = '../../../../packages/ui/src/';
   return {
-    ...require(dir + 'Button'),
-    ...require(dir + 'Card'),
-    ...require(dir + 'Toggle'),
-    ...require(dir + 'HapticPressable'),
-    ...require(dir + 'EmptyState'),
-    ...require(dir + 'ErrorState'),
-    ...require(dir + 'utils'),
+    ...jest.requireActual<typeof ButtonModule>('../../../../packages/ui/src/Button'),
+    ...jest.requireActual<typeof CardModule>('../../../../packages/ui/src/Card'),
+    ...jest.requireActual<typeof ToggleModule>('../../../../packages/ui/src/Toggle'),
+    ...jest.requireActual<typeof HapticPressableModule>('../../../../packages/ui/src/HapticPressable'),
+    ...jest.requireActual<typeof EmptyStateModule>('../../../../packages/ui/src/EmptyState'),
+    ...jest.requireActual<typeof ErrorStateModule>('../../../../packages/ui/src/ErrorState'),
+    ...jest.requireActual<typeof UtilsModule>('../../../../packages/ui/src/utils'),
     Skeleton: () => null,
   };
 });
@@ -21,8 +27,7 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn() }) }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
 jest.mock('@/hooks/useInsights');
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { useVetoLedger } = require('@/hooks/useInsights') as { useVetoLedger: jest.Mock };
+const { useVetoLedger } = jest.requireMock<{ useVetoLedger: jest.Mock }>('@/hooks/useInsights');
 
 const ledger = (currency: string) => ({
   windowDays: 30,
@@ -46,7 +51,8 @@ describe('VetoLedgerScreen', () => {
     expect(JSON.stringify(tree.toJSON())).toContain('$120,000');
 
     act(() => {
-      tree.root.findByProps({ testID: 'veto-market-IN' }).props.onPress();
+      const { onPress } = tree.root.findByProps({ testID: 'veto-market-IN' }).props as { onPress: () => void };
+      onPress();
     });
     expect(useVetoLedger).toHaveBeenLastCalledWith(30, 'IN');
     const out = JSON.stringify(tree.toJSON());

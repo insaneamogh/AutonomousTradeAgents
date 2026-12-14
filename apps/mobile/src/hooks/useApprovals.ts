@@ -1,9 +1,8 @@
 /**
  * Approval hooks — pending list + decision mutation.
  *
- * The mutation optimistically removes the proposal from the cached list,
- * then invalidates account + activity + open positions so the related
- * views reflect the decision without a manual refetch.
+ * Keep the proposal visible until the server records a decision. A rejected
+ * risk re-check leaves the proposal pending and refreshes the queue.
  *
  * The positions invalidation matters more than it looks: an approval can
  * create a brand-new open position, and useOpenPositions (usePositions.ts)
@@ -25,13 +24,22 @@ import type {
 
 import { request } from '@/lib/api';
 import { QK } from '@/lib/queryClient';
+import { invalidateDecisionFeeds } from '@/hooks/useDecisions';
+import { useAuthStore } from '@/stores/authStore';
+
+function usePendingKey() {
+  const userId = useAuthStore((s) => s.user?.userId);
+  return [...QK.pendingApprovals, userId] as const;
+}
 
 export function usePendingApprovals() {
+  const pendingKey = usePendingKey();
   return useQuery<ApprovalProposalDto[]>({
-    queryKey: QK.pendingApprovals,
+    queryKey: pendingKey,
+    enabled: !!pendingKey[2],
     queryFn: ({ signal }) =>
       request<ApprovalProposalDto[]>('/api/v1/approvals/pending', { signal }),
-    staleTime: 10_000,
+    staleTime: 10_000, refetchInterval: 30000,
   });
 }
 
@@ -45,35 +53,28 @@ interface DecideArgs {
 
 export function useDecideApproval() {
   const qc = useQueryClient();
+  const pendingKey = usePendingKey();
   return useMutation<DecisionResponse, Error, DecideArgs>({
     mutationFn: ({ proposalId, outcome, exitMode, note }) =>
       request<DecisionResponse>(`/api/v1/approvals/${proposalId}/decision`, {
         method: 'POST',
         body: { outcome, exitMode, note } satisfies DecisionRequest,
       }),
-    onMutate: async ({ proposalId }) => {
-      await qc.cancelQueries({ queryKey: QK.pendingApprovals });
-      const previous = qc.getQueryData<ApprovalProposalDto[]>(QK.pendingApprovals);
-      // Optimistic: drop the proposal immediately.
-      qc.setQueryData<ApprovalProposalDto[]>(
-        QK.pendingApprovals,
-        (old) => (old ?? []).filter((p) => p.id !== proposalId),
+    onSuccess: (result, { proposalId }) => {
+      if (result.riskBlocked) return;
+      qc.setQueryData<ApprovalProposalDto[]>(pendingKey, (old) =>
+        old?.filter((proposal) => proposal.id !== proposalId),
       );
-      return { previous };
-    },
-    onError: (_err, _vars, ctx) => {
-      const previous = (ctx as { previous?: ApprovalProposalDto[] } | undefined)?.previous;
-      if (previous) qc.setQueryData(QK.pendingApprovals, previous);
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: QK.pendingApprovals });
-      qc.invalidateQueries({ queryKey: QK.account });
-      qc.invalidateQueries({ queryKey: ['activity'] });
+      void qc.invalidateQueries({ queryKey: QK.pendingApprovals });
+      void qc.invalidateQueries({ queryKey: QK.account });
+      invalidateDecisionFeeds(qc);
       // Raw literal, not a shared const: matches usePositions.ts's
       // POSITIONS_KEY = ['positions'] by prefix (invalidateQueries isn't
       // exact-match by default), same idiom already used for ['activity']
       // above against useActivity.ts's QK.activity(limit) key.
-      qc.invalidateQueries({ queryKey: ['positions'] });
+      void qc.invalidateQueries({ queryKey: ['positions'] });
     },
   });
 }

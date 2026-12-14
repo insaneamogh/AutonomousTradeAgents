@@ -1,0 +1,48 @@
+import { Text, View } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
+import { request } from '@/lib/api';
+import { useAuthStore } from '@/stores/authStore';
+import { formatMoney, type Currency } from '../home/format';
+import { useInk, type } from './style';
+
+interface Summary {
+  brokers: {
+    broker: string;
+    currency: Currency;
+    profitWindow?: { realizedPnl: number; completedTrades: number } | null;
+  }[];
+}
+export function GrossResult() {
+  const user = useAuthStore((s) => s.user?.userId);
+  const ink = useInk();
+  const { data } = useQuery({
+    queryKey: ['portfolio', 'gross', user, 1],
+    queryFn: ({ signal }) => request<Summary>('/api/v1/portfolio/summary?windowDays=1', { signal }),
+    enabled: !!user,
+    staleTime: 60000,
+    refetchInterval: 60000,
+    retry: false,
+  });
+  if (!data?.brokers.some((b) => b.profitWindow)) return null;
+  return (
+    <View style={{ gap: 4 }}>
+      {data.brokers.map(
+        ({ broker, currency, profitWindow: w }) =>
+          w && (
+            <Text key={broker} style={[type.label, { color: ink.textSecondary }]}>
+              <Text
+                style={{
+                  color: w.realizedPnl < 0 ? ink.rose : ink.accentPrimary,
+                  fontFamily: 'Onest',
+                }}
+              >
+                {w.realizedPnl > 0 ? '+' : ''}
+                {formatMoney(w.realizedPnl, currency, 2)} gross P&amp;L
+              </Text>{' '}
+              · {w.completedTrades} closed · 24h
+            </Text>
+          ),
+      )}
+    </View>
+  );
+}

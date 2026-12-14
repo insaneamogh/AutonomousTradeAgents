@@ -6,12 +6,12 @@
 import { useState } from 'react';
 import type { VetoRuleDto } from '@app/shared-types';
 
-import { useCalibrationScorecard } from '@/hooks/useCalibration';
 import { useFunnel } from '@/hooks/useFunnel';
 import { useGhostSummary, useVetoLedger } from '@/hooks/useInsights';
 import type { InsightsMarket } from '@/hooks/useInsights';
 import { useScanFunnel } from '@/hooks/useScanFunnel';
 
+import { CalibrationPanel } from '../components/Calibration';
 import { ContractFunnel } from '../components/ContractFunnel';
 import { ScanFunnel } from '../components/ScanFunnel';
 import { ExemplarCard } from '../ExemplarCard';
@@ -32,12 +32,10 @@ import {
   CardHead,
   Cell,
   DataStreamInterrupted,
-  Label,
   Numeral,
   PageHead,
   Pill,
   Row,
-  ScoreBar,
   SkelRows,
   Stack,
   StatTile,
@@ -131,9 +129,9 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'calibration', label: 'Calibration' },
 ];
 
-export function InsightsScreen() {
+export function InsightsScreen({initialRule}: {initialRule?: string} = {}) {
   const [tab, setTab] = useState<Tab>('vetoes');
-  const [selectedRule, setSelectedRule] = useState<string | null>(null);
+  const [selectedRule, setSelectedRule] = useState<string | null>(initialRule ?? null);
   const [market, setMarket] = useState<InsightsMarket>('US');
   const vetoes = useVetoLedger(30, market);
   const ghost = useGhostSummary(30, market);
@@ -141,15 +139,14 @@ export function InsightsScreen() {
   const fallbackCurrency: Currency = market === 'IN' ? 'INR' : 'USD';
   const vetoCurrency: Currency = vetoes.data?.currency ?? fallbackCurrency;
   const ghostCurrency: Currency = ghost.data?.currency ?? fallbackCurrency;
-  const scorecard = useCalibrationScorecard(180);
   const funnel = useFunnel(FUNNEL_WINDOW_DAYS);
   const scanFunnel = useScanFunnel();
 
   return (
     <>
       <PageHead
-        title="Insights"
-        sub="What the risk engine stopped, what it cost, and whether your overrides beat the loop."
+        title="Ghost P&L"
+        sub="Compare losses avoided with gains missed. These estimates are separate from your real returns."
         right={
           <Row gap={8} style={{ flexWrap: 'wrap' }}>
             <div role="group" aria-label="Ledger currency" style={{ display: 'flex', gap: 4 }}>
@@ -184,54 +181,6 @@ export function InsightsScreen() {
         }
       />
 
-      {scanFunnel.isError ? (
-        <div className="pg-grid pg-fade-up">
-          <Cell span={12}>
-            <DataStreamInterrupted
-              code="SCAN_FUNNEL_READ_FAILED"
-              node="api · /v1/insights/scan-funnel"
-              onRetry={() => void scanFunnel.refetch()}
-              compact
-            />
-          </Cell>
-        </div>
-      ) : (
-        <div className="pg-grid pg-fade-up">
-          <Cell span={12}>
-            <ScanFunnel
-              universe={scanFunnel.data?.universe ?? { eligibleCount: null, examinedCount: null, refreshedAt: null }}
-              sweep={scanFunnel.data?.sweep ?? null}
-              loading={scanFunnel.isLoading}
-            />
-          </Cell>
-        </div>
-      )}
-
-      {funnel.isError ? (
-        <div className="pg-grid pg-fade-up">
-          <Cell span={12}>
-            <DataStreamInterrupted
-              code="FUNNEL_READ_FAILED"
-              node="api · /v1/insights/funnel"
-              onRetry={() => void funnel.refetch()}
-              compact
-            />
-          </Cell>
-        </div>
-      ) : (
-        <div className="pg-grid pg-fade-up">
-          <Cell span={12}>
-            <ContractFunnel
-              stages={funnel.data?.aggregate.stages ?? []}
-              loading={funnel.isLoading}
-              windowDays={FUNNEL_WINDOW_DAYS}
-              runs={funnel.data?.aggregate.runs}
-              bought={funnel.data?.aggregate.bought}
-            />
-          </Cell>
-        </div>
-      )}
-
       {tab === 'vetoes' ? (
         vetoes.isError ? (
           <DataStreamInterrupted code="VETO_LEDGER_FAILED" node="api · /v1/risk/vetoes" onRetry={() => void vetoes.refetch()} />
@@ -261,14 +210,16 @@ export function InsightsScreen() {
                 loading={vetoes.isLoading}
               />
             </Cell>
-            <Cell span={selectedRule && market === 'US' ? 8 : 12}>
+            <Cell span={selectedRule ? 8 : 12}>
               <Card>
                 <CardHead label="Rules that fired" right={<Pill>DETERMINISTIC</Pill>} />
                 <span className="pg-caption" style={{ display: 'block', marginTop: -6, marginBottom: 4 }}>
                   {vetoes.data ? riskProfileCaption(vetoes.data.riskProfile) : ' '}
                 </span>
-                {vetoes.isLoading || !vetoes.data || vetoes.data.rules.length === 0 ? (
+                {vetoes.isLoading ? (
                   <SkelRows rows={6} h={20} />
+                ) : !vetoes.data?.rules.length ? (
+                  <p className="pg-body-sm">No trades blocked in this market in the last 30 days.</p>
                 ) : (
                   <div style={{ overflowX: 'auto' }}>
                     <table className="pg-table">
@@ -286,13 +237,11 @@ export function InsightsScreen() {
                           <tr
                             key={r.rule}
                             className="pg-row-btn"
-                            // The story-trade exemplar is a US-ledger lookup; don't
-                            // open a dollar trade inside the rupee ledger.
-                            onClick={
-                              market === 'US'
-                                ? () => setSelectedRule(r.rule === selectedRule ? null : r.rule)
-                                : undefined
-                            }
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if(e.key==='Enter' || e.key===' ') {e.preventDefault(); setSelectedRule(r.rule === selectedRule ? null : r.rule);}
+                            }}
+                            onClick={() => setSelectedRule(r.rule === selectedRule ? null : r.rule)}
                           >
                             <td>
                               <span className="pg-num" style={{ fontSize: 13 }}>
@@ -314,9 +263,15 @@ export function InsightsScreen() {
               </Card>
             </Cell>
 
-            {selectedRule && market === 'US' ? (
+            {selectedRule ? (
               <Cell span={4}>
-                <ExemplarCard rule={selectedRule} onClose={() => setSelectedRule(null)} />
+                <ExemplarCard
+                  key={`${market}:${selectedRule}`}
+                  market={market}
+                  rule={selectedRule}
+                  aggregate={vetoes.data?.rules.find((rule) => rule.rule === selectedRule)}
+                  onClose={() => setSelectedRule(null)}
+                />
               </Cell>
             ) : null}
 
@@ -497,70 +452,55 @@ export function InsightsScreen() {
         )
       ) : null}
 
-      {tab === 'calibration' ? (
-        scorecard.isError ? (
-          <DataStreamInterrupted
-            code="SCORECARD_FAILED"
-            node="api · /v1/review/scorecard"
-            onRetry={() => void scorecard.refetch()}
-          />
-        ) : (
-          <div className="pg-grid pg-fade-up">
-            <Cell span={4}>
-              <StatTile
-                label="Agreement"
-                value={scorecard.data ? `${scorecard.data.agreementPct.toFixed(0)}%` : '—'}
-                caption={scorecard.data ? `${scorecard.data.windowDays}-day window` : undefined}
-                tone={scorecard.data && scorecard.data.agreementPct >= 60 ? 'bull' : 'neutral'}
-                loading={scorecard.isLoading}
-              />
-            </Cell>
-            <Cell span={4}>
-              <StatTile
-                label="Overrides"
-                value={scorecard.data ? String(scorecard.data.overrides.count) : '—'}
-                caption="You disagreed with the loop"
-                loading={scorecard.isLoading}
-              />
-            </Cell>
-            <Cell span={4}>
-              <StatTile
-                label="You were right"
-                value={scorecard.data ? `${scorecard.data.overrides.operatorWinRatePct.toFixed(0)}%` : '—'}
-                caption={
-                  scorecard.data
-                    ? `${scorecard.data.overrides.operatorWins} operator · ${scorecard.data.overrides.reflectionWins} reflection`
-                    : undefined
-                }
-                tone={scorecard.data && scorecard.data.overrides.operatorWinRatePct >= 50 ? 'bull' : 'bear'}
-                loading={scorecard.isLoading}
-              />
-            </Cell>
-            <Cell span={12}>
-              <Card>
-                <CardHead label="Agreement by month" />
-                {scorecard.isLoading || !scorecard.data || scorecard.data.months.length === 0 ? (
-                  <SkelRows rows={4} h={22} />
-                ) : (
-                  <Stack gap={14}>
-                    {scorecard.data.months.map((m) => (
-                      <Stack gap={6} key={m.month}>
-                        <Row style={{ justifyContent: 'space-between' }}>
-                          <Label>{m.month}</Label>
-                          <span className="pg-caption pg-num">
-                            {m.agreementPct.toFixed(0)}% · {m.totalReviewed} reviewed
-                          </span>
-                        </Row>
-                        <ScoreBar score={m.agreementPct} />
-                      </Stack>
-                    ))}
-                  </Stack>
-                )}
-              </Card>
-            </Cell>
-          </div>
-        )
-      ) : null}
+      {tab === 'calibration' ? <CalibrationPanel /> : null}
+      {scanFunnel.isError ? (
+        <div className="pg-grid pg-fade-up">
+          <Cell span={12}>
+            <DataStreamInterrupted
+              code="SCAN_FUNNEL_READ_FAILED"
+              node="api · /v1/insights/scan-funnel"
+              onRetry={() => void scanFunnel.refetch()}
+              compact
+            />
+          </Cell>
+        </div>
+      ) : (
+        <div className="pg-grid pg-fade-up">
+          <Cell span={12}>
+            <ScanFunnel
+              universe={scanFunnel.data?.universe ?? { eligibleCount: null, examinedCount: null, refreshedAt: null }}
+              sweep={scanFunnel.data?.sweep ?? null}
+              loading={scanFunnel.isLoading}
+            />
+          </Cell>
+        </div>
+      )}
+
+      {funnel.isError ? (
+        <div className="pg-grid pg-fade-up">
+          <Cell span={12}>
+            <DataStreamInterrupted
+              code="FUNNEL_READ_FAILED"
+              node="api · /v1/insights/funnel"
+              onRetry={() => void funnel.refetch()}
+              compact
+            />
+          </Cell>
+        </div>
+      ) : (
+        <div className="pg-grid pg-fade-up">
+          <Cell span={12}>
+            <ContractFunnel
+              stages={funnel.data?.aggregate.stages ?? []}
+              loading={funnel.isLoading}
+              windowDays={FUNNEL_WINDOW_DAYS}
+              runs={funnel.data?.aggregate.runs}
+              bought={funnel.data?.aggregate.bought}
+            />
+          </Cell>
+        </div>
+      )}
+
     </>
   );
 }

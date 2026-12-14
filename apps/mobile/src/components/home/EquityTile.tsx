@@ -65,6 +65,9 @@ export function EquityTile() {
   }
 
   const a = account.data;
+  if (a.snapshotPending) {
+    return <Tile><TileLabel>Waiting for first broker sync</TileLabel></Tile>;
+  }
   const cur = a.currency ?? 'USD';
   const positive = a.todayPnl >= 0;
   const sign = positive ? '+' : '−';

@@ -9,14 +9,19 @@
  * fills and positive P&L. That rule holds in both design systems.
  */
 
-import { useState } from 'react';
+import { decisionText } from '@/lib/decisionText';
+import { CompanyLogo } from '@/components/daybook';
+import { useEffect, useState } from 'react';
 
+import { useApprovalWindow } from '@/hooks/useApprovalWindow';
+import { useDecisionTimeline } from '@/hooks/useDecisionTimeline';
 import { useAccount } from '@/hooks/useAccount';
 import { useDecideApproval, usePendingApprovals } from '@/hooks/useApprovals';
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
-import type { DecisionResponse, ExitMode } from '@app/shared-types';
+import type { ApprovalProposalDto, DecisionResponse, ExitMode } from '@app/shared-types';
 
-import { ago, humanize, ruleLabel, usd } from '../format';
+import { ago, humanize, ruleLabel, money, currencyOf } from '../format';
+import { TimelineCard } from '../TradeBiography';
 import { useNav } from '../nav';
 import { IconBack, IconCheck, IconCross, IconShield } from '../icons';
 import {
@@ -42,9 +47,24 @@ export function PickDetailScreen({ id }: { id: string }) {
   const { back, go } = useNav();
   const [exitMode, setExitMode] = useState<ExitMode>('agent');
   const [result, setResult] = useState<DecisionResponse | null>(null);
+  const [reviewed, setReviewed] = useState<ApprovalProposalDto>();
+  const [side, setSide] = useState<'bull' | 'bear'>('bull');
+  const [retry, setRetry] = useState(false);
   const isDemo = useIsDemoSession();
 
-  if (pending.isError) {
+  const current = pending.data?.find((proposal) => proposal.id === id);
+  const pick = current ?? (reviewed?.id === id ? reviewed : undefined);
+  const window = useApprovalWindow(pick?.expiresAt);
+  const archiveId = pick?.decisionId ?? null;
+  const timeline = useDecisionTimeline(window.closed || !current ? archiveId : null);
+  const expired = timeline.data?.status === 'expired';
+  const riskBlocked = result?.riskBlocked === true;
+  const disabled = decide.isPending || isDemo || window.closed || !current;
+  const refetchPending = pending.refetch;
+  if (current && current !== reviewed) setReviewed(current);
+  useEffect(() => { if (window.closed) void refetchPending(); }, [window.closed, refetchPending]);
+
+  if (pending.isError && !pick) {
     return (
       <DataStreamInterrupted
         code="APPROVALS_READ_FAILED"
@@ -53,8 +73,6 @@ export function PickDetailScreen({ id }: { id: string }) {
       />
     );
   }
-
-  const pick = pending.data?.find((p) => p.id === id) ?? null;
 
   if (pending.isLoading) {
     return (
@@ -66,16 +84,17 @@ export function PickDetailScreen({ id }: { id: string }) {
   }
 
   // Decided (or expired) — the row is gone from the queue. Show the outcome.
-  if (!pick) {
+  if (!pick || (!current && result && !riskBlocked)) {
     return (
       <Stack gap={20}>
         <BackBar onBack={back} />
         <Card style={{ gap: 12 }}>
-          <Label>Decision recorded</Label>
+          <Label>Approval outcome</Label>
           <p className="pg-h3">
             {result?.outcome === 'approved' ? 'Approved' : result?.outcome === 'declined' ? 'Declined' : 'No longer pending'}
           </p>
-          {result?.order ? (
+          {result?.executed === false && result.riskReason && <p className="pg-body-sm">{result.riskReason}</p>}
+          {result?.order && !archiveId ? (
             <div className="pg-inset">
               <Label>Order</Label>
               <div style={{ marginTop: 6 }}>
@@ -85,7 +104,7 @@ export function PickDetailScreen({ id }: { id: string }) {
               </div>
               <span className="pg-caption">
                 {result.order.filledQty} filled
-                {result.order.avgFillPrice != null ? ` @ ${usd(result.order.avgFillPrice, 2)}` : ''}
+                {result.order.avgFillPrice != null ? ` @ ${money(result.order.avgFillPrice,currencyOf(result.order.symbol),2)}` : ''}
               </span>
             </div>
           ) : null}
@@ -98,12 +117,13 @@ export function PickDetailScreen({ id }: { id: string }) {
             </Button>
           </Row>
         </Card>
+        {archiveId && <TimelineCard decisionId={archiveId} onClose={() => go({ name: 'picks' })} />}
       </Stack>
     );
   }
 
   const conviction = pick.convictionLevel * 20;
-  const equity = account.data?.equity ?? null;
+  const equity = account.data?.snapshotPending || (account.data?.currency ?? 'USD') !== currencyOf(pick.symbol) ? null : account.data?.equity ?? null;
   const concentration = equity && equity > 0 ? (pick.estimatedNotional / equity) * 100 : null;
   const riskPerShare = pick.stopLoss != null && pick.limitPrice != null ? Math.abs(pick.limitPrice - pick.stopLoss) : null;
   // Options (Phase A) are always `side: "BUY"` (buying a call OR a put,
@@ -114,9 +134,10 @@ export function PickDetailScreen({ id }: { id: string }) {
   const contractLabel = isOption ? (pick.contractType ?? '').toUpperCase() : '';
 
   const submit = (outcome: 'approved' | 'declined') => {
+    if (disabled || window.isClosed()) return;
     decide.mutate(
       { proposalId: pick.id, outcome, exitMode: outcome === 'approved' ? exitMode : undefined },
-      { onSuccess: (res) => setResult(res) },
+      { onSuccess: (res) => { setResult(res); setRetry(false); } },
     );
   };
 
@@ -126,7 +147,8 @@ export function PickDetailScreen({ id }: { id: string }) {
 
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-end', gap: 20, flexWrap: 'wrap' }}>
         <Stack gap={8}>
-          <Row gap={14}>
+          <Row gap={14} style={{flexWrap:"wrap"}}>
+            <CompanyLogo symbol={pick.symbol} size={48} />
             <span className="pg-h1 pg-num">{pick.symbol}</span>
             {isOption ? (
               <Pill tone={pick.contractType === 'put' ? 'bear' : 'bull'}>{contractLabel}</Pill>
@@ -138,23 +160,40 @@ export function PickDetailScreen({ id }: { id: string }) {
           <span className="pg-body-sm">
             {isOption
               ? `$${pick.strike?.toFixed(2) ?? '—'} strike · ${pick.qty} contract${pick.qty === 1 ? '' : 's'} · exp ${pick.expiryDate ?? '—'}`
-              : `${pick.qty} shares · ${pick.orderType === 'LIMIT' && pick.limitPrice ? `limit ${usd(pick.limitPrice, 2)}` : 'market order'}`} ·
+              : `${pick.qty} shares · ${pick.orderType === 'LIMIT' && pick.limitPrice ? `limit ${money(pick.limitPrice,currencyOf(pick.symbol),2)}` : 'market order'}`} ·
             proposed {ago(pick.proposedAt)}
           </span>
         </Stack>
         <Stack gap={4} style={{ alignItems: 'flex-end' }}>
+          {window.label && (
+            <Pill>{expired ? 'Expired' : window.closed ? 'Window closed' : `${window.label} left`}</Pill>
+          )}
           <Label>Estimated notional</Label>
-          <Numeral size={36}>{usd(pick.estimatedNotional)}</Numeral>
+          <Numeral size={36}>{money(pick.estimatedNotional,currencyOf(pick.symbol),2)}</Numeral>
         </Stack>
       </Row>
 
       <div className="pg-grid pg-fade-up">
-        {/* ── Bull / bear tiles ───────────────────────────────── */}
-        <Cell span={4}>
-          <CaseTile title="Bull case" body={pick.bullCase} tone="bull" />
-        </Cell>
-        <Cell span={4}>
-          <CaseTile title="Bear case" body={pick.bearCase} tone="bear" />
+        <Cell span={8}>
+          <Card className="db-case-rail">
+            <Row gap={8}>
+              {(['bull', 'bear'] as const).map((caseSide) => (
+                <button
+                  key={caseSide}
+                  type="button"
+                  className={`pg-btn pg-btn-${side === caseSide ? 'primary' : 'secondary'} pg-btn-sm`}
+                  style={{ flex: 1 }}
+                  aria-pressed={side === caseSide}
+                  onClick={() => setSide(caseSide)}
+                >
+                  {caseSide === 'bull' ? 'Bull case' : 'Bear case'}
+                </button>
+              ))}
+            </Row>
+            <div key={side} className={`db-case-slide db-case-${side}`}>
+              <CaseTile title={side === 'bull' ? 'Bull case' : 'Bear case'} body={side === 'bull' ? pick.bullCase : pick.bearCase} tone={side} />
+            </div>
+          </Card>
         </Cell>
 
         {/* ── Decision rail ───────────────────────────────────── */}
@@ -179,39 +218,50 @@ export function PickDetailScreen({ id }: { id: string }) {
                   </button>
                 ))}
               </Row>
-              <span className="pg-caption">
-                {exitMode === 'agent'
-                  ? 'Bracket stop/target at the broker plus the time stop.'
-                  : 'The agent never touches this position after the fill.'}
-              </span>
+              <div key={exitMode} className={`pg-inset db-case-slide db-case-${exitMode === 'agent' ? 'bull' : 'bear'}`}>
+                {exitMode === 'agent' ? (
+                  <Stack gap={5}>
+                    <Label>Agent exit plan</Label>
+                    {pick.stopLoss != null && <span className="pg-caption">Stop {money(pick.stopLoss, currencyOf(pick.symbol), 2)}</span>}
+                    {pick.targetPrice != null && <span className="pg-caption">Target {money(pick.targetPrice, currencyOf(pick.symbol), 2)}</span>}
+                    {pick.timeStopDays != null && <span className="pg-caption">Time stop {pick.timeStopDays}d</span>}
+                    {isOption && <span className="pg-caption">The agent manages the options exit without broker brackets.</span>}
+                  </Stack>
+                ) : (
+                  <Stack gap={5}>
+                    <Label>You manage the exit</Label>
+                    <span className="pg-caption">You will close the position. No stop, target, or timed exit will be placed by the agent.</span>
+                  </Stack>
+                )}
+              </div>
             </Stack>
 
-            {result?.riskBlocked ? (
-              <div className="pg-inset" style={{ borderColor: 'var(--pg-bear)' }}>
+            {riskBlocked && result ? (
+              <div className="pg-inset db-risk-verdict pg-fade-up" role="alert">
                 <Row gap={8}>
                   <span style={{ color: 'var(--pg-bear-text)' }}>
                     <IconShield size={15} />
                   </span>
-                  <Label>Risk re-check refused</Label>
+                  <Label>Order blocked at review</Label>
                 </Row>
                 <div className="pg-num pg-bear" style={{ marginTop: 6, fontSize: 13 }}>
-                  {ruleLabel(result.riskVetoRule ?? 'veto')}
+                  {result.riskVetoRule && ruleLabel(result.riskVetoRule)}
                 </div>
-                <span className="pg-caption">{result.riskReason ?? 'The pick stays pending — retry when it clears.'}</span>
+                <span className="pg-caption">No order was sent.</span>
+                <span className="pg-caption">{result.riskReason ?? 'The risk check refused this order.'}</span>
               </div>
             ) : null}
 
             {decide.isError ? <span className="pg-body-sm pg-bear">Decision failed — try again.</span> : null}
 
             <Stack gap={10}>
-              {/* Platinum/ink. Never green. */}
               <Button
                 kind="primary"
-                onClick={() => submit('approved')}
-                disabled={decide.isPending || isDemo}
+                onClick={() => riskBlocked && !retry ? setRetry(true) : submit('approved')}
+                disabled={disabled}
                 title={isDemo ? DEMO_DISABLED_REASON : undefined}
                 ariaLabel={
-                  isOption
+                  window.closed ? 'Window closed' : riskBlocked && !retry ? 'Review again' : isOption
                     ? `Approve ${pick.qty} ${pick.symbol} ${contractLabel} $${pick.strike ?? ''}`
                     : `Approve ${pick.side} ${pick.qty} ${pick.symbol}`
                 }
@@ -219,13 +269,15 @@ export function PickDetailScreen({ id }: { id: string }) {
                 <IconCheck size={16} />
                 {decide.isPending
                   ? 'Submitting…'
+                  : window.closed ? 'Window closed'
+                    : riskBlocked && !retry ? 'Review again'
                   : isOption
                     ? `Approve ${pick.qty} ${pick.symbol} ${contractLabel} $${pick.strike ?? ''}`
                     : `Approve ${pick.side} ${pick.qty} ${pick.symbol}`}
               </Button>
               <Button
                 onClick={() => submit('declined')}
-                disabled={decide.isPending || isDemo}
+                disabled={disabled}
                 title={isDemo ? DEMO_DISABLED_REASON : undefined}
                 ariaLabel={`Pass on ${pick.symbol}`}
               >
@@ -233,6 +285,10 @@ export function PickDetailScreen({ id }: { id: string }) {
                 Pass
               </Button>
             </Stack>
+
+            {archiveId && (window.closed || !current || riskBlocked) && (
+              <Button onClick={() => go({ name: 'decisions', id: archiveId })}>Open decision trace</Button>
+            )}
 
             {isDemo ? (
               <span className="pg-caption pg-dim">{DEMO_DISABLED_REASON}.</span>
@@ -265,7 +321,7 @@ export function PickDetailScreen({ id }: { id: string }) {
                     <CheckRow
                       rule="options_premium_size"
                       reads="Sized from a premium-at-risk budget, not an ATR stop"
-                      value={pick.ask != null ? usd(pick.ask, 2) : '—'}
+                      value={pick.ask != null ? money(pick.ask,currencyOf(pick.symbol),2) : '—'}
                       ok={pick.ask != null}
                     />
                     <CheckRow
@@ -298,7 +354,7 @@ export function PickDetailScreen({ id }: { id: string }) {
                     <CheckRow
                       rule="atr_position_size"
                       reads="Stop placed off ATR, size derived from it"
-                      value={pick.stopLoss != null ? usd(pick.stopLoss, 2) : '—'}
+                      value={pick.stopLoss != null ? money(pick.stopLoss,currencyOf(pick.symbol),2) : '—'}
                       ok={pick.stopLoss != null}
                     />
                     <CheckRow
@@ -322,7 +378,7 @@ export function PickDetailScreen({ id }: { id: string }) {
                     <CheckRow
                       rule="risk_per_share"
                       reads="Entry to stop distance"
-                      value={riskPerShare != null ? usd(riskPerShare, 2) : '—'}
+                      value={riskPerShare != null ? money(riskPerShare,currencyOf(pick.symbol),2) : '—'}
                       ok={riskPerShare != null}
                     />
                   </>
@@ -356,19 +412,23 @@ export function PickDetailScreen({ id }: { id: string }) {
                   <>
                     <PlanCell label="Contract" value={contractLabel || '—'} />
                     <PlanCell label="Quantity" value={`${pick.qty} contract${pick.qty === 1 ? '' : 's'}`} />
-                    <PlanCell label="Strike" value={pick.strike != null ? usd(pick.strike, 2) : '—'} />
+                    <PlanCell label="Strike" value={pick.strike != null ? money(pick.strike,currencyOf(pick.symbol),2) : '—'} />
                     <PlanCell label="Expiry" value={pick.expiryDate ?? '—'} />
-                    <PlanCell label="Premium (ask)" value={pick.ask != null ? usd(pick.ask, 2) : '—'} />
-                    <PlanCell label="Stop / target" value="No bracket on options" />
+                    <PlanCell label="Premium (ask)" value={pick.ask != null ? money(pick.ask,currencyOf(pick.symbol),2) : '—'} />
+                    {exitMode === 'agent' && <PlanCell label="Stop / target" value="No bracket on options" />}
                   </>
                 ) : (
                   <>
                     <PlanCell label="Side" value={pick.side} />
                     <PlanCell label="Quantity" value={String(pick.qty)} />
                     <PlanCell label="Type" value={pick.orderType} />
-                    <PlanCell label="Limit" value={pick.limitPrice != null ? usd(pick.limitPrice, 2) : 'Market'} />
-                    <PlanCell label="Stop loss" value={pick.stopLoss != null ? usd(pick.stopLoss, 2) : '—'} />
-                    <PlanCell label="Target" value={pick.targetPrice != null ? usd(pick.targetPrice, 2) : '—'} />
+                    <PlanCell label="Limit" value={pick.limitPrice != null ? money(pick.limitPrice,currencyOf(pick.symbol),2) : 'Market'} />
+                    {exitMode === 'agent' && (
+                      <>
+                        <PlanCell label="Stop loss" value={pick.stopLoss != null ? money(pick.stopLoss,currencyOf(pick.symbol),2) : '—'} />
+                        <PlanCell label="Target" value={pick.targetPrice != null ? money(pick.targetPrice,currencyOf(pick.symbol),2) : '—'} />
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -383,7 +443,7 @@ export function PickDetailScreen({ id }: { id: string }) {
 
             <Card>
               <CardHead label="Council rationale" />
-              <p className="pg-body-md">{pick.rationale}</p>
+              <p className="pg-body-md">{decisionText(pick.rationale)}</p>
             </Card>
           </Stack>
         </Cell>

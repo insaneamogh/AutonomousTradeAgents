@@ -1,33 +1,8 @@
-/**
- * Desktop pre-auth screen — Platinum Glass.
- *
- * Mounted by `DesktopShell` on the wide-web surface whenever there is no
- * session yet — replacing the mobile login/verify screens that used to be
- * framed in a phone-width column here. See `DesktopShell`'s docstring:
- * the whole point of that switch point is that the mobile tree is never
- * mounted on this surface, and until this file existed that guarantee
- * silently didn't cover the pre-auth state — a judge on a desktop browser
- * saw the phone UI (in a narrow column) for the entire login flow, not
- * just a flash.
- *
- * One combined email + access-token form, not the mobile flow's two
- * separate screens (request → "check your email" → verify) — a desktop
- * visitor is not on a phone waiting on a push notification; one page
- * reads as a normal sign-in. Still backs onto the exact same two
- * endpoints the mobile flow uses (`/api/v1/auth/request-login`,
- * `/api/v1/auth/verify`) and the same `authStore.signIn()` — no new auth
- * mechanism, no password ever stored anywhere. "Get a token" calls
- * request-login and auto-fills the field when the API returns a
- * `devToken` (non-production only — see the mobile login screen's own
- * comment on that field); in production it just confirms an email went
- * out and the visitor pastes the token in below.
- *
- * A real magic-link click (the URL already carries `?email=&token=`)
- * still auto-verifies on mount, exactly like the mobile verify screen —
- * requesting the link from a phone and opening it on a desktop browser
- * should not require retyping anything.
- */
+import { EmailLinkFlight } from '@/components/daybook/EmailLinkFlight';
+/** Web sign-in. Email tokens, magic links and Google all use the shared session. */
+import { useThemeStore } from '@/stores/themeStore';
 
+import { IconDashboard, IconSun, IconMoon } from './icons';
 import { useEffect, useRef, useState } from 'react';
 import { useColorScheme } from 'nativewind';
 import { router, useGlobalSearchParams } from 'expo-router';
@@ -36,7 +11,7 @@ import { authErrorMessage, request } from '@/lib/api';
 import { useGoogleSignIn } from '@/hooks/useGoogleSignIn';
 import { useAuthStore } from '@/stores/authStore';
 
-import { installPlatinumGlass } from './runtime';
+import { installDaybook } from './runtime';
 import { Button, Card, Label, Row, Stack } from './primitives';
 
 interface RequestLoginResponse {
@@ -66,17 +41,20 @@ export default function DesktopAuth() {
   // Idempotent + synchronous, same call site pattern as DesktopApp — the
   // pre-auth surface needs the stylesheet/fonts too, and DesktopApp isn't
   // mounted yet to have done it for us.
-  installPlatinumGlass();
+  installDaybook();
   const { colorScheme } = useColorScheme();
-  const isDark = colorScheme !== 'light';
+  const isDark = colorScheme === 'dark';
 
+  const setPreference = useThemeStore((s) => s.setPreference);
   const params = useGlobalSearchParams<{ email?: string; token?: string }>();
   const hasAutoToken = Boolean(params.email && params.token);
 
   const signIn = useAuthStore((s) => s.signIn);
   const { signInAsync: googleSignInAsync } = useGoogleSignIn();
 
-  const [mode, setMode] = useState<'form' | 'verifying'>(hasAutoToken ? 'verifying' : 'form');
+  const [mode, setMode] = useState<'form' | 'verifying'>(
+    () => hasAutoToken && !redeemedPairs.has(`${params.email}:${params.token}`) ? 'verifying' : 'form',
+  );
   const [email, setEmail] = useState(params.email ?? '');
   const [token, setToken] = useState(params.token ?? '');
   const [requesting, setRequesting] = useState(false);
@@ -123,17 +101,18 @@ export default function DesktopAuth() {
       return;
     }
     setRequesting(true);
+    const recipient = email.trim();
     try {
       const res = await request<RequestLoginResponse>('/api/v1/auth/request-login', {
         method: 'POST',
-        body: { email: email.trim() },
+        body: { email: recipient },
         skipAuth: true,
       });
       if (res.devToken) {
         setToken(res.devToken);
         setHint('Dev mode — token filled in below. Click Sign in.');
       } else {
-        setHint(`Sent to ${email.trim()}. Paste the token below once it arrives.`);
+        setHint(`Link sent to ${recipient}. Open it to sign in or paste the token below.`);
       }
     } catch (err) {
       setError(authErrorMessage(err, "Couldn't reach the agent server. Make sure the API is running."));
@@ -149,7 +128,7 @@ export default function DesktopAuth() {
       return;
     }
     if (token.trim().length < 8) {
-      setError('Enter your access token — use "Get a token" below if you don’t have one yet.');
+      setError('Enter your access token or send yourself a login link.');
       return;
     }
     void verify(email, token);
@@ -169,27 +148,29 @@ export default function DesktopAuth() {
 
   return (
     <div className="pg-root" data-pg-theme={isDark ? 'dark' : 'light'}>
-      <div
-        style={{
-          position: 'relative',
-          zIndex: 1,
-          height: '100%',
-          overflowY: 'auto',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: 24,
-        }}
-      >
-        <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <Stack gap={6}>
-            <span className="label-caps">Autonomous Trader</span>
-            <h1 className="pg-h2">Sign in</h1>
-            <p className="pg-body-sm">
-              Your email as the username, an access token as the password. No token yet? Get one below.
-            </p>
+      <div className="db-auth">
+        <aside className="db-cover">
+          <span className="db-brand"><IconDashboard size={30} />Morrow</span>
+          <div className="db-headline pg-fade-up">
+            <p>Every trade<br/>has a story.</p>
+            <span>See what your agents picked, what they blocked and why.</span>
+            {hint ? <EmailLinkFlight /> : null}
+          </div>
+          <svg aria-hidden viewBox="0 0 720 470" preserveAspectRatio="none">
+            {Array.from({ length: 66 }, (_, i) => (
+              <path key={i} d={`M -10 ${300+i*3} C 230 ${440-i*4},310 ${100+i*7},440 ${240+i*3} S 665 ${350-i*6},748 ${40+i*4}`} />
+            ))}
+          </svg>
+        </aside>
+        <button type="button" className="pg-icon-btn" aria-label={isDark ? 'Use light mode' : 'Use dark mode'}
+          onClick={() => setPreference(isDark ? 'light' : 'dark')}>
+          {isDark ? <IconSun /> : <IconMoon />}
+        </button>
+        <div className="db-sign-in pg-fade-up">
+          <Stack gap={8}>
+            <h1 className="pg-h1">Sign in</h1>
+            <p className="pg-body-sm">Get a one-time token by email or continue with Google.</p>
           </Stack>
-
           {mode === 'verifying' ? (
             <Card variant="hero" style={{ alignItems: 'center', textAlign: 'center', gap: 14 }}>
               <Spinner />
@@ -208,7 +189,7 @@ export default function DesktopAuth() {
                   <Label>Email</Label>
                   <input
                     className="pg-input"
-                    type="email"
+                    type="email" aria-label="Email"
                     value={email}
                     onChange={(e) => {
                       setEmail(e.target.value);
@@ -216,7 +197,7 @@ export default function DesktopAuth() {
                     }}
                     placeholder="you@example.com"
                     autoComplete="username"
-                    disabled={submitting}
+                    disabled={submitting || requesting}
                   />
                 </Stack>
 
@@ -230,26 +211,26 @@ export default function DesktopAuth() {
                       onClick={onGetToken}
                       disabled={requesting || submitting}
                     >
-                      {requesting ? 'Sending…' : 'Get a token'}
+                      {requesting ? 'Sending…' : hint ? 'Resend link' : 'Send login link'}
                     </Button>
                   </Row>
                   <input
                     className="pg-input"
-                    type="text"
+                    type="password" aria-label="Access token"
                     value={token}
                     onChange={(e) => {
                       setToken(e.target.value);
                       setError(null);
                     }}
-                    placeholder="paste your token here"
+                    placeholder="Paste your token"
                     autoComplete="current-password"
                     disabled={submitting}
                     style={{ fontFamily: 'var(--pg-font-num)' }}
                   />
                 </Stack>
 
-                {hint ? <p className="pg-caption">{hint}</p> : null}
-                {error ? <p className="pg-caption pg-bear">{error}</p> : null}
+                {hint ? <p role="status" className="pg-caption">{hint}</p> : null}
+                {error ? <p role="alert" className="pg-caption pg-bear">{error}</p> : null}
 
                 <Button kind="primary" type="submit" disabled={submitting} style={{ width: '100%' }}>
                   {submitting ? 'Signing in…' : 'Sign in'}

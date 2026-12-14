@@ -56,9 +56,22 @@ export interface AccountResponse {
   status: AccountStatus;
   brokerName: string;
   isPaper: boolean;
+  /** Connected, but waiting for the first reconciled balances. */
+  snapshotPending?: boolean;
+  capturedAt?: string | null;
+  connectionId?: string | null;
   /** The account's own currency; every amount above is in it. Older API
    * builds omit it, which means USD. */
   currency?: 'USD' | 'INR';
+}
+
+export interface AccountHistoryPoint {
+  capturedAt: string;
+  equity: number;
+}
+
+export interface AccountHistoryResponse {
+  points: AccountHistoryPoint[];
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -85,6 +98,7 @@ export interface ActivityEntryDto {
 
 export interface ApprovalProposalDto {
   id: string;
+  decisionId?: string | null;
   symbol: string;
   side: Side;
   /** "long" for a BUY-to-open, "short" for a SELL-to-open. Defaults to
@@ -461,7 +475,7 @@ export interface DecisionTimelineResponse {
   decisionId: string;
   symbol: string;
   side: string | null;
-  status: 'pending' | 'approved' | 'declined' | 'expired' | 'vetoed' | 'closed';
+  status: 'pending' | 'approved' | 'declined' | 'expired' | 'vetoed' | 'held' | 'closed';
   events: TimelineEventDto[];
 }
 
@@ -519,6 +533,11 @@ export interface GhostSummaryResponse {
 export interface VetoRuleDto {
   rule: string;
   count: number;
+  /** One count per refusal. Includes provisional as well as final marks. */
+  lossAvoidedCount?: number;
+  gainMissedCount?: number;
+  flatCount?: number;
+  unpricedCount?: number;
   blockedNotional: number;
   /** FINALS ONLY — the number the product stands behind. Null until a ghost
    * under this rule reaches its full `horizonDays` TRADING-day horizon. */
@@ -546,7 +565,25 @@ export interface TrimRuleDto {
   count: number;
 }
 
+/** Disjoint decision counts within one user's market and time window.
+ * Veto outcomes include partial marks and may change as prices move. */
+export interface DecisionCountsDto {
+  total: number;
+  executed: number;
+  lossAvoided: number;
+  gainMissed: number;
+  flat: number;
+  unpriced: number;
+  held: number;
+  pending: number;
+  declined: number;
+  expired: number;
+  other: number;
+}
+
 export interface VetoLedgerResponse {
+  /** Absent on older servers. Never infer counts from currency amounts. */
+  decisionCounts?: DecisionCountsDto;
   windowDays: number;
   totalVetoes: number;
   totalBlockedNotional: number;
@@ -710,6 +747,8 @@ export interface ScorecardMonth {
   /** YYYY-MM of reviewed_at. */
   month: string;
   totalReviewed: number;
+  /** Reviews contributing to agreement, excluding skips. */
+  totalScored?: number;
   agreementPct: number;
 }
 
@@ -722,6 +761,7 @@ export interface OverrideStats {
 
 export interface ScorecardResponse {
   windowDays: number;
+  totalScored?: number;
   agreementPct: number;
   months: ScorecardMonth[];
   overrides: OverrideStats;

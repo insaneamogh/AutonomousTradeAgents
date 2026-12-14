@@ -46,12 +46,12 @@ export function ClosePositionButton({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       className={joinClasses(
-        'mt-1 min-h-[44px] items-center justify-center rounded-lg',
+        'mt-1 min-h-[44px] items-center justify-center rounded-full',
         'border border-hairline dark:border-hairline-dark',
         disabled && 'opacity-50',
       )}
     >
-      <Text className="text-[13px] font-medium text-text-primary dark:text-text-primary-dark">
+      <Text className="font-sans text-[15px] font-medium text-text-primary dark:text-text-primary-dark">
         {busy ? (pending ? 'Cancelling…' : 'Closing…') : pending ? 'Cancel order' : 'Close now'}
       </Text>
     </Pressable>

@@ -163,7 +163,7 @@ describe('InsightsScreen — veto ledger honesty rules', () => {
       (node) => node.type === 'button' && node.props['aria-label'] === 'Show the INR ledger',
     )[0];
     act(() => {
-      inr.props.onClick();
+      (inr.props.onClick as () => void)();
     });
 
     expect(mockUseVetoLedger).toHaveBeenLastCalledWith(30, 'IN');
@@ -232,7 +232,7 @@ describe('InsightsScreen — veto ledger honesty rules', () => {
       (node) => node.type === 'tr' && node.props.className === 'pg-row-btn',
     )[0];
     act(() => {
-      firstRow.props.onClick();
+      (firstRow.props.onClick as () => void)();
     });
 
     const json = JSON.stringify(tree.toJSON());
@@ -248,7 +248,7 @@ describe('InsightsScreen — veto ledger honesty rules', () => {
       (node) => node.type === 'button' && node.props.children === 'Ghost P&L',
     )[0];
     act(() => {
-      ghostTabButton.props.onClick();
+      (ghostTabButton.props.onClick as () => void)();
     });
   }
 

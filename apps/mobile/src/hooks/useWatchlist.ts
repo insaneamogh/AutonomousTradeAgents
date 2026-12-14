@@ -2,8 +2,8 @@
  * Watchlist hooks — the symbols the agent tracks for this user.
  *
  * The daily council runs over this list (or the default 10 names when the
- * user hasn't curated one). Mutations optimistically update the cache so
- * add/remove feel instant on flaky connections.
+ * user hasn't curated one). Adds update the cache from the confirmed
+ * server response. Removals update it optimistically and roll back on failure.
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -37,7 +37,12 @@ export function useAddWatchlistSymbol() {
         body,
       });
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: WATCHLIST_KEY }),
+    onSuccess: (saved) => {
+      qc.setQueryData<WatchlistItemDto[]>(WATCHLIST_KEY, (items) => [
+        saved, ...(items ?? []).filter((item) => item.id !== saved.id),
+      ]);
+      void qc.invalidateQueries({ queryKey: WATCHLIST_KEY });
+    },
   });
 }
 

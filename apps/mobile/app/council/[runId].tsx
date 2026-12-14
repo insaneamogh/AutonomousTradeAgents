@@ -1,4 +1,8 @@
-// Council theater — Design D bento.
+import { decisionText, strategyLabel } from '@/lib/decisionText';
+import {CouncilMeter} from '@/components/daybook/AgentProgress';
+import { CompanyLogo } from '@/components/daybook/CompanyLogo';
+import { Paper } from '@/components/daybook/Paper';
+import { MotionReveal } from '@/components/MotionReveal';
 //
 // Watches a background council run live: Router → analysts → Selector →
 // Drafter → Risk Officer, each row flipping pending → running → done
@@ -47,7 +51,10 @@ interface NodeRow {
 }
 
 function buildRows(events: CouncilProgressEvent[]): NodeRow[] {
-  const byNode = new Map<CouncilNode, { status: string; summary: Record<string, unknown> | null }>();
+  const byNode = new Map<
+    CouncilNode,
+    { status: string; summary: Record<string, unknown> | null }
+  >();
   for (const e of events) {
     byNode.set(e.node, { status: e.status, summary: e.summary });
   }
@@ -71,20 +78,24 @@ export default function CouncilTheaterScreen() {
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
-      <ScrollView contentContainerClassName="px-4 pb-16 pt-4 gap-3">
+      <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
         <Pressable
           onPress={() => router.back()}
           accessibilityRole="button"
-          accessibilityLabel="Back to picks"
+          accessibilityLabel="Back to ledger"
           className="min-h-[44px] justify-center"
         >
-          <Text className="text-[13px] text-text-secondary dark:text-text-secondary-dark">
-            ← Picks
+          <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
+            ← Ledger
           </Text>
         </Pressable>
 
-        <View>
-          <HeroHeadline>{symbol ?? 'Council'}</HeroHeadline>
+        <Tile className="gap-2 overflow-hidden">
+          <Paper tone="lilac" />
+          <View className="flex-row items-center gap-3">
+            {symbol && <CompanyLogo symbol={symbol} size={42} />}
+            <HeroHeadline>{symbol ?? 'Council'}</HeroHeadline>
+          </View>
           <HeroSub>
             {running
               ? 'The council is deliberating…'
@@ -92,11 +103,12 @@ export default function CouncilTheaterScreen() {
                 ? 'Run failed'
                 : 'Deliberation complete'}
           </HeroSub>
-        </View>
+          <CouncilMeter data={data}/>
+        </Tile>
 
         {isError || data?.status === 'failed' ? (
           <Tile className="gap-1.5">
-            <Text className="text-[13px] font-medium text-rose dark:text-rose-dark">
+            <Text className="font-sans text-[14px] font-medium text-rose dark:text-rose-dark">
               {
                 // A "failed" run completed server-side (e.g. the LLM call
                 // itself errored mid-pass) and carries its own real reason —
@@ -110,7 +122,7 @@ export default function CouncilTheaterScreen() {
                   : runErrorMessage(error)
               }
             </Text>
-            <Text className="text-[11px] text-text-tertiary dark:text-text-tertiary-dark">
+            <Text className="font-sans text-[13px] text-text-tertiary dark:text-text-tertiary-dark">
               The run may have expired - head back and run again.
             </Text>
             <BentoCTA
@@ -120,10 +132,16 @@ export default function CouncilTheaterScreen() {
             />
           </Tile>
         ) : (
-          rows.map((row) => <NodeRowTile key={row.node} row={row} />)
+          rows.map((row) => (
+            <MotionReveal key={row.node + row.state}>
+              <NodeRowTile row={row} />
+            </MotionReveal>
+          ))
         )}
 
-        {result != null && <VerdictTile result={result} onOpenPick={(id) => router.replace(`/pick/${id}`)} />}
+        {result != null && (
+          <VerdictTile result={result} onOpenPick={(id) => router.replace(`/pick/${id}`)} />
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -133,7 +151,7 @@ function NodeRowTile({ row }: { row: NodeRow }) {
   const dimmed = row.state === 'skipped';
   return (
     <Tile
-      className={cn('flex-row items-start gap-3', dimmed && 'opacity-40')}
+      className={cn('flex-row items-start gap-3', dimmed && 'opacity-70')}
       accessibilityLabel={`${NODE_LABEL[row.node]}: ${row.state}`}
     >
       <View className="w-6 items-center pt-0.5">
@@ -153,18 +171,15 @@ function NodeRowTile({ row }: { row: NodeRow }) {
         )}
       </View>
       <View className="flex-1 gap-0.5">
-        <View className="flex-row items-baseline justify-between">
-          <Text className="text-[14px] font-medium text-text-primary dark:text-text-primary-dark">
+        <View className="flex-row flex-wrap items-baseline justify-between">
+          <Text className="font-sans text-[14px] font-medium text-text-primary dark:text-text-primary-dark">
             {NODE_LABEL[row.node]}
           </Text>
           <ScoreBadge summary={row.summary} node={row.node} />
         </View>
-        {row.summary?.thesis ? (
-          <Text
-            className="text-[12px] leading-[17px] text-text-secondary dark:text-text-secondary-dark"
-            numberOfLines={3}
-          >
-            {String(row.summary.thesis)}
+        {typeof row.summary?.thesis === 'string' ? (
+          <Text className="font-sans text-[14px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
+            {decisionText(row.summary.thesis)}
           </Text>
         ) : null}
       </View>
@@ -185,18 +200,20 @@ function ScoreBadge({
     return (
       <Text
         className={cn(
-          'text-[12px] font-semibold',
+          'text-[14px] font-semibold',
           approved ? 'text-mint dark:text-mint-dark' : 'text-rose dark:text-rose-dark',
         )}
       >
-        {approved ? 'CLEAR' : `VETO · ${String(summary.vetoRule ?? 'rule fired')}`}
+        {approved
+          ? 'CLEAR'
+          : `VETO · ${typeof summary.vetoRule === 'string' ? summary.vetoRule : 'rule fired'}`}
       </Text>
     );
   }
   if (typeof summary.score === 'number') {
     return (
       <Text
-        className="text-[14px] font-medium text-text-primary dark:text-text-primary-dark"
+        className="font-sans text-[14px] font-medium text-text-primary dark:text-text-primary-dark"
         style={{ fontVariant: ['tabular-nums'] }}
       >
         {Math.round(summary.score)}
@@ -205,15 +222,18 @@ function ScoreBadge({
   }
   if (typeof summary.regime === 'string') {
     return (
-      <Text className="text-[11px] font-semibold uppercase tracking-[1px] text-text-secondary dark:text-text-secondary-dark">
+      <Text className="font-sans text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
         {summary.regime}
       </Text>
     );
   }
   if (typeof summary.strategy === 'string') {
     return (
-      <Text className="text-[11px] text-text-secondary dark:text-text-secondary-dark" numberOfLines={1}>
-        {summary.strategy}
+      <Text
+        className="font-sans text-[13px] text-text-secondary dark:text-text-secondary-dark"
+        numberOfLines={1}
+      >
+        {strategyLabel(summary.strategy)}
       </Text>
     );
   }
@@ -231,10 +251,10 @@ function VerdictTile({
     const p = result.proposal;
     return (
       <Tile className="gap-2 bg-mint-subtle dark:bg-mint-subtle-dark">
-        <Text className="text-[10px] font-semibold uppercase tracking-[1.1px] text-mint dark:text-mint-dark">
+        <Text className="font-sans text-[12px] font-semibold text-mint dark:text-mint-dark">
           Proposal ready
         </Text>
-        <Text className="text-[14px] font-medium text-text-primary dark:text-text-primary-dark">
+        <Text className="font-sans text-[14px] font-medium text-text-primary dark:text-text-primary-dark">
           {p.side} {p.qty} {p.symbol} · ~$
           {Math.round(p.estimatedNotional).toLocaleString('en-US')}
         </Text>
@@ -248,12 +268,12 @@ function VerdictTile({
   }
   return (
     <Tile className="gap-1.5">
-      <Text className="text-[10px] font-semibold uppercase tracking-[1.1px] text-text-secondary dark:text-text-secondary-dark">
+      <Text className="font-sans text-[12px] font-semibold text-text-secondary dark:text-text-secondary-dark">
         {result.finalAction === 'VETOED' ? 'Vetoed by the risk engine' : 'Council holds'}
       </Text>
-      <Text className="text-[13px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
+      <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
         {result.riskReason || 'No trade this run.'}
-        {result.riskVetoRule ? ` (${result.riskVetoRule})` : ''}
+        {result.riskVetoRule ? ` (${strategyLabel(result.riskVetoRule)})` : ''}
       </Text>
     </Tile>
   );
