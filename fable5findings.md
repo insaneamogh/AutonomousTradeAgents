@@ -355,6 +355,90 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-11-25 — a2635cc8 feat(native): Aurora Calm palette for the Expo app, gauge, token parity test
+Session by Claude Sonnet 5.5 (`ID:MODEL2OFF`).
+- **What:** the native app (`apps/mobile/app`, `packages/ui`) now has the same
+  look as the web tree. `packages/ui/src/tokens.ts` and `tailwind.config.js`
+  carry the Aurora Calm palette (ivory/warm slate, clay accent). Two NEW
+  tokens: `accentText` (accent copy on the page, 4.5:1) and `onAccent` (label
+  on a clay fill; white on clay is ~3:1). Button primary label, tertiary
+  button, ApprovalCard link, ConfidenceBar label use them. 21 quiet grey
+  uppercase section labels are now sentence case (status pills, banners and
+  tab labels were left alone on purpose). New native `Gauge`
+  (`src/components/Gauge.tsx`, geometry in `gaugeMath.ts`) on the Strategies
+  tiles. `DESIGN.md` colour tables and two stale comments updated.
+- **NEW GUARD:** `src/__tests__/tokenParity.test.ts` fails if
+  `tailwind.config.js` drifts from `tokens.ts` (it was a manual mirror).
+- **VERIFIED:** `tsc` clean; mobile jest 25 suites / 203 tests; `packages/ui`
+  jest 13 tests; eslint clean on the new native files. Mutation checks: one
+  wrong mirrored hex, a wrong gauge sweep/clamp/label threshold, and the
+  wrong stroke token each fail a test.
+- **NOT verified:** the native app has not been SEEN (no simulator on this
+  box). Colours were checked by value and contrast arithmetic, not on screen.
+  Native text still uses Inter only: no Newsreader (needs a font package),
+  so serif numerals exist on web only.
+- **Gotcha:** subpath imports like `@app/ui/tokens` work in jest and tsc
+  (mapper / tsconfig paths) but NOT in Metro. Only tests use them; app code
+  must import from `@app/ui`.
+- **Open:** native Review/Home/Approvals still show confidence as a bar, not a
+  gauge; remaining ~14 uppercase labels are semantic pills (kept).
+
+### 2026-11-25 — 311b1689 feat(desktop): finish the Aurora Calm screens (Home decision card, Positions, Strategies, Review, PickDetail)
+Session by Claude Sonnet 5.5 (`ID:MODEL2OFF`).
+- **What:** the layout half of the redesign that 9c546b7a left open. Home has
+  a "Needs your decision" card (top pending pick, links to the pick page, does
+  NOT approve in place). Positions has ticker tiles and a stop-to-target track
+  (`rangePct`, exported from `screens/Positions.tsx`). Strategies and Review use
+  `Gauge`; PickDetail has a tile, option-aware title and gauge. Gradient washes
+  on Council/PickDetail/Dashboard cards are gone. `PlanGrid` (Picks.tsx) is
+  shared by Picks and Home.
+- **VERIFIED:** `tsc --noEmit` clean; mobile jest 22 suites / 191 tests pass;
+  mutation check: dropping the `rangePct` clamp or the `target <= stop` guard
+  fails tests. A rendered check (real primitives + `PLATINUM_CSS` as static
+  HTML, both themes) caught a real bug: a 72px `Gauge` clipped its "conviction"
+  caption, so the caption now only draws at >= 84px (always in aria-label) and
+  Home/PickDetail use 96px. No new eslint errors (4 older ones remain:
+  Council.tsx:253, Dashboard.tsx:444, HomeTiles.tsx:177 x2).
+- **NOT verified:** the live app and real phone browsers (no API runs on this
+  box). Insights and Settings only got the token restyle; their layouts were
+  already close to the mockups, I did not redraw them.
+- **CORRECTION to the entry below:** it says the Settings appearance control
+  is not wired. It is: `Settings.tsx` already drives `useThemeStore`.
+- **Open:** the native Expo screens (`apps/mobile/app/`) keep the old look. They
+  use a separate token registry (`tailwind.config.js` mirrored in
+  `packages/ui/src/tokens.ts`), which the repo deliberately keeps apart from the
+  desktop tokens; retheme it as its own change, with a way to see it.
+
+### 2026-11-25 — 9c546b7a feat(desktop): Aurora Calm design system, dark and light, rail nav, rings
+Session by Claude Sonnet 5.5 (`ID:MODEL2OFF`).
+- **What:** re-skinned the desktop/web tree (also used at phone width) to the
+  design the operator approved after four mockup rounds. Tokens live in
+  `apps/mobile/src/desktop/theme.ts` under the same `--pg-*` names, so all ten
+  screens restyle with no per-screen edits. New primitives: `ScoreRing`,
+  `Gauge`, `Money`, `TickerTile`. Shell is now an icon rail. Picks cards and
+  the Dashboard hero/radar/activity use the new pieces. The canvas mockups
+  (Dark and Light pages) were the spec; `ds.css` there mirrors these tokens.
+- **VERIFIED:** `tsc --noEmit` clean; `pnpm --filter mobile exec jest` 22
+  suites / 187 tests pass; the 16 new tests in `primitives.test.tsx` fail when
+  clamp, minus sign, ring centring or the singular-contract title is broken.
+  Rendered the real primitives + `PLATINUM_CSS` to static HTML in both themes
+  and compared with the mockups.
+- **NOT verified:** the live app (the API cannot run on this Windows box) and
+  the phone-width rules in a real mobile browser. I did not check contrast of
+  every pill/label pairing, only the main text/outline tokens.
+- **Gotchas:** (1) `SCORE_BANDS[].hex` now holds `var(--pg-...)` strings, not
+  hexes: never concatenate alpha onto it (`${hex}33`); Council did and I removed
+  that glow. (2) A stray `C:\Users\amogpatil\node_modules\react` shadows the
+  repo's React for scripts run outside the repo; compile ad-hoc harnesses
+  inside it. (3) `pickTitle` is exported from `screens/Picks.tsx` and used by
+  Dashboard.
+- **Open:** native Expo screens (`apps/mobile/app/`, separate Tailwind tokens)
+  still have the old look; layouts of Positions, Strategies, Review, Insights,
+  Settings and PickDetail got the token restyle only (mockups have hit-rate
+  gauges, two-pane Picks, funnel bars); Settings appearance control is not
+  wired to the theme; Home has no dedicated "needs your decision" card; two
+  pre-existing eslint errors in Council.tsx:253 and Dashboard.tsx:431.
+
 ### 2026-11-21 — fix(broker): a new exchange code (TXSE) no longer breaks asset lookups
 Session by Claude Opus 5.5 (`ID:MODEL1REAL`).
 - **Found live in Railway logs** after the 2026-11-13 deploy: Alpaca now

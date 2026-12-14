@@ -75,6 +75,8 @@ export const DAYBOOK_CSS = `
   --pg-r-xl: 19px;
   --pg-r-2xl: 24px;
   --pg-r-3xl: 26px;
+  --pg-accent: var(--pg-primary);
+  --pg-font-serif: Newsreader, Georgia, serif;
   --pg-font-sans: Figtree, system-ui, sans-serif;
   --pg-font-num: Onest, Figtree, system-ui, sans-serif;
   --db-serif: Newsreader, Georgia, serif;
@@ -408,7 +410,8 @@ export const DAYBOOK_CSS = `
 
 /* ── Bars ─────────────────────────────────────────────────────────── */
 .pg-bar { height: 6px; border-radius: 9999px; background-color: var(--pg-track); overflow: hidden; }
-.pg-bar > i { display: block; height: 100%; border-radius: 9999px; transition: width 700ms ease; }
+.pg-serif { font-family: var(--pg-font-serif); }
+.pg-bar > i { background-color: var(--pg-primary); display: block; height: 100%; border-radius: 9999px; transition: width 700ms ease; }
 
 .db-paper-switch {
   display: inline-flex; align-items: center; width: 34px; height: 19px;

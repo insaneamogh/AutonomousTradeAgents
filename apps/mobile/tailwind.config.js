@@ -23,6 +23,10 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        'accent-text-dark': '#BACBFF',
+        'on-accent-dark': '#151517',
+        'accent-text': '#2443AB',
+        'on-accent': '#FFFFFF',
         // ── Surfaces ──────────────────────────────────────────────
         'bg-base':                 '#FFFFFF',
         'bg-base-dark':            '#151517',

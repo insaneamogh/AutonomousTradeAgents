@@ -30,6 +30,8 @@ export const palette = {
     textTertiary:       '#676773',
     // Accent
     accentPrimary:      '#294BBD',
+    accentText:         '#2443AB',
+    onAccent:           '#FFFFFF',
     accentPrimaryHover: '#1E3A8A',
     // Trading
     gain:               '#15803D',
@@ -64,6 +66,8 @@ export const palette = {
     textSecondary:      '#C6C5CF',
     textTertiary:       '#ACABB7',
     accentPrimary:      '#ABBFFF',
+    accentText:         '#BACBFF',
+    onAccent:           '#151517',
     accentPrimaryHover: '#2563EB',
     gain:               '#22C55E',
     gainSubtle:         '#14532D',
