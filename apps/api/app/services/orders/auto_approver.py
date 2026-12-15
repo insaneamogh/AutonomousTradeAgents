@@ -73,9 +73,8 @@ from app.core.time import utc_now
 from app.services.broker.broker_store import get_broker_store
 from app.services.council.store import get_store
 from app.services.orders.executor import execute_proposal
-from app.services.orders.paper_broker import trading_mode
 from app.services.orders.provenance import execution_account
-from app.services.platform.trading_mode import live_trading_state
+from app.services.platform.trading_mode import live_trading_state, trading_mode
 from engine.env import env_flag
 from engine.features.market_calendar import is_us_market_open
 from engine.risk import RiskCaps, load_db_risk_state

@@ -1,7 +1,7 @@
 """India paper trading: a persisted book traded against Kite's real quotes.
 
 docs/PLAN_ZERODHA.md Z3/Z4. Zerodha has no paper account, and the old
-in-memory paper engine (paper_broker.py) was neither a broker nor durable:
+in-memory paper engine (since deleted) was neither a broker nor durable:
 positions it opened had no exits, no order sync, no ledger, and the book
 reset on every redeploy. This is a ``BrokerInterface`` instead, so the
 executor, order sync, GTT exits, position manager, expiry handling,
@@ -65,10 +65,16 @@ def zerodha_paper_enabled() -> bool:
     return os.environ.get("ZERODHA_PAPER", "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def _starting_cash() -> Decimal:
-    from app.services.orders.paper_broker import _starting_cash as starting
+_DEFAULT_STARTING_CASH = 1_000_000.0
 
-    return Decimal(str(starting("IN")))
+
+def _starting_cash() -> Decimal:
+    """``PAPER_STARTING_CASH_IN`` (INR), default 1,000,000; malformed falls back."""
+    env = os.environ.get("PAPER_STARTING_CASH_IN", "").strip()
+    try:
+        return Decimal(str(float(env) if env else _DEFAULT_STARTING_CASH))
+    except ValueError:
+        return Decimal(str(_DEFAULT_STARTING_CASH))
 
 
 def _book(quote: dict[str, Any]) -> tuple[float | None, float | None, float | None]:

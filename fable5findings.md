@@ -355,6 +355,25 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-15 — HANDOVER: stopped on a usage limit, audit partly done
+
+- **Done:** 5c943a6e4 one Expo Router tree for web and iOS plus `/admin`
+  (3f76d0831 backend); aa07acdea earnings drift; 70e65c74e risk before model;
+  and, in this commit, the in-memory paper broker is deleted. With no
+  connected account an approval is now refused and stays pending.
+- **Verified:** 2043 Python tests (with `ANTHROPIC_API_KEY` unset), 198 jest,
+  tsc clean, web and iOS exports build.
+- **NOT verified:** nobody has looked at the merged UI in a browser or
+  simulator. `apps/mobile/.env` points at the LIVE Railway API: override
+  `EXPO_PUBLIC_API_URL` to localhost before clicking anything.
+- **Left:** split `settings.tsx` into sub-screens; the five motion patterns;
+  drop the Onest font; replace the jpg textures; FlashList and expo-image;
+  archive superseded docs; fix references to `src/desktop` in CLAUDE.md,
+  DESIGN.md and docs/daybook/README.md; README step 4 still describes the old
+  hybrid review.
+- **Kept on purpose:** `bars.json.gz` (the verdicts depend on it, and removing
+  it does not shrink git history), `apps/mcp_server` (CLAUDE.md section 2).
+
 ### 2026-12-15 — feat(admin): five-panel operator console
 
 - `GET /admin/operations` returns runtime, safety, paper, funnel and spend. A

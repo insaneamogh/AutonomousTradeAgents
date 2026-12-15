@@ -30,8 +30,7 @@ from app.services.orders import portfolio_service as portfolio_mod  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _reset_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Pin live mode: these tests assert the real-broker entries only.
-    # Paper-mode entries are covered in test_paper_mode.py.
+    # Pin live mode.
     monkeypatch.setenv("TRADING_MODE", "live")
     reset_auth_store_for_tests()
     reset_broker_store_for_tests()
@@ -191,3 +190,18 @@ def test_window_days_validation(client: TestClient) -> None:
         "/api/v1/portfolio/summary?windowDays=0", headers=_bearer(access)
     )
     assert r.status_code == 422
+
+
+def test_unconnected_user_sees_no_invented_book(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No connection means no accounts: never a made-up balance, in any mode
+    (paper is the default and the one an in-memory book used to appear in)."""
+    monkeypatch.delenv("TRADING_MODE", raising=False)
+    monkeypatch.delenv("USE_POSTGRES", raising=False)
+    token, _ = _login(client)
+
+    r = client.get("/api/v1/portfolio/summary", headers=_bearer(token))
+
+    assert r.status_code == 200, r.text
+    assert r.json()["brokers"] == []

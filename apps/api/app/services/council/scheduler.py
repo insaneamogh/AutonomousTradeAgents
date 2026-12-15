@@ -103,7 +103,7 @@ from typing import TYPE_CHECKING, Literal
 
 from app.services.broker.broker_store import get_broker_store
 from app.services.council.account import council_account
-from app.services.orders.paper_broker import trading_mode
+from app.services.platform.trading_mode import trading_mode
 
 if TYPE_CHECKING:
     from engine.scanner import ScanResult

@@ -134,7 +134,7 @@ def _parses_timeframe(thesis: str) -> bool:
 
 
 def _trading_mode() -> str:
-    """Duplicates ``app.services.orders.paper_broker.trading_mode()``'s
+    """Duplicates ``app.services.platform.trading_mode.trading_mode()``'s
     exact semantics: ``"live"`` only if TRADING_MODE is literally that
     string, else ``"paper"``.
 

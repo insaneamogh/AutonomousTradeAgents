@@ -117,7 +117,7 @@ async def get_active_broker_connection(
     for preferred in preferred_brokers:
         matches = [row for row in active if row.broker == preferred]
         if preferred == "alpaca" and len(matches) > 1 and is_paper is None:
-            from app.services.orders.paper_broker import trading_mode
+            from app.services.platform.trading_mode import trading_mode
 
             paper = trading_mode() == "paper"
             return next((row for row in matches if row.is_paper is paper), matches[0])

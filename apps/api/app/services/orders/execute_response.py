@@ -1,9 +1,7 @@
 """Assembles the mobile-facing ``ExecuteResponse`` for a successful fill.
 
-Shared by both execution engines in ``executor.py`` — the real-broker path
-and the in-memory paper simulator — so the two independently-computed sets
-of order fields (broker ``Order`` vs. simulator ``Fill``) land in the same
-camelCase DTO shape without duplicating the wiring twice.
+Used by the real-broker path in ``executor.py`` to land the broker ``Order``
+fields in the camelCase DTO shape.
 """
 
 from __future__ import annotations

@@ -57,7 +57,7 @@ deterministic stack ahead of the decision is deep. That reasoning is sound — s
   `USE_POSTGRES`).
 - **There is no market-hours gate anywhere in `apps/api/app/services/orders/`.**
   That whole package runs 24/7.
-- `trading_mode()` (`paper_broker.py:46`) → `"paper"` | `"live"`, default `paper`.
+- `trading_mode()` (`app/services/platform/trading_mode.py`) → `"paper"` | `"live"`, default `paper`.
 - `agent_decisions.approval_mode` is **`String(10)`**. `"auto"` fits; so does `"ask"`.
 - `approval_expiry` defaults to 21:00 UTC same/next day
   (`runtime.py`, `AGENT_APPROVAL_TTL_MINUTES` overrides).

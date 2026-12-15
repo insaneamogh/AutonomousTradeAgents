@@ -818,3 +818,74 @@ async def test_auto_approval_verifies_env_account_and_paper_policy(
 
     assert result.risk_veto_rule == veto
     assert len(broker.placed) == (1 if veto is None else 0)
+
+
+# ─────────────────────────────────────────────────────────────────────
+# No simulator: without a connected account nothing is filled
+# ─────────────────────────────────────────────────────────────────────
+
+
+async def test_approve_without_broker_connection_refuses_and_stays_pending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No decision row / no connected account: refuse by name, never a fake
+    fill, never open a broker, leave the proposal pending and undecided."""
+    opened: list[str] = []
+
+    @asynccontextmanager
+    async def must_not_open(*_a, **_kw):
+        opened.append("opened")
+        yield None, None
+
+    monkeypatch.setattr(executor_mod, "with_broker_client", must_not_open)
+    store = MockStore()
+    dto = _proposal()
+    await store.append_pending(dto)
+
+    result = await execute_proposal(user_id=USER_ID, proposal_id=dto.id, store=store)
+
+    assert result.order is None
+    assert result.risk_blocked is True
+    assert result.risk_veto_rule == "unverified_proposal_provenance"
+    assert opened == []
+    assert dto in await store.list_pending(USER_ID)
+
+
+async def test_naked_sell_is_vetoed_on_the_broker_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("ALLOW_SHORTS", raising=False)
+    broker = _FakeBroker()
+    _patch_broker(monkeypatch, broker)
+    _patch_risk_inputs(monkeypatch, RiskInputs(council_confidence=0.9))
+    store = MockStore()
+    dto = _proposal(side="SELL", qty=5, stop_loss=None, target_price=None)
+    await store.append_pending(dto)
+
+    result = await execute_proposal(user_id=USER_ID, proposal_id=dto.id, store=store)
+
+    assert result.risk_blocked is True
+    assert result.risk_veto_rule == "forbid_short_phase_0"
+    assert broker.placed == []
+
+
+async def test_short_open_passes_risk_with_allow_shorts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ALLOW_SHORTS=1 + a stop above entry + a verified borrow: not vetoed,
+    and the SELL reaches the broker."""
+    monkeypatch.setenv("ALLOW_SHORTS", "1")
+    broker = _FakeBroker()
+    _patch_broker(monkeypatch, broker)
+    _patch_risk_inputs(monkeypatch, RiskInputs(council_confidence=0.9))
+    store = MockStore()
+    dto = _proposal(side="SELL", qty=5, stop_loss=110.0, target_price=None).model_copy(
+        update={"shortable": True, "easy_to_borrow": True}
+    )
+    await store.append_pending(dto)
+
+    result = await execute_proposal(user_id=USER_ID, proposal_id=dto.id, store=store)
+
+    assert result.risk_blocked is False
+    assert len(broker.placed) == 1
+    assert broker.placed[0].side == BrokerSide.SELL

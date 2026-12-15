@@ -35,7 +35,6 @@ from app.schemas.portfolio import (
 )
 from app.services.broker.broker_store import BrokerStore, get_broker_store
 from app.services.broker.broker_use import BrokerUnavailableError, with_broker_client
-from app.services.orders.paper_broker import get_paper_store, trading_mode
 from engine.risk.markets import market_of
 
 logger = logging.getLogger("api.portfolio")
@@ -59,17 +58,6 @@ async def build_portfolio_summary(
 
     out: list[BrokerPortfolioDto] = []
 
-    # The in-memory portfolio is strictly for disconnected local demos.
-    from trading_agents.mode import council_mode, hosted
-
-    from engine.env import env_flag
-
-    if trading_mode() == "paper" and not env_flag("USE_POSTGRES") and not hosted() and council_mode() == "demo" and not active:
-        paper_store = get_paper_store()
-        for market in ("US", "IN"):
-            if market == "US" or paper_store.has_book(user_id, market):
-                out.append(_paper_dto(user_id, market, window_days))
-
     for conn in active:
         out.append(
             await _broker_dto(
@@ -83,60 +71,6 @@ async def build_portfolio_summary(
             )
         )
     return PortfolioSummaryResponse(brokers=out)
-
-
-def _paper_dto(user_id: str, market: str, window_days: int) -> BrokerPortfolioDto:
-    """The simulated book for one market — fills + marks from the paper engine."""
-    pf = get_paper_store().portfolio(user_id, market)
-    cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
-
-    realized = 0.0
-    completed = wins = losses = 0
-    for f in pf.fills:
-        if f.realized_pnl is None or f.filled_at < cutoff:
-            continue
-        realized += f.realized_pnl
-        completed += 1
-        if f.realized_pnl >= 0:
-            wins += 1
-        else:
-            losses += 1
-
-    positions = [
-        PortfolioPositionDto(
-            symbol=h.symbol,
-            qty=h.qty,
-            avg_entry_price=h.avg_entry_price,
-            market_value=h.qty * h.mark,
-            unrealized_pl=(h.mark - h.avg_entry_price) * h.qty,
-            unrealized_pl_pct=(
-                ((h.mark - h.avg_entry_price) / h.avg_entry_price) * 100
-                if h.avg_entry_price
-                else 0.0
-            ),
-        )
-        for h in pf.holdings.values()
-    ]
-
-    return BrokerPortfolioDto(
-        broker="paper",
-        is_paper=True,
-        currency="USD" if market == "US" else "INR",
-        status="ok",
-        account_number=f"PAPER-{market}",
-        equity=pf.equity(),
-        buying_power=pf.cash,
-        positions=positions,
-        profit_window=ProfitWindowDto(
-            window_days=window_days,
-            realized_pnl=realized,
-            completed_trades=completed,
-            wins=wins,
-            losses=losses,
-            unrealized_pnl=sum(p.unrealized_pl for p in positions),
-            attribution="paper_engine",
-        ),
-    )
 
 
 # ─────────────────────────────────────────────────────────────────────

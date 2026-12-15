@@ -57,7 +57,7 @@
 | Daily token expiry | `broker_use.py` | Fails fast with "reconnect Zerodha" instead of a raw Kite 403. |
 | Reconnect reminder push | `notifications.py` (`zerodha_reconnect`) | Exists; whether anything schedules it is **unverified**. |
 | India risk rules | `engine/risk/markets.py`, `rules/lot_size.py`, `mis_square_off.py`, `derivative_notional.py` | Market detection from `EXCHANGE:SYMBOL`; US-only rules (PDT, wash sale) skip IN. |
-| Paper engine | `apps/api/app/services/orders/paper_broker.py` | Simulated fills per (user, market), INR book. **In-memory: resets on restart.** Zerodha has no sandbox, so this is the only paper path India has. |
+| Paper engine | `apps/api/app/services/orders/kite_paper.py` | Postgres-backed INR paper book against Kite's real quotes. (The old in-memory `paper_broker.py` is deleted.) |
 | Portfolio | `portfolio_service.py` | Reads Zerodha holdings. |
 
 ## 2. What is hardwired to Alpaca (the real gap)

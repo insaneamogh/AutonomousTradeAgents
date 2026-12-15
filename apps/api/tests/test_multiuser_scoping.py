@@ -3,8 +3,9 @@ every store read/write so one user can't touch another's proposal.
 
 MockStore/PostgresStore behavior is covered elsewhere; here we use a
 capturing fake store to pin that ``execute_proposal`` passes ``user_id``
-to BOTH ``list_pending`` (the ownership lookup) and ``decide`` (the
-state write). The real per-user filtering lives in PostgresStore._uid +
+to ``list_pending`` (the ownership lookup). With no connected account the
+proposal is refused, so ``decide`` must NOT be called (it stays pending).
+The real per-user filtering lives in PostgresStore._uid +
 its WHERE clauses (Postgres-marked integration, not in CI).
 """
 
@@ -61,8 +62,7 @@ class _CapturingStore:
 
 
 @pytest.fixture(autouse=True)
-def _paper_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TRADING_MODE", "paper")  # in-memory paper fill, no broker
+def _no_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("USE_POSTGRES", raising=False)
 
 
@@ -72,9 +72,9 @@ async def test_executor_threads_user_id_into_store_calls() -> None:
 
     await execute_proposal(user_id=USER_A, proposal_id=proposal.id, store=store)
 
-    # The ownership lookup AND the state write both carried the caller's id.
+    # The ownership lookup carried the caller's id; nothing was decided.
     assert store.list_pending_user_ids == [USER_A]
-    assert store.decide_user_ids == [USER_A]
+    assert store.decide_user_ids == []
 
 
 def test_uid_resolution() -> None:

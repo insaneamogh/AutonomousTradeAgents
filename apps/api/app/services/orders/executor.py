@@ -56,9 +56,8 @@ from app.services.orders.execution_claim import (
 )
 from app.services.orders.live_trading_gate import check_live_trading_gate
 from app.services.orders.order_store import persist_order_result, persist_order_submit
-from app.services.orders.paper_broker import get_paper_store, trading_mode
 from app.services.orders.provenance import ExecutionAccount, execution_account, refusal
-from app.services.platform.trading_mode import live_trading_state
+from app.services.platform.trading_mode import live_trading_state, trading_mode
 
 # ``broker.types`` is pure-stdlib + dataclasses — safe to import at module
 # load. ``broker.alpaca`` pulls in alpaca-py which may not be uv-sync'd
@@ -77,14 +76,12 @@ from engine.risk import (
     SpecialistScore,
     evaluate,
     load_db_risk_state,
-    market_of,
     sector_for,
 )
 from engine.risk import (
     Side as RiskSide,
 )
 from engine.risk.markets import broker_for_symbol
-from trading_agents.mode import council_mode, hosted
 
 if TYPE_CHECKING:
     from broker.base import BrokerInterface
@@ -126,8 +123,8 @@ async def execute_proposal(
       - 'manual' → no protective legs, no agent exits; the user owns the
         close entirely.
 
-    Broker execution requires a persisted decision tied to the same account.
-    Local demo equity orders can be simulated entirely in memory.
+    Execution requires a persisted decision tied to a connected broker
+    account; without one the proposal is refused and stays pending.
     """
     s = store or get_store()
 
@@ -145,24 +142,8 @@ async def execute_proposal(
         broker=broker_for_symbol(proposal.symbol),
     )
     if account is None:
-        if (
-            auto_approval_connection_id is None
-            and row is None
-            and not env_flag("USE_POSTGRES")
-            and not hosted()
-            and council_mode() == "demo"
-            and trading_mode() == "paper"
-            and not (await live_trading_state()).enabled
-        ):
-            if proposal.is_option:
-                return refusal(
-                    proposal.id, "options_requires_broker_connection",
-                    "The local simulator supports equity orders only.",
-                )
-            return await _execute_paper(
-                store=s, user_id=user_id, proposal=proposal,
-                risk_caps=risk_caps, exit_mode=exit_mode,
-            )
+        # No connected account sized this proposal: there is nothing to
+        # execute against. Refuse; the proposal stays pending and undecided.
         return refusal(
             proposal.id, "unverified_proposal_provenance",
             "Run a fresh council decision with verified market data and a connected account.",
@@ -501,167 +482,6 @@ async def _execute_via_broker(
         submitted_at=order.submitted_at,
         risk_reason="risk re-eval passed",
         informational_flags=list(risk_decision.informational_flags) + extra_informational_flags,
-    )
-
-
-# ─────────────────────────────────────────────────────────────────────
-# Paper execution — simulated fill, real risk chain
-# ─────────────────────────────────────────────────────────────────────
-
-
-async def _execute_paper(
-    *,
-    store: Store,
-    user_id: str,
-    proposal: ApprovalProposalDto,
-    risk_caps: RiskCaps | None,
-    exit_mode: str = "agent",
-) -> ExecuteResponse:
-    """In-memory simulated execution — the NO-BROKER-CONNECTED fallback.
-
-    Risk re-eval against the paper portfolio, then an immediate fill at the
-    proposal's limit/last price. Connected users get the real Alpaca paper
-    account instead (real market fills, working brackets); this simulator
-    can't hold bracket children, which is surfaced as an informational flag.
-    Idempotent on the proposal-derived client_order_id like real brokers.
-    """
-    market = market_of(proposal.symbol)
-    pf = get_paper_store().portfolio(user_id, market)
-
-    last_price = proposal.estimated_notional / max(proposal.qty, 1)
-    pf.mark(proposal.symbol, last_price)
-
-    # Halt + PDT state applies to paper exactly like live — the whole point
-    # of the paper phase is exercising the identical rule chain. Fails
-    # closed on a DB error like the live path.
-    db_state = await _load_db_state_or_fail(user_id, pf.equity())
-
-    risk_ctx = RiskContext(
-        account_equity=pf.equity(),
-        cash=pf.cash,
-        buying_power=pf.cash,
-        open_positions=tuple(
-            PortfolioPosition(
-                symbol=h.symbol,
-                qty=h.qty,
-                avg_entry_price=h.avg_entry_price,
-                market_value=h.qty * h.mark,
-                sector=sector_for(h.symbol),
-            )
-            for h in pf.holdings.values()
-        ),
-        day_trades_last_5d=db_state.day_trades_last_5d,
-        recent_losing_closes=db_state.recent_losing_closes,
-        daily_pnl=db_state.daily_pnl,
-        daily_pnl_pct=db_state.daily_pnl_pct,
-        drawdown_halted=db_state.drawdown_halted,
-        drawdown_halt_reason=db_state.drawdown_halt_reason,
-        drawdown_halted_at=db_state.drawdown_halted_at,
-    )
-    risk_inputs = await load_risk_inputs(proposal, user_id=user_id)
-    risk_decision = _re_run_risk(proposal, risk_ctx, risk_caps, risk_inputs)
-
-    if not risk_decision.approved:
-        logger.info(
-            "executor[paper]: risk BLOCKED proposal=%s user=%s rule=%s",
-            proposal.id, user_id, risk_decision.veto_rule,
-        )
-        return ExecuteResponse(
-            order=None,
-            risk_blocked=True,
-            risk_reason=risk_decision.reason,
-            risk_veto_rule=risk_decision.veto_rule,
-            informational_flags=list(risk_decision.informational_flags),
-        )
-
-    adjusted_qty = (
-        risk_decision.adjusted_qty
-        if risk_decision.adjusted_qty is not None
-        else proposal.qty
-    )
-    fill_price = proposal.limit_price or last_price
-
-    # Same one-winner claim as the broker path — the simulator books a real
-    # position, so a double-approve here double-fills the paper portfolio.
-    if not await claim_decision_for_execution(
-        user_id=user_id, proposal_id=proposal.id
-    ):
-        logger.warning(
-            "executor[paper]: concurrent execution claim lost for proposal=%s",
-            proposal.id,
-        )
-        return ExecuteResponse(
-            order=None,
-            risk_blocked=True,
-            risk_reason=(
-                "Another approval for this proposal is already executing. "
-                "No second fill was booked."
-            ),
-            risk_veto_rule="concurrent_execution_claim",
-            informational_flags=["paper_mode"],
-        )
-
-    fill = pf.fill(
-        symbol=proposal.symbol,
-        side=proposal.side,
-        qty=adjusted_qty,
-        price=fill_price,
-        proposal_id=proposal.id,
-        client_order_id=_client_order_id_for(proposal.id),
-    )
-
-    logger.info(
-        "executor[paper]: filled proposal=%s user=%s %s %d %s @ %.2f (%s book)",
-        proposal.id, user_id, fill.side, fill.qty, fill.symbol, fill.price, market,
-    )
-
-    try:
-        finalized = await finalize_execution_claim(
-            user_id=user_id,
-            proposal_id=proposal.id,
-            outcome="approved",
-            exit_mode=exit_mode,
-        )
-        if not finalized:
-            await store.decide(
-                proposal.id, "approved", user_id=user_id, exit_mode=exit_mode
-            )
-    except Exception as exc:  # noqa: BLE001 — fill already booked; don't fail the route
-        logger.warning("executor[paper]: post-fill decide() failed — %s", exc)
-
-    flags = list(risk_decision.informational_flags) + ["paper_mode"]
-    if exit_mode == "agent" and proposal.stop_loss is not None:
-        # The in-memory book can't hold OCO children. Connected Alpaca
-        # paper accounts get real brackets — this flag is the nudge.
-        flags.append("no_bracket_in_memory")
-        logger.warning(
-            "executor[paper]: agent-mode %s filled on the IN-MEMORY book — "
-            "no broker-side bracket exists; the position-manager time-stop is "
-            "the only exit. Connect an Alpaca paper account for real brackets.",
-            proposal.symbol,
-        )
-
-    return build_execute_response(
-        # The simulated book's fill id IS the order's identity here —
-        # there is no orders row to point at, and a random UUID would
-        # match nothing on either side.
-        order_id=fill.id,
-        proposal_id=proposal.id,
-        broker_order_id=fill.id,
-        client_order_id=fill.client_order_id or _client_order_id_for(proposal.id),
-        symbol=fill.symbol,
-        side=fill.side,
-        qty=fill.qty,
-        requested_qty=proposal.qty,
-        order_type=proposal.order_type,
-        limit_price=proposal.limit_price,
-        status="filled",
-        filled_qty=fill.qty,
-        avg_fill_price=fill.price,
-        is_paper=True,
-        submitted_at=fill.filled_at,
-        risk_reason="paper fill - simulated, no broker order placed",
-        informational_flags=flags,
     )
 
 

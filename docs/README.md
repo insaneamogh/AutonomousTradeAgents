@@ -23,7 +23,7 @@ The API resolves a feature provider before running a decision. Hosted runs, conn
 | Var | Default | Meaning |
 |---|---|---|
 | `LIVE_TRADING_ENABLED` | off | Any non-paper order is blocked with `live_trading_disabled`. Every check below is written to stay refused even if this were flipped by mistake — see `docs/OPTIONS_PLAYBOOK.md` §5.6 |
-| `TRADING_MODE` | `paper` | Paper simulation vs real broker routing |
+| `TRADING_MODE` | `paper` | Which Alpaca account is used: `paper` (default) or `live`. Real orders also need `LIVE_TRADING_ENABLED`. Nothing is simulated in-process; with no connected account an approval is refused and the proposal stays pending |
 | `AUTO_APPROVE_ENABLED` | **off** | Operator master switch for the equity sweeper. Needs `auto_approve_consent` (below, a DB field not an env var) on top before anything executes |
 | `AUTO_APPROVE_MAX_AGE_MIN` | `60` | A pending proposal older than this is never auto-approved |
 | `AUTO_APPROVE_MAX_PER_DAY` | `5` | Per user, per UTC day |

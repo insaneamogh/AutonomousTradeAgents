@@ -286,3 +286,17 @@ def test_operations_is_admin_only(client, monkeypatch) -> None:
     assert client.get(url).status_code == 401
     assert client.get(url, headers=_login(client, "other@example.com")).status_code == 403
     assert client.get(url, headers=_login(client, ADMIN)).status_code == 503
+
+
+def test_trading_mode_defaults_to_paper() -> None:
+    assert tm.trading_mode() == "paper"
+
+
+def test_trading_mode_reads_live_case_insensitively(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRADING_MODE", " LIVE ")
+    assert tm.trading_mode() == "live"
+
+
+def test_garbage_trading_mode_falls_back_to_paper(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRADING_MODE", "yolo")
+    assert tm.trading_mode() == "paper"

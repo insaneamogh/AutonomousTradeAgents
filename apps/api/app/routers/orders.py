@@ -26,7 +26,7 @@ from app.services.orders.executor import (
     ProposalNotFound,
     execute_proposal,
 )
-from app.services.orders.paper_broker import trading_mode
+from app.services.platform.trading_mode import trading_mode
 
 logger = logging.getLogger("api.router.orders")
 

@@ -188,7 +188,7 @@ async def _check_scheduler(user_id: str) -> AutonomyCheck:
 
 async def _check_broker(user_id: str) -> AutonomyCheck:
     from app.services.broker.broker_use import get_active_broker_connection
-    from app.services.orders.paper_broker import trading_mode
+    from app.services.platform.trading_mode import trading_mode
 
     mode = trading_mode()
     conn = await get_active_broker_connection(user_id, broker="alpaca", is_paper=mode == "paper")
@@ -231,8 +231,7 @@ async def _check_breaker(user_id: str) -> AutonomyCheck:
 
 async def _check_auto_approve(user_id: str) -> AutonomyCheck:
     from app.services.orders.auto_approver import _resolve_paper_connection
-    from app.services.orders.paper_broker import trading_mode
-    from app.services.platform.trading_mode import live_trading_state
+    from app.services.platform.trading_mode import live_trading_state, trading_mode
     from engine.env import env_flag
 
     if trading_mode() != "paper" or (await live_trading_state()).enabled:
@@ -268,8 +267,7 @@ async def _check_auto_approve(user_id: str) -> AutonomyCheck:
 
 
 async def _check_trading_mode(user_id: str) -> AutonomyCheck:
-    from app.services.orders.paper_broker import trading_mode
-    from app.services.platform.trading_mode import live_trading_state
+    from app.services.platform.trading_mode import live_trading_state, trading_mode
 
     st = await live_trading_state()
     mode = trading_mode()
@@ -426,7 +424,7 @@ async def _check_data(user_id: str) -> AutonomyCheck:
     from sqlalchemy import select
 
     from app.services.broker.broker_use import get_active_broker_connection
-    from app.services.orders.paper_broker import trading_mode
+    from app.services.platform.trading_mode import trading_mode
     from engine.db import async_session_factory
     from engine.db.models import AgentDecision
     from engine.env import env_flag

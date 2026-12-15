@@ -11,7 +11,7 @@ from app.services.broker.broker_use import (
     get_active_broker_connection,
     with_broker_client,
 )
-from app.services.orders.paper_broker import trading_mode
+from app.services.platform.trading_mode import trading_mode
 from trading_agents.features import resolve_feature_provider
 from trading_agents.jobs.daily_cron import _kite_client_factory
 

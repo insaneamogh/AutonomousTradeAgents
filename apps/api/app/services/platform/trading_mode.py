@@ -198,6 +198,16 @@ def _env_verdict() -> LiveTradingState | None:
     return LiveTradingState(enabled=False, source="env", locked=True)
 
 
+def trading_mode() -> str:
+    """``TRADING_MODE`` env: ``paper`` (default) or ``live``; anything else is paper.
+
+    Selects which broker connection is used (paper vs live account). Real
+    orders additionally need ``live_trading_state()`` on.
+    """
+    mode = os.environ.get("TRADING_MODE", "").strip().lower()
+    return mode if mode in ("paper", "live") else "paper"
+
+
 async def live_trading_state() -> LiveTradingState:
     """Is real-money trading switched on right now? Fails closed.
 
