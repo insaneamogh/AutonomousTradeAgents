@@ -29,6 +29,7 @@ import { CircuitBreakerBanner } from '@/components/CircuitBreakerBanner';
 import { usePendingApprovals } from '@/hooks/useApprovals';
 import { useActivity } from '@/hooks/useActivity';
 import { useStartCouncilRun } from '@/hooks/useCouncilRun';
+import { useWatchlist } from '@/hooks/useWatchlist';
 import { runErrorMessage } from '@/lib/api';
 
 import { SymbolTypeahead } from '@/components/SymbolTypeahead';
@@ -41,6 +42,7 @@ export default function LedgerScreen() {
   const approvals = usePendingApprovals();
   const activity = useActivity(30);
   const startRun = useStartCouncilRun();
+  const watchlist = useWatchlist();
   const [blockedId, setBlockedId] = useState<string | null>(null);
   const openBlocked = (id: string) => {
     Keyboard.dismiss();
@@ -251,6 +253,27 @@ export default function LedgerScreen() {
             action="Run"
             isPending={startRun.isPending}
           />
+          {(watchlist.data ?? []).length > 0 ? (
+            <View className="flex-row flex-wrap gap-2" accessibilityLabel="Watchlist">
+              {(watchlist.data ?? []).map((item) => (
+                <Pressable
+                  key={item.id}
+                  onPress={() => handleRunCouncil(item.symbol)}
+                  disabled={startRun.isPending}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Run the council on ${item.symbol}`}
+                  className="min-h-[44px] justify-center rounded-full border border-hairline px-4 dark:border-hairline-dark"
+                >
+                  <Text
+                    className="font-sans text-[14px] font-medium text-text-primary dark:text-text-primary-dark"
+                    style={{ fontVariant: ['tabular-nums'] }}
+                  >
+                    {item.symbol}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
           {startRun.isError && (
             <Text className="font-sans text-[14px] text-rose dark:text-rose-dark">
               {runErrorMessage(startRun.error)}

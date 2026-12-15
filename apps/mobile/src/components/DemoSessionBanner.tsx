@@ -2,8 +2,8 @@
 //
 // Structurally the same shape as CircuitBreakerBanner: reads one piece of
 // state, renders nothing unless the condition holds. Mounted ONCE at the
-// root (app/_layout.tsx), above both the native tab tree and the desktop
-// Platinum Glass shell, rather than duplicated per-screen the way
+// root (app/_layout.tsx), above the tabs and the wide-screen
+// rail, rather than duplicated per-screen the way
 // CircuitBreakerBanner is — a demo session is a standing identity/permission
 // fact that must stay visible across every route for the whole session, not
 // a per-screen "you have something actionable here" alert.

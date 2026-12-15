@@ -40,7 +40,7 @@ import * as Notifications from 'expo-notifications';
 
 import { BiometricGate } from '@/components/BiometricGate';
 import { DemoSessionBanner } from '@/components/DemoSessionBanner';
-import { DesktopShell, useIsDesktopSurface } from '@/components/DesktopShell';
+import { AppShell } from '@/components/AppShell';
 import { completeAlpacaOAuth, brokerConnectionsKey } from '@/hooks/useBrokerConnections';
 import { usePushRegistration } from '@/hooks/usePushRegistration';
 import { registerAuthSnapshot, request } from '@/lib/api';
@@ -164,14 +164,11 @@ function RootGate() {
       <DemoSessionBanner />
       <AuthRouteGuard demoPending={demoPending}>
         <BiometricGate enabled={isAuthed}>
-          {/* Wide web + a live session → the Platinum Glass desktop tree
-              REPLACES the router subtree. Everything else (native, narrow
-              web, the auth screens) renders `<Slot />` untouched. The
-              switch sits here — inside AuthBootstrap — so the session
-              still restores on the desktop path. */}
-          <DesktopShell>
+          {/* Wide screens get a left rail around the same routes; narrow ones
+              render `<Slot />` untouched (the tabs own the navigation). */}
+          <AppShell>
             <Slot />
-          </DesktopShell>
+          </AppShell>
         </BiometricGate>
       </AuthRouteGuard>
     </AuthBootstrap>
@@ -245,12 +242,8 @@ function AuthRouteGuard({
   // Navigating before the root navigator mounts throws on web (native
   // happens to mount earlier). Gate on the navigation state's key.
   const rootNavigationState = useRootNavigationState();
-  // On the desktop surface the router subtree isn't rendered at all
-  // (DesktopShell replaces it), so there is nothing to redirect into.
-  const isDesktop = useIsDesktopSurface();
 
   useEffect(() => {
-    if (isDesktop) return;
     if (!rootNavigationState?.key) return;
     // A `?demo=` link lands on a normal route (e.g. Home), whose own
     // queries fire with no access token yet and can flip `status` to
@@ -268,7 +261,7 @@ function AuthRouteGuard({
     } else if (status === 'authenticated' && inAuthGroup) {
       router.replace('/');
     }
-  }, [status, segments, router, rootNavigationState?.key, isDesktop, demoPending]);
+  }, [status, segments, router, rootNavigationState?.key, demoPending]);
 
   return <>{children}</>;
 }

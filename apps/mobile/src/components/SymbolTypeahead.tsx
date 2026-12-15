@@ -9,8 +9,7 @@
  * ticker and submitting without ever opening the dropdown. The caller
  * decides whether that string is valid, runs the mutation, and — only
  * once it actually succeeds — clears this component by changing its
- * `key`, which remounts it with a fresh, empty combobox. That mirrors the
- * desktop rule: don't clear what the user typed until we know it worked.
+ * `key`, which remounts it with a fresh, empty combobox. That is the rule: don't clear what the user typed until we know it worked.
  */
 
 import { TextInput, View } from 'react-native';

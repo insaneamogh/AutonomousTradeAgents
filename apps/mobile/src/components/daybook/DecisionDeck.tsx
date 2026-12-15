@@ -9,7 +9,7 @@ import { formatMoney } from '../home/format';
 import { CompanyLogo } from './CompanyLogo';
 import { instrument } from './companies';
 import { Paper, type PaperTone } from './Paper';
-import { useReduced, useInk, driver, ease, type } from './style';
+import { useReduced, useInk, useIsDark, driver, ease, type } from './style';
 
 interface Card {
   id: string;
@@ -106,7 +106,7 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
   const lift = useRef(new Animated.Value(1)).current;
   const moving = useRef(false);
   const { width } = useWindowDimensions();
-  const dark = ink.bgCanvas !== '#FFFFFF';
+  const dark = useIsDark();
   const chip = dark ? '#00000040' : '#FFFFFFB8';
   const fg = dark ? ink.textPrimary : '#112B59';
   const large = width > 960;

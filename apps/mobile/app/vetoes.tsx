@@ -1,6 +1,12 @@
+import { goBack } from '@/lib/navigation';
 import { decisionText } from '@/lib/decisionText';
 import { MotionReveal } from '@/components/MotionReveal';
 import { Paper } from '@/components/daybook/Paper';
+import { Columns } from '@/components/Columns';
+import { ContractFunnel, ScanFunnel } from '@/components/daybook/Funnels';
+import { GhostBuckets, TrimList } from '@/components/daybook/GhostBuckets';
+import { useFunnel } from '@/hooks/useFunnel';
+import { useScanFunnel } from '@/hooks/useScanFunnel';
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,7 +17,7 @@ import { ErrorState, EmptyState, Skeleton, cn } from '@app/ui';
 
 import { BentoQuiet, HeroHeadline, HeroSub, Tile, TileLabel, TileValue } from '@/components/bento';
 import { ApiError } from '@/lib/api';
-import { signedMoney, money } from '@/desktop/format';
+import { money, signedMoney, wouldHave } from '@/lib/format';
 import { useVetoLedger, useVetoExemplar } from '@/hooks/useInsights';
 import type { InsightsCurrency, InsightsMarket } from '@/hooks/useInsights';
 
@@ -40,7 +46,7 @@ export default function VetoLedgerScreen() {
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => goBack(router)}
           accessibilityRole="button"
           accessibilityLabel="Go back"
           className="min-h-[44px] justify-center"
@@ -93,43 +99,86 @@ export default function VetoLedgerScreen() {
           })}
         </View>
 
-        {isLoading ? (
-          <>
-            <Skeleton className="h-16 w-full" />
-            <Skeleton className="h-16 w-full" />
-          </>
-        ) : isError ? (
-          <ErrorState title="Couldn’t load blocked trades" onRetry={() => refetch()} />
-        ) : !data || data.totalVetoes === 0 ? (
-          <Tile>
-            <EmptyState
-              title="No vetoes in this window"
-              description="When a named risk rule blocks a proposal, it shows up here with what it prevented."
-            />
-          </Tile>
-        ) : (
-          <>
-            <GhostSummary key={market} currency={currency} rules={data.rules} />
-            <View className="flex-row gap-3">
-              <Tile className="flex-1 gap-1">
-                <TileLabel>Blocked</TileLabel>
-                <TileValue>{data.totalVetoes}</TileValue>
-              </Tile>
-              <Tile className="flex-1 gap-1">
-                <TileLabel>Notional stopped</TileLabel>
-                <TileValue>{fmt(data.totalBlockedNotional, currency)}</TileValue>
-              </Tile>
-            </View>
-            {data.rules.map((r) => (
-              <RuleTile key={market + r.rule} r={r} currency={currency} market={market} />
-            ))}
-            <Text className="mt-1 text-center text-[12px] leading-[16px] text-text-tertiary dark:text-text-tertiary-dark">
-              Final loss avoided uses settled hypothetical outcomes. A dash indicates an unavailable final amount.
-            </Text>
-          </>
-        )}
+        <Columns
+          primary={
+            <>
+              <GhostBuckets key={market} market={market} currency={currency} />
+              {isLoading ? (
+                <>
+                  <Skeleton className="h-16 w-full" />
+                  <Skeleton className="h-16 w-full" />
+                </>
+              ) : isError ? (
+                <ErrorState title="Couldn’t load blocked trades" onRetry={() => refetch()} />
+              ) : !data || data.totalVetoes === 0 ? (
+                <Tile>
+                  <EmptyState
+                    title="No vetoes in this window"
+                    description="When a named risk rule blocks a proposal, it shows up here with what it prevented."
+                  />
+                </Tile>
+              ) : (
+                <>
+                  <GhostSummary key={market} currency={currency} rules={data.rules} />
+                  <View className="flex-row gap-3">
+                    <Tile className="flex-1 gap-1">
+                      <TileLabel>Blocked</TileLabel>
+                      <TileValue>{data.totalVetoes}</TileValue>
+                    </Tile>
+                    <Tile className="flex-1 gap-1">
+                      <TileLabel>Notional stopped</TileLabel>
+                      <TileValue>{fmt(data.totalBlockedNotional, currency)}</TileValue>
+                    </Tile>
+                  </View>
+                  {data.rules.map((r) => (
+                    <RuleTile key={market + r.rule} r={r} currency={currency} market={market} />
+                  ))}
+                  <Text className="mt-1 text-center text-[12px] leading-[16px] text-text-tertiary dark:text-text-tertiary-dark">
+                    Final loss avoided uses settled hypothetical outcomes. A dash indicates an unavailable final amount.
+                  </Text>
+                </>
+              )}
+            </>
+          }
+          evidence={
+            <>
+              {data ? <TrimList ledger={data} /> : null}
+              <Funnels />
+            </>
+          }
+        />
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/** Both funnels, each with its own retry: they read different endpoints on different cadences. */
+function Funnels() {
+  const scan = useScanFunnel();
+  const contracts = useFunnel(30);
+  return (
+    <>
+      {scan.isError ? (
+        <ErrorState title="Couldn’t load the symbol scan funnel" onRetry={() => scan.refetch()} />
+      ) : (
+        <ScanFunnel
+          universe={scan.data?.universe ?? { eligibleCount: null, examinedCount: null, refreshedAt: null }}
+          sweep={scan.data?.sweep ?? null}
+          loading={scan.isLoading}
+        />
+      )}
+      {contracts.isError ? (
+        <ErrorState title="Couldn’t load the contract funnel" onRetry={() => contracts.refetch()} />
+      ) : (
+        <ContractFunnel
+          stages={contracts.data?.aggregate.stages ?? []}
+          loading={contracts.isLoading}
+          windowDays={30}
+          runs={contracts.data?.aggregate.runs}
+          bought={contracts.data?.aggregate.bought}
+        />
+      )}
+    </>
   );
 }
 
@@ -144,6 +193,7 @@ function RuleTile({
 }) {
   const [open, setOpen] = useState(false);
   const prevented = r.preventedLossUsd;
+  const would = wouldHave(r.ghostPnl, r.markedPnl);
   return (
     <Tile className="gap-2">
       <View className="flex-row items-center justify-between gap-2">
@@ -174,8 +224,10 @@ function RuleTile({
       </View>
 
       <View className="flex-row justify-between gap-2">
-        <TileLabel>Final ghost P&L</TileLabel>
-        <TileValue>{r.ghostPnl == null ? '—' : fmt(r.ghostPnl, currency)}</TileValue>
+        <TileLabel>Would have</TileLabel>
+        <TileValue tone={would.label === 'saved' ? 'mint' : would.label === 'missed' ? 'rose' : 'default'}>
+          {would.value == null ? 'pending' : `${signedMoney(would.value, currency)} · ${would.label}${would.provisional ? ' so far' : ''}`}
+        </TileValue>
       </View>
       {r.markedPnl != null && (
         <HeroSub>

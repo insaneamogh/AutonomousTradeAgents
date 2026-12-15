@@ -17,7 +17,7 @@
  *     persistent banner says so.
  *   - **Web is out of scope.** Browsers expose no biometric API, so the
  *     gate passes through on ``Platform.OS === 'web'`` rather than pinning
- *     the desktop build to read-only forever.
+ *     the web build to read-only forever.
  *   - Repeated failures are counted. After ``MAX_ATTEMPTS`` the prompt
  *     stops re-arming itself; the user has to press "Try again"
  *     deliberately, which kills silent brute-force retry loops.
@@ -63,7 +63,7 @@ export function BiometricGate({ children, enabled }: Props) {
   const prompt = useCallback(async () => {
     // Web has no biometric API — expo-local-authentication reports "no
     // hardware" on every browser. Treating that as a failed enrolment
-    // would put the desktop build permanently in read-only mode, which is
+    // would put the web build permanently in read-only mode, which is
     // security theatre rather than security: on the web the equivalent
     // control is the OS/browser session, not Face ID. So the gate is
     // NOT APPLICABLE here and we pass through. Native keeps failing
@@ -128,12 +128,9 @@ export function BiometricGate({ children, enabled }: Props) {
   // fire it — there is no OS-level "backgrounded" concept to react to here,
   // only "not currently the focused tab". Locking on that would unmount
   // `children` (see the `unlocked` branch below), and `children` is
-  // everything below the gate including the desktop tree's `NavProvider`
-  // (`src/desktop/nav.tsx`) — its route stack is a plain `useState` with no
-  // persistence, so unmounting it resets navigation to the hardcoded
-  // dashboard default. That reproduced exactly the reported bug: leave the
-  // Insights tab for another window, come back, land back on Dashboard,
-  // on EVERY screen, every time. `prompt()` above already treats web as
+  // everything below the gate, the whole router and every screen's local
+  // state. That reproduced exactly the reported bug: leave a tab for another
+  // window, come back, and the app had reset to its first screen. `prompt()` above already treats web as
   // "not applicable" (no biometric API exists in a browser — the real
   // control there is the OS/browser session); this effect has to make the
   // same call for the exact same reason, or that pass-through is undone

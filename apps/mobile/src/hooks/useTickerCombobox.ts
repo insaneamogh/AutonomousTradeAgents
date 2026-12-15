@@ -1,14 +1,10 @@
 /**
  * useTickerCombobox — headless state machine for a ticker typeahead.
  *
- * A direct lift of the state logic already proven in the desktop
- * `CouncilLauncher` (see `src/desktop/screens/Picks.tsx`): a query string
- * drives `useSymbolSearch`, an open/closed flag gates the suggestion list,
+ * A query string drives `useSymbolSearch`, an open/closed flag gates the suggestion list,
  * and an active index tracks arrow-key/highlight navigation. This hook
  * owns none of the DOM/RN-specific glue (blur timers, `<ul>` markup,
- * `Pressable` rows) — only the state — so both the desktop combobox (DOM)
- * and the mobile typeahead (React Native) can drive it with their own
- * input handling.
+ * `Pressable` rows) — only the state — so any input handling can drive it.
  */
 
 import { useState } from 'react';

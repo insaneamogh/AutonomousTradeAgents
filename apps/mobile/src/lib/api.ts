@@ -94,9 +94,9 @@ export class ApiError extends Error {
  * Turn any error `request()` can throw into something true to say out loud.
  *
  * ONE implementation, imported everywhere a call's error needs displaying.
- * This used to be copy-pasted per-screen, and the copies drifted: the
- * desktop council launcher got rewritten to stop blaming the user's
- * connection on a status-less failure, but the phone "Run" button
+ * This used to be copy-pasted per-screen, and the copies drifted: a
+ * fix to stop blaming the user's connection on a status-less failure
+ * reached one screen, but the phone "Run" button
  * (`app/(tabs)/approvals.tsx`) and the theater screen
  * (`app/council/[runId].tsx`) each carried their OWN hardcoded string that
  * never got the memo — so the exact complaint the earlier fix targeted
@@ -151,8 +151,8 @@ export function runErrorMessage(err: unknown): string {
 
 /**
  * Same "don't let per-screen copies drift" reasoning as `runErrorMessage`
- * above, for the auth screens specifically — login.tsx, verify.tsx and
- * DesktopAuth.tsx each used to hand-roll this exact extraction. Auth
+ * above, for the auth screens specifically — login.tsx and verify.tsx each used
+ * to hand-roll this exact extraction. Auth
  * errors get a plainer treatment than `runErrorMessage`'s (no 429/council
  * budget wording, which makes no sense outside a council run): just the
  * server's own `detail` string when there is one, else the caller's

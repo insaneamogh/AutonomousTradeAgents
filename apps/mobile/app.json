@@ -32,8 +32,8 @@
       "bundler": "metro",
       "name": "Morrow",
       "shortName": "Morrow",
-      "themeColor": "#131314",
-      "backgroundColor": "#131314",
+      "themeColor": "#FAF9F5",
+      "backgroundColor": "#FAF9F5",
       "display": "standalone"
     },
     "plugins": [

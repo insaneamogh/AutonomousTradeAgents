@@ -7,11 +7,12 @@
 // clears it — "Acknowledge & resume" flips the breaker to manual_override.
 // Kept prominent + non-dismissable-without-acknowledging on purpose.
 
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 
 import { Paper } from '@/components/daybook/Paper';
 import { DrawdownMeter } from '@/components/daybook/DrawdownMeter';
+import { confirmAction } from '@/lib/dialog';
 import { useIsDemoSession } from '@/lib/demoSession';
 import { useAcknowledgeBreaker, useCircuitBreaker } from '@/hooks/useCircuitBreaker';
 
@@ -24,20 +25,17 @@ export function CircuitBreakerBanner({ onReviewPositions }: { onReviewPositions?
 
   const dd = data.observedDrawdownPct != null ? ` (${data.observedDrawdownPct.toFixed(1)}%)` : '';
 
-  const confirmAck = () => {
+  const confirmAck = async () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-    Alert.alert(
-      'Resume trading?',
-      'The agent halted on a daily drawdown breach and has blocked new buys. Acknowledging resumes trading for today. Sells to flatten are always allowed.',
-      [
-        { text: 'Keep halted', style: 'cancel' },
-        {
-          text: 'Acknowledge & resume',
-          style: 'destructive',
-          onPress: () => ack.mutate(),
-        },
-      ],
-    );
+    const ok = await confirmAction({
+      title: 'Resume trading?',
+      message:
+        'The agent halted on a daily drawdown breach and has blocked new buys. Acknowledging resumes trading for today. Sells to flatten are always allowed.',
+      cancelLabel: 'Keep halted',
+      confirmLabel: 'Acknowledge & resume',
+      destructive: true,
+    });
+    if (ok) ack.mutate();
   };
 
   return (
@@ -63,7 +61,7 @@ export function CircuitBreakerBanner({ onReviewPositions }: { onReviewPositions?
         </Pressable>
       ) : null}
       <Pressable
-        onPress={confirmAck}
+        onPress={() => void confirmAck()}
         disabled={ack.isPending || isDemo}
         accessibilityRole="button"
         accessibilityLabel="Acknowledge the drawdown halt and resume trading"

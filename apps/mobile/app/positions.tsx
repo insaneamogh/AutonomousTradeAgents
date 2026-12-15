@@ -1,3 +1,4 @@
+import { goBack } from '@/lib/navigation';
 import { MotionReveal } from '@/components/MotionReveal';
 import { Paper } from '@/components/daybook/Paper';
 import { CompanyLogo } from '@/components/daybook/CompanyLogo';
@@ -10,7 +11,7 @@ import { CompanyLogo } from '@/components/daybook/CompanyLogo';
 // agent handle the exit. Entries are never auto-placed; this is exit-only.
 
 import { useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -20,14 +21,17 @@ import { EmptyState, ErrorState, Skeleton, cn } from '@app/ui';
 import type { ClosedPositionDto, ClosePositionResponse } from '@app/shared-types';
 
 import { BentoQuiet, DirectionPill, HeroHeadline, HeroSub, Tile, TileLabel, TileValue } from '@/components/bento';
+import { CircuitBreakerBanner } from '@/components/CircuitBreakerBanner';
 import { ClosePositionButton } from '@/components/ClosePositionButton';
 import {
   useCloseUnmanagedPosition,
   useClosePosition,
+  useFlattenAll,
   useOpenPositions,
 } from '@/hooks/usePositions';
 import { useCloseReview } from '@/hooks/useCloseReview';
-import { currencyOf, money as formatMoney, signedMoney } from '@/desktop/format';
+import { currencyOf, flattenSummary, money as formatMoney, signedMoney } from '@/lib/format';
+import { confirmAction, notify } from '@/lib/dialog';
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
 
 function money(n: number | null): string {
@@ -97,6 +101,8 @@ export default function PositionsScreen() {
   const closedQuery = closeReview.history;
   const close = useClosePosition();
   const closeUnmanaged = useCloseUnmanagedPosition();
+  const flattenAll = useFlattenAll();
+  const [flattenNote, setFlattenNote] = useState<string | null>(null);
   const isDemo = useIsDemoSession();
   const list = (data ?? []).filter((position) => position.decisionId !== closeReview.result?.decisionId);
   const closedList = closedQuery.data?.positions ?? [];
@@ -105,49 +111,62 @@ export default function PositionsScreen() {
   // a decisionId-keyed row uses the decision route (also doubles as
   // "cancel" for a not-yet-filled order); a decisionId-less (unmanaged) row
   // has no decision to close "through", so it uses the symbol-keyed route.
-  const confirmClose = (
+  const confirmClose = async (
     target: { kind: 'decision'; decisionId: string } | { kind: 'unmanaged'; symbol: string },
     symbol: string,
     qty: number,
     pending: boolean,
   ) => {
-    Alert.alert(
-      pending ? `Cancel the ${symbol} order?` : `Close ${qty} ${symbol}?`,
-      pending
+    const ok = await confirmAction({
+      title: pending ? `Cancel the ${symbol} order?` : `Close ${qty} ${symbol}?`,
+      message: pending
         ? 'This cancels the order at the broker before it fills. Nothing was ever bought or sold.'
         : target.kind === 'unmanaged'
           ? 'This position has no council decision behind it. Closing places a market sell now, through the same risk checks as any other close. Resting stop/target orders are cancelled first.'
           : 'This places a market sell now, through the same risk checks the agent uses. Resting stop/target orders are cancelled first.',
-      [
-        { text: pending ? 'Keep order' : 'Cancel', style: 'cancel' },
-        {
-          text: pending ? 'Cancel order' : 'Close position',
-          style: 'destructive',
-          onPress: () => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-            const onSuccess = (res: ClosePositionResponse) => {
-              if (!res.closed) {
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-                Alert.alert(
-                  pending ? 'Not cancelled' : 'Not closed',
-                  res.detail ?? CLOSE_ERROR_COPY[res.error ?? ''] ?? 'Try again shortly.',
-                );
-              } else if (!pending && target.kind === 'decision') {
-                closeReview.follow(target.decisionId, symbol);
-              }
-            };
-            const onError = (err: unknown) => {
-              Alert.alert(pending ? 'Cancel failed' : 'Close failed', closeErrorDetail(err));
-            };
-            if (target.kind === 'decision') {
-              close.mutate(target.decisionId, { onSuccess, onError });
-            } else {
-              closeUnmanaged.mutate(target.symbol, { onSuccess, onError });
-            }
-          },
-        },
-      ],
-    );
+      cancelLabel: pending ? 'Keep order' : 'Cancel',
+      confirmLabel: pending ? 'Cancel order' : 'Close position',
+      destructive: true,
+    });
+    if (!ok) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    const onSuccess = (res: ClosePositionResponse) => {
+      if (!res.closed) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        notify(
+          pending ? 'Not cancelled' : 'Not closed',
+          res.detail ?? CLOSE_ERROR_COPY[res.error ?? ''] ?? 'Try again shortly.',
+        );
+      } else if (!pending && target.kind === 'decision') {
+        closeReview.follow(target.decisionId, symbol);
+      }
+    };
+    const onError = (err: unknown) => {
+      notify(pending ? 'Cancel failed' : 'Close failed', closeErrorDetail(err));
+    };
+    if (target.kind === 'decision') {
+      close.mutate(target.decisionId, { onSuccess, onError });
+    } else {
+      closeUnmanaged.mutate(target.symbol, { onSuccess, onError });
+    }
+  };
+
+  // The kill switch. The prompt names both effects: the second one, turning
+  // auto-approve off, outlives this tap.
+  const confirmFlattenAll = async (count: number) => {
+    const ok = await confirmAction({
+      title: `Close all ${count} position${count === 1 ? '' : 's'}?`,
+      message:
+        'Every position gets a market close through the same risk checks as a single close, working entry orders are cancelled, and auto-approve is turned off. It stays off until you turn it back on in Settings.',
+      confirmLabel: 'Close all and stop auto-approve',
+      destructive: true,
+    });
+    if (!ok) return;
+    setFlattenNote(null);
+    flattenAll.mutate(undefined, {
+      onSuccess: (res) => setFlattenNote(flattenSummary(res)),
+      onError: (err) => setFlattenNote(`Flatten failed: ${runErrorMessage(err)}`),
+    });
   };
 
   return (
@@ -165,7 +184,7 @@ export default function PositionsScreen() {
         }
       >
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => goBack(router)}
           accessibilityRole="button"
           accessibilityLabel="Back"
           className="min-h-[44px] justify-center"
@@ -174,6 +193,8 @@ export default function PositionsScreen() {
             ← Back
           </Text>
         </Pressable>
+
+        <CircuitBreakerBanner />
 
         <View>
           <HeroHeadline>Positions</HeroHeadline>
@@ -232,6 +253,32 @@ export default function PositionsScreen() {
               <BentoQuiet label="Check for confirmation" onPress={() => void closedQuery.refetch()} />
             ) : null}
           </Tile>
+        ) : null}
+
+        {tab === 'open' && list.length > 0 ? (
+          <Pressable
+            onPress={() => void confirmFlattenAll(list.length)}
+            disabled={flattenAll.isPending || isDemo}
+            accessibilityRole="button"
+            accessibilityLabel={
+              isDemo
+                ? `Close all positions and turn auto-approve off — ${DEMO_DISABLED_REASON}`
+                : 'Close all positions and turn auto-approve off'
+            }
+            className={cn(
+              'min-h-[44px] items-center justify-center rounded-full border border-hairline px-4 dark:border-hairline-dark',
+              (flattenAll.isPending || isDemo) && 'opacity-50',
+            )}
+          >
+            <Text className="text-[14px] font-semibold text-rose dark:text-rose-dark">
+              {flattenAll.isPending ? 'Closing everything…' : 'Flatten all'}
+            </Text>
+          </Pressable>
+        ) : null}
+        {flattenNote ? (
+          <Text accessibilityLiveRegion="polite" className="text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
+            {flattenNote}
+          </Text>
         ) : null}
 
         {tab === 'open' ? (
@@ -365,7 +412,7 @@ export default function PositionsScreen() {
                       busy={busy}
                       disabledForDemo={isDemo}
                       onPress={() =>
-                        confirmClose(
+                        void confirmClose(
                           { kind: 'decision', decisionId: p.decisionId! },
                           p.symbol,
                           p.qty,
@@ -381,7 +428,7 @@ export default function PositionsScreen() {
                       busy={busy}
                       disabledForDemo={isDemo}
                       onPress={() =>
-                        confirmClose(
+                        void confirmClose(
                           { kind: 'unmanaged', symbol: p.symbol },
                           p.symbol,
                           p.qty,

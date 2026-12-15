@@ -23,21 +23,35 @@ jest.mock('@app/ui', () => {
     Skeleton: () => null,
   };
 });
-jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn() }) }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), canGoBack: () => true }) }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
 jest.mock('@/hooks/useInsights');
+jest.mock('@/hooks/useFunnel');
+jest.mock('@/hooks/useScanFunnel');
 
-const { useVetoLedger } = jest.requireMock<{ useVetoLedger: jest.Mock }>('@/hooks/useInsights');
+const { useVetoLedger, useGhostSummary } = jest.requireMock<{ useVetoLedger: jest.Mock; useGhostSummary: jest.Mock }>(
+  '@/hooks/useInsights',
+);
+const { useFunnel } = jest.requireMock<{ useFunnel: jest.Mock }>('@/hooks/useFunnel');
+const { useScanFunnel } = jest.requireMock<{ useScanFunnel: jest.Mock }>('@/hooks/useScanFunnel');
 
 const ledger = (currency: string) => ({
   windowDays: 30,
   totalVetoes: 2,
   totalBlockedNotional: 120000,
   currency,
+  totalTrims: 0,
+  trims: [],
   rules: [{ rule: 'max_premium_pct', count: 2, blockedNotional: 120000, preventedLossUsd: 5000 }],
 });
 
 describe('VetoLedgerScreen', () => {
+  beforeEach(() => {
+    useGhostSummary.mockReturnValue({ data: undefined, isLoading: true });
+    useFunnel.mockReturnValue({ data: undefined, isLoading: true });
+    useScanFunnel.mockReturnValue({ data: undefined, isLoading: true });
+  });
+
   it('switches market, passes it to the hook, and formats with the returned currency', () => {
     useVetoLedger.mockImplementation((_d: number, market: string) => ({
       data: market === 'IN' ? ledger('INR') : ledger('USD'),

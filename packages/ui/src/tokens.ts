@@ -17,7 +17,7 @@ export type ThemeMode = 'light' | 'dark';
 export const palette = {
   light: {
     // Surfaces
-    bgBase:             '#FFFFFF',
+    bgBase:             '#FAF9F5',
     bgSurface:          '#FFFFFF',
     bgSurfaceElevated:  '#FFFFFF',
     bgSurfaceMuted:     '#F6F6F8',
@@ -44,7 +44,7 @@ export const palette = {
     danger:             '#991B1B',
     info:               '#1E40AF',
     // Bento (Design D)
-    bgCanvas:           '#FFFFFF',
+    bgCanvas:           '#FAF9F5',
     bgTile:             '#FFFFFF',
     bgTileInset:        '#F6F6F8',
     cta:                '#172E65',
@@ -93,6 +93,16 @@ export const palette = {
 } as const;
 
 export type ColorToken = keyof typeof palette.light;
+
+// ── Layout ────────────────────────────────────────────────────────────
+// One breakpoint for every platform: below it the bottom tab bar, at or above
+// it a persistent left rail and a centred workspace. `useIsWide()` reads it.
+export const layout = {
+  wideBreakpoint: 900,
+  railWidth: 224,
+  workspaceMaxWidth: 1280,
+  minTarget: 44,
+} as const;
 
 // ── Typography ────────────────────────────────────────────────────────
 export const font = {

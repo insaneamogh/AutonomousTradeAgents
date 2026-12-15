@@ -1,3 +1,4 @@
+import { goBack } from '@/lib/navigation';
 import { MonthlyCalibration } from '@/components/daybook/MonthlyCalibration';
 //
 // Monthly agreement bars (you vs. the Reflection agent) plus the
@@ -21,7 +22,7 @@ export default function CalibrationScreen() {
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => goBack(router)}
           accessibilityRole="button"
           accessibilityLabel="Go back"
           className="min-h-[44px] justify-center"

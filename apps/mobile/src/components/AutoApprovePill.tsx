@@ -15,7 +15,7 @@
 // flip here.
 
 import { useMemo, useState } from 'react';
-import { Alert, Modal, Pressable, Text, View } from 'react-native';
+import { Modal, Pressable, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Zap } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
@@ -23,6 +23,7 @@ import { useColorScheme } from 'nativewind';
 import { Button, Card, Toggle, cn, palette } from '@app/ui';
 
 import { useBrokerConnections, useSetAutoApproveConsent } from '@/hooks/useBrokerConnections';
+import { notify } from '@/lib/dialog';
 import { useIsDemoSession } from '@/lib/demoSession';
 import { MotionReveal } from './MotionReveal';
 import { Paper } from './daybook/Paper';
@@ -62,7 +63,7 @@ export function AutoApprovePill({ compact = false, permissions = false }: { comp
   const onPress = () => {
     if (isDemo || busy) return;
     if (unavailable) {
-      Alert.alert(
+      notify(
         'Connect a broker first',
         'Auto-approve needs an active Alpaca paper connection before it ' +
           'can be armed. Add one from Settings.',

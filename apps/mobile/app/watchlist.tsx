@@ -1,3 +1,4 @@
+import { goBack } from '@/lib/navigation';
 import { MotionReveal } from '@/components/MotionReveal';
 import { CompanyLogo } from '@/components/daybook/CompanyLogo';
 import { Paper } from '@/components/daybook/Paper';
@@ -87,7 +88,7 @@ export default function WatchlistScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => goBack(router)}
           accessibilityRole="button"
           accessibilityLabel="Back"
           className="min-h-[44px] justify-center"

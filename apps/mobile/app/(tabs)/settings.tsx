@@ -1,11 +1,10 @@
-import { Operations } from '@/components/daybook/Operations';
 import { BrokerSync } from '@/components/daybook/BrokerSync';
 import { AutoApprovePill } from '@/components/AutoApprovePill';
 import { MotionReveal } from '@/components/MotionReveal';
 import { Paper } from '@/components/daybook/Paper';
 import { HeroHeadline, HeroSub } from '@/components/bento';
 import { useEffect, useState } from 'react';
-import { Alert, AppState, Linking, ScrollView, Text, TextInput, View } from 'react-native';
+import { AppState, Linking, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
@@ -29,6 +28,7 @@ import {
 import { LIVE_CONFIRM_PHRASE, useSetTradingMode, useTradingMode } from '@/hooks/useTradingMode';
 import { revokeRegisteredDevice } from '@/hooks/usePushRegistration';
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
+import { confirmAction } from '@/lib/dialog';
 import { useAuthStore } from '@/stores/authStore';
 import { useBiometricStore } from '@/stores/biometricStore';
 import { useNotificationsStore } from '@/stores/notificationsStore';
@@ -317,6 +317,7 @@ export function TradingModeCard() {
   const query = useTradingMode();
   const setMode = useSetTradingMode();
   const isDemo = useIsDemoSession();
+  const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [phrase, setPhrase] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -396,7 +397,16 @@ export function TradingModeCard() {
         </Text>
       ) : null}
 
-      {tm.isAdmin && !isDemo ? <Operations /> : null}
+      {tm.isAdmin && !isDemo ? (
+        <Button
+          label="Operations"
+          variant="secondary"
+          onPress={() => router.push('/admin')}
+          fullWidth
+          accessibilityLabel="Open the administrator operations screen"
+          testID="open-admin"
+        />
+      ) : null}
       {tm.isAdmin ? (
         live ? (
           <Button
@@ -532,9 +542,11 @@ export function BrokersCard() {
   async function onConnect(isPaper: boolean) {
     setConnectError(null);
     try {
-      const started = await startAlpacaOAuth(isPaper);
-      // See the desktop Settings screen for why this checks
-      // oauthNotConfigured specifically, not just devWarning being set.
+      // A browser cannot catch the autotrader:// deep link, so on web the
+      // server hands back its own HTTPS landing page as the redirect.
+      const started = await startAlpacaOAuth(isPaper, Platform.OS === 'web' ? 'web' : undefined);
+      // oauthNotConfigured: Alpaca's own page would reject the placeholder
+      // client id with a generic error, so show the server's warning instead.
       if (started.oauthNotConfigured) {
         setConnectError(started.devWarning ?? 'Alpaca OAuth is not configured on this server.');
         return;
@@ -658,7 +670,7 @@ export function BrokersCard() {
             {entry.name} · {entry.market}
           </Text>
           <Text className="font-sans text-[14px] text-text-tertiary dark:text-text-tertiary-dark">
-            {entry.note ?? 'Connect this broker from the desktop app.'}
+            {entry.note ?? 'Connecting this broker is not supported in the app yet.'}
           </Text>
         </Card>
       );
@@ -825,36 +837,31 @@ function ConnectedBrokerCard({
     );
   };
 
-  const onConsentToggle = (next: boolean) => {
+  const onConsentToggle = async (next: boolean) => {
     if (!next) {
       setConsent(false);
       return;
     }
-    Alert.alert(
-      `Allow real-money trading on ${brokerLabel(connection)}?`,
-      'Orders approved on this connection will use real money. The agent still proposes and you still approve each trade; auto-approve stays paper-only.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Allow real money', style: 'destructive', onPress: () => setConsent(true) },
-      ],
-    );
+    const ok = await confirmAction({
+      title: `Allow real-money trading on ${brokerLabel(connection)}?`,
+      message:
+        'Orders approved on this connection will use real money. The agent still proposes and you still approve each trade; auto-approve stays paper-only.',
+      confirmLabel: 'Allow real money',
+      destructive: true,
+    });
+    if (ok) setConsent(true);
   };
 
-  const confirmDisconnect = () => {
-    Alert.alert(
-      `Disconnect ${brokerLabel(connection)}?`,
-      isEnvLinked
+  const confirmDisconnect = async () => {
+    const ok = await confirmAction({
+      title: `Disconnect ${brokerLabel(connection)}?`,
+      message: isEnvLinked
         ? 'The agent can no longer read positions or place orders for this account. Because it was linked from the server’s own Alpaca keys (not your own login), it will relink automatically the next time the server restarts while those keys stay configured.'
         : 'The agent can no longer read positions or place orders for this account. You can reconnect anytime.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Disconnect',
-          style: 'destructive',
-          onPress: () => revoke.mutate(connection.id),
-        },
-      ],
-    );
+      confirmLabel: 'Disconnect',
+      destructive: true,
+    });
+    if (ok) revoke.mutate(connection.id);
   };
 
   return (
@@ -965,7 +972,7 @@ function ConnectedBrokerCard({
             </Text>
             <Toggle
               value={connection.liveTradingConsent}
-              onValueChange={onConsentToggle}
+              onValueChange={(next) => void onConsentToggle(next)}
               disabled={consent.isPending || isDemo}
               accessibilityLabel={`Real-money consent for ${brokerLabel(connection)}: ${connection.liveTradingConsent ? 'on' : 'off'}`}
               testID={`live-consent-${connection.broker}`}
@@ -981,7 +988,7 @@ function ConnectedBrokerCard({
 
       <Button
         label={revoke.isPending ? 'Disconnecting…' : 'Disconnect'}
-        onPress={confirmDisconnect}
+        onPress={() => void confirmDisconnect()}
         variant="destructive"
         disabled={revoke.isPending || isDemo}
         accessibilityLabel={`Disconnect ${brokerLabel(connection)}${isDemo ? ` — ${DEMO_DISABLED_REASON}` : ''}`}

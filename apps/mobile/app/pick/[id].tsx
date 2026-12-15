@@ -1,3 +1,4 @@
+import { goBack } from '@/lib/navigation';
 import { decisionText, strategyLabel } from '@/lib/decisionText';
 import { AgentCases } from '@/components/daybook/DecisionMotion';
 import { useApprovalWindow } from '@/hooks/useApprovalWindow';
@@ -5,6 +6,7 @@ import { useDecisionTimeline } from '@/hooks/useDecisionTimeline';
 import { CompanyLogo } from '@/components/daybook/CompanyLogo';
 import { MotionReveal } from '@/components/MotionReveal';
 import { Paper } from '@/components/daybook/Paper';
+import { Columns } from '@/components/Columns';
 import { useTradingMode } from '@/hooks/useTradingMode';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
@@ -89,7 +91,7 @@ export default function PickDetailScreen() {
             />
           )}
           <View className="mt-4 w-full">
-            <BentoQuiet label="Back to ledger" onPress={() => router.back()} />
+            <BentoQuiet label="Back to ledger" onPress={() => goBack(router)} />
           </View>
         </View>
       </SafeAreaView>
@@ -113,7 +115,7 @@ export default function PickDetailScreen() {
     decide.mutate(
       { proposalId: p.id, outcome: 'declined' },
       {
-        onSuccess: () => router.back(),
+        onSuccess: () => goBack(router),
         onError: () =>
           setFeedback(
             'Couldn’t confirm that the proposal was declined. Check the ledger before retrying.',
@@ -153,7 +155,7 @@ export default function PickDetailScreen() {
         return;
       }
       if (archiveId) router.replace(`/decision/${archiveId}`);
-      else router.back();
+      else goBack(router);
     } catch {
       setFeedback('Approval could not be confirmed. Check the ledger before retrying.');
     }
@@ -163,7 +165,7 @@ export default function PickDetailScreen() {
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => goBack(router)}
           accessibilityRole="button"
           accessibilityLabel="Back to ledger"
           className="min-h-[44px] justify-center"
@@ -235,46 +237,53 @@ export default function PickDetailScreen() {
             </Tile>
           </MotionReveal>
         )}
-        <AgentCases bull={p.bullCase} bear={p.bearCase} />
-
-        <Tile className="gap-1.5">
-          <TileLabel>Why now</TileLabel>
-          <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
-            {decisionText(p.rationale)}
-          </Text>
-        </Tile>
-
-        <Tile className="gap-2">
-          <TileLabel>{isOption ? 'Contract' : 'Exit plan'}</TileLabel>
-          {isOption ? (
+        <Columns
+          evidenceFirstWhenStacked
+          evidence={
             <>
-              <Row k="Contract" v={`${contractLabel} $${p.strike?.toFixed(2) ?? '—'}`} />
-              <Row k="Expiry" v={p.expiryDate ? formatExpiry(p.expiryDate) : '—'} />
-              <Row k="Est. cost per contract" v={`$${entry.toFixed(2)}`} />
-              <Row
-                k="Time stop"
-                v={`${timeStopDays} trading day${timeStopDays === 1 ? '' : 's'}`}
-              />
-              <Text className="font-sans text-[13px] leading-[18px] text-text-tertiary dark:text-text-tertiary-dark">
-                Alpaca has no bracket order for options - there is no stop/target leg. The agent’s
-                expiry sweep and time stop own the close instead.
-              </Text>
+              <AgentCases bull={p.bullCase} bear={p.bearCase} />
+
+              <Tile className="gap-1.5">
+                <TileLabel>Why now</TileLabel>
+                <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
+                  {decisionText(p.rationale)}
+                </Text>
+              </Tile>
+            </>
+          }
+          primary={
+            <>
+              <Tile className="gap-2">
+                <TileLabel>{isOption ? 'Contract' : 'Exit plan'}</TileLabel>
+                {isOption ? (
+                  <>
+                    <Row k="Contract" v={`${contractLabel} $${p.strike?.toFixed(2) ?? '—'}`} />
+                    <Row k="Expiry" v={p.expiryDate ? formatExpiry(p.expiryDate) : '—'} />
+                    <Row k="Est. cost per contract" v={`$${entry.toFixed(2)}`} />
+                    <Row
+                      k="Time stop"
+                      v={`${timeStopDays} trading day${timeStopDays === 1 ? '' : 's'}`}
+                    />
+                    <Text className="font-sans text-[13px] leading-[18px] text-text-tertiary dark:text-text-tertiary-dark">
+                      Alpaca has no bracket order for options - there is no stop/target leg. The agent’s
+                      expiry sweep and time stop own the close instead.
+                    </Text>
             </>
           ) : (
             <>
-              <Row k="Entry (approx)" v={`$${entry.toFixed(2)}`} />
-              {p.stopLoss != null && <Row k="Stop loss" v={`$${p.stopLoss.toFixed(2)}`} />}
-              {p.targetPrice != null && <Row k="Target" v={`$${p.targetPrice.toFixed(2)}`} />}
-              {p.rMultiple != null && <Row k="Reward : risk" v={`${p.rMultiple.toFixed(1)}R`} />}
-              <Row
-                k="Time stop"
-                v={`${timeStopDays} trading day${timeStopDays === 1 ? '' : 's'}`}
-              />
-              <Text className="font-sans text-[13px] leading-[18px] text-text-tertiary dark:text-text-tertiary-dark">
-                If you delegate the close, stop &amp; target sit at the broker as a bracket and the
-                agent exits after {timeStopDays}d (or earlier on a council SELL) - even while
-                you&apos;re away from the phone.
-              </Text>
+                    <Row k="Entry (approx)" v={`$${entry.toFixed(2)}`} />
+                    {p.stopLoss != null && <Row k="Stop loss" v={`$${p.stopLoss.toFixed(2)}`} />}
+                    {p.targetPrice != null && <Row k="Target" v={`$${p.targetPrice.toFixed(2)}`} />}
+                    {p.rMultiple != null && <Row k="Reward : risk" v={`${p.rMultiple.toFixed(1)}R`} />}
+                    <Row
+                      k="Time stop"
+                      v={`${timeStopDays} trading day${timeStopDays === 1 ? '' : 's'}`}
+                    />
+                    <Text className="font-sans text-[13px] leading-[18px] text-text-tertiary dark:text-text-tertiary-dark">
+                      If you delegate the close, stop &amp; target sit at the broker as a bracket and the
+                      agent exits after {timeStopDays}d (or earlier on a council SELL) - even while
+                      you&apos;re away from the phone.
+                    </Text>
             </>
           )}
         </Tile>
@@ -326,6 +335,9 @@ export default function PickDetailScreen() {
             />
           </View>
         </View>
+            </>
+          }
+        />
 
         {archiveId && (window.closed || !current || riskBlocked) && (
           <BentoQuiet label="Open decision trace" onPress={() => router.push(`/decision/${archiveId}`)} />

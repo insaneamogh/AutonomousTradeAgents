@@ -32,6 +32,7 @@ jest.mock('@/hooks/useAutonomy');
 jest.mock('@/hooks/useAccount');
 jest.mock('@/hooks/useBrokerConnections');
 jest.mock('@/hooks/useDecisionTimeline');
+jest.mock('@/hooks/useFunnel', () => ({ useFunnel: () => ({ data: undefined }) }));
 
 const { useAutonomy } = jest.requireMock<Record<string, jest.Mock>>('@/hooks/useAutonomy');
 const { useAccount } = jest.requireMock<Record<string, jest.Mock>>('@/hooks/useAccount');

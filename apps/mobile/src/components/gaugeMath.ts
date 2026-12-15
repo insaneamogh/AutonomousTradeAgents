@@ -1,7 +1,6 @@
 /**
  * Geometry for the 270-degree gauge, kept free of react-native so it can be
- * unit-tested without an SVG runtime. Same maths as the web `Gauge`
- * (`src/desktop/primitives.tsx`): open at the bottom, arc starts at 135deg.
+ * unit-tested without an SVG runtime. Open at the bottom, arc starts at 135deg.
  */
 
 export interface GaugeGeometry {

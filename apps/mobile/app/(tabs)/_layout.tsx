@@ -10,11 +10,15 @@ import { useColorScheme } from 'nativewind';
 
 import { palette } from '@app/ui';
 
+import { useIsWide } from '@/lib/layout';
+
 export default function TabsLayout() {
   // NativeWind's hook (not react-native's) so the tab-bar chrome follows the
   // in-app Appearance override, not just the OS scheme.
   const { colorScheme } = useColorScheme();
   const pal = palette[colorScheme ?? 'dark'];
+  // At the wide breakpoint the persistent rail (AppShell) replaces the bar.
+  const wide = useIsWide();
 
   return (
     <Tabs
@@ -24,6 +28,7 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: pal.textSecondary,
         tabBarLabelStyle: { fontFamily: 'Figtree', fontSize: 12 },
         tabBarStyle: {
+          display: wide ? 'none' : 'flex',
           backgroundColor: pal.bgCanvas,
           borderTopColor: pal.hairline,
           borderTopWidth: 1,

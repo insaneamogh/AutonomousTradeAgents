@@ -1,3 +1,40 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * Web-only chrome that NativeWind classes cannot express. Values mirror
+ * `packages/ui/src/tokens.ts`; `src/__tests__/tokenParity.test.ts` fails if
+ * they drift. NativeWind puts `.dark` on <html> (darkMode: 'class').
+ */
+:root {
+  --canvas: #FAF9F5;
+  --focus: #294BBD;
+  color-scheme: light;
+}
+.dark {
+  --canvas: #151517;
+  --focus: #ABBFFF;
+  color-scheme: dark;
+}
+html,
+body {
+  background-color: var(--canvas);
+}
+
+/* Keyboard focus is always visible on web; mouse and touch clicks stay quiet. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

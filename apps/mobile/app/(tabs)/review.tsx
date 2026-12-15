@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { MotionReveal } from '@/components/MotionReveal';
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
-import { currencyOf, money, signedMoney } from '@/desktop/format';
+import { currencyOf, money, signedMoney } from '@/lib/format';
 // Review — Phase 4 month-1 hand-grading.
 //
 // One card at a time. Swipe right = good, swipe left = bad, swipe up =

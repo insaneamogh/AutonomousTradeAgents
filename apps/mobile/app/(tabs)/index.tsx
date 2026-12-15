@@ -6,7 +6,7 @@ import {
   EquityChart,
   GrossResult,
 } from '@/components/daybook';
-import { useInk, type } from '@/components/daybook/style';
+import { useInk, useIsDark, type } from '@/components/daybook/style';
 import { JournalOverview } from '@/components/daybook/JournalOverview';
 import { useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -16,6 +16,9 @@ import { useRouter } from 'expo-router';
 import { Skeleton, StatusPill } from '@app/ui';
 
 import { AutoApprovePill } from '@/components/AutoApprovePill';
+import { Columns } from '@/components/Columns';
+import { ModeBadges } from '@/components/ModeBadges';
+import { useIsWide } from '@/lib/layout';
 import { DirectionPill, Tile, TileLabel, TileValue } from '@/components/bento';
 import { CircuitBreakerBanner } from '@/components/CircuitBreakerBanner';
 import { AutonomyTile } from '@/components/home/AutonomyTile';
@@ -32,8 +35,9 @@ export default function HomeScreen() {
   const scroll = useRef<ScrollView>(null);
   const checksOffset = useRef(0);
   const setTheme = useThemeStore((s) => s.setPreference);
-  const dark = ink.bgCanvas !== '#FFFFFF';
+  const dark = useIsDark();
   const Icon = dark ? Sun : Moon;
+  const wide = useIsWide();
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <ScrollView ref={scroll} contentContainerClassName="px-5 pb-32 pt-2 gap-5">
@@ -56,6 +60,7 @@ export default function HomeScreen() {
             <Icon size={19} color={ink.textPrimary} />
           </Pressable>
         </View>
+        {wide ? null : <ModeBadges />}
         <CircuitBreakerBanner onReviewPositions={() => router.push('/positions')} />
         <View style={styles.heading}>
           <Text style={[type.title, styles.title, { color: ink.textPrimary }]}>
@@ -63,46 +68,60 @@ export default function HomeScreen() {
           </Text>
           <GrossResult />
         </View>
-        <JournalOverview
-          onApprovals={() => router.push('/approvals')}
-          onPortfolio={() => router.push('/positions')}
-          onAgents={() => router.push('/strategies')}
-          onLedger={() => router.push('/approvals')}
-          onDecision={(id) => router.push(`/decision/${id}`)}
-          onStatus={() => scroll.current?.scrollTo({ y: checksOffset.current, animated: false })}
+        <Columns
+          gap={20}
+          primary={
+            <>
+              <JournalOverview
+                wide={wide}
+                onApprovals={() => router.push('/approvals')}
+                onPortfolio={() => router.push('/positions')}
+                onAgents={() => router.push('/strategies')}
+                onLedger={() => router.push('/approvals')}
+                onDecision={(id) => router.push(`/decision/${id}`)}
+                onStatus={() => {
+                  if (!wide) scroll.current?.scrollTo({ y: checksOffset.current, animated: false });
+                }}
+              />
+              <Text accessibilityRole="header" style={[type.title, { color: ink.textPrimary }]}>Today’s decisions</Text>
+              <DecisionDeck
+                onPick={(id) => router.push(`/pick/${id}`)}
+                onDecision={(id) => router.push(`/decision/${id}`)}
+                onLedger={() => router.push('/approvals')}
+              />
+              <AgentDots onPress={() => router.push('/approvals')} />
+              <Pressable accessibilityRole="button" onPress={() => router.push('/vetoes')}>
+                <Text style={[type.body, { color: ink.accentPrimary }]}>
+                  Blocked trades &amp; ghost P&amp;L ↗
+                </Text>
+              </Pressable>
+            </>
+          }
+          evidence={
+            <>
+              <View style={[type.row, styles.portfolio, { borderColor: ink.hairline }]}>
+                <Text style={[type.title, { color: ink.textPrimary }]}>Portfolio</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => router.push('/positions')}
+                  style={type.button}
+                >
+                  <Text style={[type.label, { color: ink.accentPrimary }]}>All holdings ↗</Text>
+                </Pressable>
+              </View>
+              <EquityChart />
+              <AutonomyTile />
+              <View className="flex-row gap-3">
+                <TradingModeTile />
+              </View>
+              <AgreementTile />
+              <View onLayout={(event) => { checksOffset.current = event.nativeEvent.layout.y; }}>
+                <HealthTile />
+              </View>
+              <ScannerTile />
+            </>
+          }
         />
-        <Text accessibilityRole="header" style={[type.title, { color: ink.textPrimary }]}>Today’s decisions</Text>
-        <DecisionDeck
-          onPick={(id) => router.push(`/pick/${id}`)}
-          onDecision={(id) => router.push(`/decision/${id}`)}
-          onLedger={() => router.push('/approvals')}
-        />
-        <AgentDots onPress={() => router.push('/approvals')} />
-        <Pressable accessibilityRole="button" onPress={() => router.push('/vetoes')}>
-          <Text style={[type.body, { color: ink.accentPrimary }]}>
-            Blocked trades &amp; ghost P&amp;L ↗
-          </Text>
-        </Pressable>
-        <View style={[type.row, styles.portfolio, { borderColor: ink.hairline }]}>
-          <Text style={[type.title, { color: ink.textPrimary }]}>Portfolio</Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/positions')}
-            style={type.button}
-          >
-            <Text style={[type.label, { color: ink.accentPrimary }]}>All holdings ↗</Text>
-          </Pressable>
-        </View>
-        <EquityChart />
-        <AutonomyTile />
-        <View className="flex-row gap-3">
-          <TradingModeTile />
-        </View>
-        <AgreementTile />
-        <View onLayout={(event) => { checksOffset.current = event.nativeEvent.layout.y; }}>
-          <HealthTile />
-        </View>
-        <ScannerTile />
       </ScrollView>
     </SafeAreaView>
   );

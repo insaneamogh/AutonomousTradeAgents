@@ -1,10 +1,13 @@
 import { useColorScheme } from 'nativewind';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet } from 'react-native';
-import { palette } from '../../../../../packages/ui/src/tokens';
+import { palette } from '@app/ui/tokens';
 
+export function useIsDark() {
+  return useColorScheme().colorScheme === 'dark';
+}
 export function useInk() {
-  return palette[useColorScheme().colorScheme === 'dark' ? 'dark' : 'light'];
+  return palette[useIsDark() ? 'dark' : 'light'];
 }
 export const type = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

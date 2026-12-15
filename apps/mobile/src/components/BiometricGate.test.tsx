@@ -9,12 +9,8 @@
  * gate's background→foreground effect used to react to this on every
  * platform, calling `lock()` then `prompt()` (which unlocks again on web).
  * Locking flips `unlocked` to `false`, which unmounts `children` (see the
- * component's `if (unlocked)` branch) — and on the desktop web build,
- * `children` is everything below the gate, including the Platinum Glass
- * tree's `NavProvider` (`src/desktop/nav.tsx`), whose route stack is a bare
- * `useState` with no persistence. Unmounting it resets navigation to the
- * hardcoded dashboard default — reproducing "leave the Insights tab for
- * another window, come back, always on Dashboard" on every screen, every
+ * component's `if (unlocked)` branch) — and `children` is everything below the gate: the whole router and each
+ * screen's local state. Unmounting it reset the app to its first screen every
  * time a browser tab lost and regained focus.
  *
  * These tests drive `AppState.addEventListener` directly (a spy captures

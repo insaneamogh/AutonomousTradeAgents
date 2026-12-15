@@ -202,6 +202,17 @@ export default function LoginScreen() {
             ) : null}
           </View>
 
+          {challenge ? null : (
+            <Button
+              label="I already have a token"
+              variant="secondary"
+              onPress={enterTokenManually}
+              fullWidth
+              accessibilityLabel="Enter an access token you already have"
+              testID="login-have-token"
+            />
+          )}
+
           {challenge ? (
             <Card variant="inset" className="gap-3">
               <Text accessibilityLiveRegion="polite" className="font-sans text-[14px] font-semibold text-text-primary dark:text-text-primary-dark">

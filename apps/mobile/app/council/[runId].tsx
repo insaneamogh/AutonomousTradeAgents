@@ -1,3 +1,4 @@
+import { goBack } from '@/lib/navigation';
 import { decisionText, strategyLabel } from '@/lib/decisionText';
 import {CouncilMeter} from '@/components/daybook/AgentProgress';
 import { CompanyLogo } from '@/components/daybook/CompanyLogo';
@@ -80,7 +81,7 @@ export default function CouncilTheaterScreen() {
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => goBack(router)}
           accessibilityRole="button"
           accessibilityLabel="Back to ledger"
           className="min-h-[44px] justify-center"

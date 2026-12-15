@@ -1,0 +1,173 @@
+/**
+ * The frame around every signed-in route.
+ *
+ *   below the wide breakpoint   nothing: the routes' own tab bar and stack
+ *   at or above it              a slim left rail and a centred workspace of at
+ *                               most `layout.workspaceMaxWidth`
+ *
+ * The same routes render in both, so deep links, back/forward and reload are
+ * Expo Router's own. Auth routes and signed-out sessions get no rail.
+ */
+import type { ReactNode } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Link, usePathname } from 'expo-router';
+import type { Href } from 'expo-router';
+import {
+  BookOpen,
+  Briefcase,
+  ClipboardCheck,
+  Ghost,
+  History,
+  LogOut,
+  Moon,
+  Orbit,
+  Settings as SettingsIcon,
+  Sun,
+} from 'lucide-react-native';
+import type { LucideIcon } from 'lucide-react-native';
+
+import { layout } from '@app/ui/tokens';
+
+import { ModeBadges } from '@/components/ModeBadges';
+import { useInk, useIsDark } from '@/components/daybook/style';
+import { usePendingApprovals } from '@/hooks/useApprovals';
+import { useIsWide } from '@/lib/layout';
+import { useAuthStore } from '@/stores/authStore';
+import { useThemeStore } from '@/stores/themeStore';
+
+interface RailItem {
+  label: string;
+  href: Href;
+  icon: LucideIcon;
+  /** Pathname prefixes this item stays highlighted for (detail screens). */
+  owns: string[];
+}
+
+export const RAIL_ITEMS: RailItem[] = [
+  { label: 'Journal', href: '/', icon: BookOpen, owns: ['/'] },
+  { label: 'Ledger', href: '/approvals', icon: History, owns: ['/approvals', '/decision', '/pick', '/council'] },
+  { label: 'Agents', href: '/strategies', icon: Orbit, owns: ['/strategies'] },
+  { label: 'Review', href: '/review', icon: ClipboardCheck, owns: ['/review', '/calibration'] },
+  { label: 'Portfolio', href: '/positions', icon: Briefcase, owns: ['/positions'] },
+  { label: 'Ghost P&L', href: '/vetoes', icon: Ghost, owns: ['/vetoes'] },
+  { label: 'Settings', href: '/settings', icon: SettingsIcon, owns: ['/settings', '/watchlist', '/admin'] },
+];
+
+export function railItemFor(pathname: string): RailItem | undefined {
+  if (pathname === '/') return RAIL_ITEMS[0];
+  return RAIL_ITEMS.find((item) =>
+    item.owns.some((prefix) => prefix !== '/' && (pathname === prefix || pathname.startsWith(`${prefix}/`))),
+  );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const wide = useIsWide();
+  const authed = useAuthStore((s) => s.status === 'authenticated');
+  const pathname = usePathname();
+  const ink = useInk();
+  if (!wide || !authed || pathname.startsWith('/auth')) return <>{children}</>;
+
+  return (
+    <View style={{ flex: 1, flexDirection: 'row', backgroundColor: ink.bgCanvas }}>
+      <Rail pathname={pathname} />
+      <View style={{ flex: 1, alignItems: 'center' }}>
+        <View style={{ flex: 1, width: '100%', maxWidth: layout.workspaceMaxWidth }}>{children}</View>
+      </View>
+    </View>
+  );
+}
+
+function Rail({ pathname }: { pathname: string }) {
+  const ink = useInk();
+  const dark = useIsDark();
+  const active = railItemFor(pathname);
+  const email = useAuthStore((s) => s.user?.email ?? '');
+  const signOut = useAuthStore((s) => s.signOut);
+  const setTheme = useThemeStore((s) => s.setPreference);
+  const pending = usePendingApprovals().data?.length ?? 0;
+
+  return (
+    <View
+      role="navigation"
+      aria-label="Primary"
+      style={{ width: layout.railWidth, borderRightWidth: 1, borderRightColor: ink.hairline, backgroundColor: ink.bgCanvas }}
+    >
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 4, flexGrow: 1 }}>
+        <Text accessibilityRole="header" style={{ fontFamily: 'Newsreader', fontSize: 28, color: ink.textPrimary, paddingBottom: 12 }}>
+          Morrow
+        </Text>
+        {RAIL_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const current = active === item;
+          const badge = item.href === '/approvals' && pending > 0 ? pending : 0;
+          return (
+            <Link key={item.label} href={item.href} asChild>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityState={{ selected: current }}
+                accessibilityLabel={badge ? `${item.label}, ${badge} pending` : item.label}
+                style={(state) => ({
+                  minHeight: layout.minTarget,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  paddingHorizontal: 12,
+                  borderRadius: 14,
+                  backgroundColor: current
+                    ? ink.bgTileInset
+                    : (state as { hovered?: boolean }).hovered
+                      ? ink.bgSurfaceMuted
+                      : 'transparent',
+                })}
+              >
+                <Icon size={20} color={current ? ink.textPrimary : ink.textSecondary} />
+                <Text style={{ flex: 1, fontFamily: 'Figtree', fontSize: 15, color: current ? ink.textPrimary : ink.textSecondary }}>
+                  {item.label}
+                </Text>
+                {badge ? (
+                  <Text style={{ fontFamily: 'Onest', fontSize: 12, color: ink.onAccent, backgroundColor: ink.accentPrimary, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1, overflow: 'hidden' }}>
+                    {badge}
+                  </Text>
+                ) : null}
+              </Pressable>
+            </Link>
+          );
+        })}
+        <View style={{ flex: 1, minHeight: 20 }} />
+        <ModeBadges />
+        <RailButton
+          label={dark ? 'Use light theme' : 'Use dark theme'}
+          icon={dark ? Sun : Moon}
+          onPress={() => setTheme(dark ? 'light' : 'dark')}
+        />
+        <RailButton label="Sign out" icon={LogOut} onPress={() => void signOut()} />
+        <Text numberOfLines={1} accessibilityLabel={`Signed in as ${email}`} style={{ fontFamily: 'Figtree', fontSize: 12, color: ink.textTertiary, paddingHorizontal: 12 }}>
+          {email}
+        </Text>
+      </ScrollView>
+    </View>
+  );
+}
+
+function RailButton({ label, icon: Icon, onPress }: { label: string; icon: LucideIcon; onPress: () => void }) {
+  const ink = useInk();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={(state) => ({
+        minHeight: layout.minTarget,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingHorizontal: 12,
+        borderRadius: 14,
+        backgroundColor: (state as { hovered?: boolean }).hovered ? ink.bgSurfaceMuted : 'transparent',
+      })}
+    >
+      <Icon size={20} color={ink.textSecondary} />
+      <Text style={{ fontFamily: 'Figtree', fontSize: 15, color: ink.textSecondary }}>{label}</Text>
+    </Pressable>
+  );
+}

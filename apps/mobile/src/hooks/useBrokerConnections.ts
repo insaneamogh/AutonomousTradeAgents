@@ -198,7 +198,7 @@ export interface StartOAuthResponse {
  * `platform: 'web'` tells the server to hand back an authorize URL whose
  * `redirect_uri` is the HTTPS browser-redirect landing page
  * (`GET /connect/alpaca/redirect`) instead of the native `autotrader://`
- * deep link — the desktop/web build can't catch a custom URL scheme.
+ * deep link — a browser can't catch a custom URL scheme.
  * Omit it (the native call site does) to keep today's deep-link default.
  */
 export async function startAlpacaOAuth(

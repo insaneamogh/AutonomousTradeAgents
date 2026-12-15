@@ -21,8 +21,7 @@ export function useWatchlist() {
   });
 }
 
-/** A plain string keeps every existing call site (desktop's Settings
- * watchlist widget) unchanged and defaults to 'equity'; pass
+/** A plain string keeps every existing call site unchanged and defaults to 'equity'; pass
  * `{ symbol, assetClass }` to request an options-tracked symbol. */
 type AddWatchlistInput = string | { symbol: string; assetClass: WatchlistAssetClass };
 

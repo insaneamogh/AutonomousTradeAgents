@@ -287,12 +287,9 @@ describe('request(): waits for auth bootstrap before firing', () => {
 
 /**
  * `runErrorMessage` — ONE shared implementation for "what do we tell the
- * user about this failed call", imported by the desktop council launcher,
- * the phone "Run" button, and the theater screen. It used to be a
- * module-private copy inside the desktop screen only (untested, since
- * nothing outside that file could reach it) — the phone and theater
- * screens each grew their OWN hardcoded string instead of sharing it, and
- * those copies never got the fix this file already had. Promoting it here
+ * user about this failed call", imported by the phone "Run" button and the theater
+ * screen. It used to be module-private copies per screen, which drifted and
+ * never got each other's fixes. Promoting it here
  * is what makes that class of drift structurally impossible going forward.
  */
 describe('runErrorMessage', () => {
@@ -330,8 +327,7 @@ describe('runErrorMessage', () => {
 
 /**
  * `authErrorMessage` — the same "one shared implementation" reasoning as
- * `runErrorMessage`, for the auth screens (login.tsx, verify.tsx,
- * DesktopAuth.tsx), which each used to hand-roll this exact extraction.
+ * `runErrorMessage`, for the auth screens (login.tsx, verify.tsx), which each used to hand-roll this exact extraction.
  * Deliberately does not reuse `runErrorMessage` itself: that one's 429
  * and generic-status wording ("Daily council budget reached", "The
  * server refused the request") is council-run-specific and would be

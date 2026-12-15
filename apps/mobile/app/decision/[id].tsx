@@ -1,9 +1,13 @@
+import { goBack } from '@/lib/navigation';
 import { InputCoverage } from '@/components/daybook/InputCoverage';
 import { decisionEvidence, decisionText, eventTitle, fitReasons, strategyLabel } from '@/lib/decisionText';
 import { ExecutionProgress, RiskExplanation } from '@/components/daybook/DecisionMotion';
 import { riskVerdict } from '@/lib/decisionMotion';
 import { CompanyLogo } from '@/components/daybook/CompanyLogo';
 import { Paper } from '@/components/daybook/Paper';
+import { Columns } from '@/components/Columns';
+import { ContractFunnel } from '@/components/daybook/Funnels';
+import { useFunnel } from '@/hooks/useFunnel';
 import { MotionReveal } from '@/components/MotionReveal';
 //
 // Every closed (or vetoed, or pending) trade as a story: proposed →
@@ -42,7 +46,7 @@ export default function DecisionBiographyScreen() {
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => goBack(router)}
           accessibilityRole="button"
           accessibilityLabel="Go back"
           className="min-h-[44px] justify-center"
@@ -87,19 +91,50 @@ export default function DecisionBiographyScreen() {
                 tone={STATUS_PILL[data.status]?.tone ?? 'muted'}
               />
             </Tile>
-            {veto && <RiskExplanation symbol={data.symbol} verdict={veto} />}
-            <ExecutionProgress events={data.events} />
-            <View className="gap-0">
-              {data.events.map((e, i) => (
-                <MotionReveal key={`${e.kind}-${i}`} delay={Math.min(i, 6) * 40}>
-                  <EventRow e={e} isLast={i === data.events.length - 1} />
-                </MotionReveal>
-              ))}
-            </View>
+            <Columns
+              evidenceFirstWhenStacked
+              primary={
+                <View className="gap-0">
+                  {data.events.map((e, i) => (
+                    <MotionReveal key={`${e.kind}-${i}`} delay={Math.min(i, 6) * 40}>
+                      <EventRow e={e} isLast={i === data.events.length - 1} />
+                    </MotionReveal>
+                  ))}
+                </View>
+              }
+              evidence={
+                <>
+                  {veto && <RiskExplanation symbol={data.symbol} verdict={veto} />}
+                  <ExecutionProgress events={data.events} />
+                  <DecisionFunnel decisionId={data.decisionId} />
+                </>
+              }
+            />
           </>
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/**
+ * The contract funnel for this one run, read from the window aggregate's
+ * `recent` list (there is no per-decision endpoint). That list is bounded, so
+ * an older decision, or any equity one, legitimately has no match: render
+ * nothing rather than an empty card.
+ */
+function DecisionFunnel({ decisionId }: { decisionId: string | undefined }) {
+  const funnel = useFunnel(30);
+  const run = funnel.data?.recent.find((r) => r.decisionId === decisionId);
+  if (!run) return null;
+  return (
+    <ContractFunnel
+      stages={run.stages}
+      rejectionReason={run.rejectionReason}
+      rejectionStage={run.rejectionStage}
+      symbol={run.symbol}
+      selectedOcc={run.selectedOcc}
+    />
   );
 }
 

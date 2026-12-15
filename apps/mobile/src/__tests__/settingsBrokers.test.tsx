@@ -10,7 +10,7 @@ import type * as HapticPressableModule from '../../../../packages/ui/src/HapticP
 import type * as EmptyStateModule from '../../../../packages/ui/src/EmptyState';
 import type * as ErrorStateModule from '../../../../packages/ui/src/ErrorState';
 import type * as UtilsModule from '../../../../packages/ui/src/utils';
-import { AppState, Linking } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestRenderer } from 'react-test-renderer';
 
@@ -145,6 +145,30 @@ describe('BrokersCard', () => {
     expect(text(tree)).not.toContain('Waiting for browser');
     expect(byId(tree, 'connect-alpaca-paper').props.disabled).toBe(false);
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it('asks for the browser redirect on web, where the autotrader:// deep link cannot be caught', async () => {
+    setConnections([]);
+    const native = Platform.OS;
+    Platform.OS = 'web';
+    try {
+      const tree = render(<BrokersCard />);
+      await act(async () => {
+        await press(tree, 'connect-alpaca-paper');
+      });
+      expect(bc.startAlpacaOAuth).toHaveBeenCalledWith(true, 'web');
+    } finally {
+      Platform.OS = native;
+    }
+  });
+
+  it('keeps the native deep link off the web flag on a phone', async () => {
+    setConnections([]);
+    const tree = render(<BrokersCard />);
+    await act(async () => {
+      await press(tree, 'connect-alpaca-paper');
+    });
+    expect(bc.startAlpacaOAuth).toHaveBeenCalledWith(true, undefined);
   });
 
   it('Cancel stops waiting', async () => {
