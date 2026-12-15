@@ -93,16 +93,16 @@ def test_retry_after(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_task_routing_respects_key_health_and_explicit_provider(monkeypatch):
-    assert routing.for_task("news_coverage_burst")[0] == "gemini"
-    assert routing.for_task("mixed_directional_evidence")[0] == "anthropic"
+    assert routing.for_task("event_veto")[0] == "gemini"
+    assert routing.for_task("unlisted")[0] == "anthropic"
     reply = SimpleNamespace(content=[SimpleNamespace(type="text", text="ok")])
     transport = AsyncMock(return_value=reply)
     monkeypatch.setattr(chat_transport, "send_chat", transport)
-    response = await LLM().complete(system="test", user="test", task="earnings_in_horizon")
+    response = await LLM().complete(system="test", user="test", task="macro")
     assert response.provider == "openai"
     assert transport.await_count == 1
     routing.failure("openai", "fake-openai", 401)
-    assert "openai" not in routing.for_task("near_strategy_fit_floor")
+    assert "openai" not in routing.for_task("fundamental")
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
     monkeypatch.setenv("LLM_FALLBACK_ENABLED", "0")
-    assert routing.for_task("mixed_directional_evidence") == ["gemini"]
+    assert routing.for_task("fundamental") == ["gemini"]

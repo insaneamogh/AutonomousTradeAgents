@@ -87,10 +87,7 @@ def for_task(task: str) -> list[str]:
     if os.getenv("LLM_PROVIDER", "").strip().lower() not in ("", "auto"):
         return routes
     preferred = {
-        "news_coverage_burst": "gemini",
-        "earnings_in_horizon": "openai",
-        "near_strategy_fit_floor": "openai",
-        "mixed_directional_evidence": "anthropic",
+        "event_veto": "gemini",
         "router": "gemini",
         "technical": "gemini",
         "fundamental": "openai",

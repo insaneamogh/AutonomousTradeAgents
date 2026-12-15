@@ -93,6 +93,11 @@ async def test_no_credential_fallback_or_fabricated_news(monkeypatch, caplog):
     monkeypatch.setattr(account.news_client, "get_news", Mock(side_effect=ValueError("token-test")))
     assert await provider.news.fetch("MSFT") is None
     assert "token-test" not in caplog.text
+    # A failed fetch is flagged; "no headlines" is not.
+    assert (await provider._optional_blocks("MSFT", "long", 90))["news_unavailable"] is True
+    monkeypatch.setattr(account.news_client, "get_news", lambda req: SimpleNamespace(data={"news": []}))
+    provider.news._cache.clear()
+    assert "news_unavailable" not in await provider._optional_blocks("MSFT", "long", 90)
     provider.bind_alpaca_account(SimpleNamespace(), shared_data=False)
     assert await provider._optional_blocks("MSFT", "long", 90) == {}
 

@@ -424,6 +424,10 @@ class RealFeatureProvider:
         )
         out: dict[str, Any] = {}
         for (key, _), result in zip(jobs, results, strict=True):
+            if key == "news" and (isinstance(result, BaseException) or result is None):
+                # Failed, as opposed to "no headlines": the key stays absent
+                # elsewhere, so say so explicitly for the hybrid event veto.
+                out["news_unavailable"] = True
             if isinstance(result, BaseException):
                 logger.warning(
                     "features: %s block unavailable for %s (%s) — omitting the key",

@@ -174,6 +174,9 @@ COPY --from=web-builder /repo/apps/mobile/dist /app/apps/mobile/dist
 ENV PYTHONPATH=/app/apps/api:/app/apps/agents:/app/packages/engine:/app/packages/broker
 ENV PYTHONUNBUFFERED=1
 
+# Image default is locked down; a Railway variable still overrides these.
+ENV LIVE_TRADING_ENABLED=0 ALLOW_OPTIONS=0 ALLOW_SHORTS=0
+
 # Start script handles ``alembic upgrade head`` then launches uvicorn
 # bound to 0.0.0.0:$PORT. Railway / Fly inject $PORT at runtime.
 COPY apps/api/scripts/start.sh /usr/local/bin/start.sh

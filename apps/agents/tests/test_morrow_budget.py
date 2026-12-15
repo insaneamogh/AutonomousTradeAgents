@@ -93,3 +93,104 @@ async def test_concurrent_budget(monkeypatch):
         async with engine_db.begin() as conn:
             await conn.execute(text("DROP TABLE llm_calls"))
         await engine_db.dispose()
+
+
+@pytest.mark.parametrize("raw, mode, expected", [
+    (None, "hybrid", 5), ("", "hybrid", 5), (None, "research", None),
+    ("2", "hybrid", 2), ("2", "research", 2), ("0", "hybrid", 0),
+    ("-3", "hybrid", 0), ("abc", "hybrid", 0), ("abc", "research", 0), ("2.5", "hybrid", 0),
+])
+def test_daily_call_cap_parsing(monkeypatch, raw, mode, expected):
+    from trading_agents.mode import daily_call_cap
+
+    monkeypatch.delenv("MAX_DAILY_LLM_CALLS", raising=False)
+    if raw is not None:
+        monkeypatch.setenv("MAX_DAILY_LLM_CALLS", raw)
+    assert daily_call_cap(mode) == expected
+
+
+class _Session:
+    """Counts rows added so the cap query sees them, like the real table."""
+
+    def __init__(self, store):
+        self.store = store
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def execute(self, *_):
+        return None
+
+    async def scalar(self, stmt):
+        return self.store["rows"] if "count(" in str(stmt) else 0
+
+    def add(self, row):
+        self.store["rows"] += 1
+
+    async def commit(self):
+        return None
+
+
+@pytest.mark.asyncio
+async def test_call_cap_blocks_the_sixth_hybrid_call(monkeypatch):
+    import engine.db
+
+    store = {"rows": 0}
+    monkeypatch.setattr(engine.db, "async_session_factory", lambda: lambda: _Session(store))
+    monkeypatch.setattr(budget, "council_mode", lambda: "hybrid")
+    monkeypatch.delenv("MAX_DAILY_LLM_CALLS", raising=False)
+    monkeypatch.delenv("MORROW_USER_DAILY_USD", raising=False)
+    monkeypatch.setenv("MAX_DAILY_LLM_SPEND_USD", "100")
+    token = budget._current.set({"role": "event_veto", "user_id": None, "council_run_id": None})
+    try:
+        for _ in range(5):
+            await budget.reserve(Model.HAIKU, {}, 200)
+        with pytest.raises(budget.BudgetBlocked, match="cap of 5"):
+            await budget.reserve(Model.HAIKU, {}, 200)
+        # Research mode is uncapped unless the variable is set explicitly.
+        monkeypatch.setattr(budget, "council_mode", lambda: "research")
+        await budget.reserve(Model.HAIKU, {}, 200)
+        monkeypatch.setenv("MAX_DAILY_LLM_CALLS", "6")
+        with pytest.raises(budget.BudgetBlocked):
+            await budget.reserve(Model.HAIKU, {}, 200)
+        monkeypatch.setenv("MAX_DAILY_LLM_CALLS", "nonsense")
+        with pytest.raises(budget.BudgetBlocked):
+            await budget.reserve(Model.HAIKU, {}, 200)
+    finally:
+        budget._current.reset(token)
+
+
+def test_scheduled_research_runs_as_hybrid(monkeypatch):
+    from trading_agents.mode import scheduled
+
+    monkeypatch.setenv("ENV", "staging")
+    monkeypatch.setenv("MORROW_MODE", "research")
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "offline-test")
+    monkeypatch.setenv("MAX_DAILY_LLM_SPEND_USD", "3")
+    assert council_mode() == "research"
+    token = scheduled.set(True)
+    try:
+        assert council_mode() == "hybrid"
+    finally:
+        scheduled.reset(token)
+    assert council_mode() == "research"
+
+
+@pytest.mark.asyncio
+async def test_daily_cron_main_marks_the_run_scheduled(monkeypatch):
+    from trading_agents.jobs import daily_cron
+    from trading_agents.mode import scheduled
+
+    seen = []
+
+    async def fake_main(*args, **kwargs):
+        seen.append(scheduled.get())
+        return 0
+
+    monkeypatch.setattr(daily_cron, "_main", fake_main)
+    assert await daily_cron.main("u", [], force=False) == 0
+    assert seen == [True] and scheduled.get() is False

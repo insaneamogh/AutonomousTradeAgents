@@ -1,8 +1,9 @@
 """One decision pipeline for scheduled scans and interactive runs.
 
 Strategy fit can end the run before any paid call. Quant and Hybrid share
-the same deterministic draft. Research runs selected analysts concurrently.
-All ordinary proposals pass through the same final risk check.
+the same deterministic draft and risk check; Hybrid then asks one narrow event
+veto, only for an approved proposal. Research runs selected analysts
+concurrently. All ordinary proposals pass through the same final risk check.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from trading_agents.nodes import (
     technical_analyst_node,
 )
 from trading_agents.nodes.options_council import options_agent_enabled, options_council_node
-from trading_agents.nodes.quant import hybrid_review_node, quant_drafter_node, quant_hold_reason
+from trading_agents.nodes.quant import event_veto_node, quant_drafter_node, quant_hold_reason
 from trading_agents.progress import (
     NODE_ORDER,
     NodeName,
@@ -127,7 +128,6 @@ async def run_graph(
     await emit("drafter", "started")
     if quant:
         state = await quant_drafter_node(state)
-        state = await hybrid_review_node(state, llm)
     else:
         assert llm is not None
         if inline_options:
@@ -145,6 +145,10 @@ async def run_graph(
     state = await risk_officer_node(state, caps)
     if state.get("risk_approved"):
         state["final_action"] = (state.get("proposal") or {}).get("side", "HOLD")
+        # Risk first: a risk veto never reaches a model. The veto can only
+        # turn this approval into a HOLD.
+        if quant:
+            state = await event_veto_node(state, llm)
     await pace()
     await emit("risk_officer", "completed")
     return state

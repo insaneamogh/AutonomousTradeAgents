@@ -355,7 +355,22 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
-### 2026-12-15 — (uncommitted) Two equity sleeves, and a split bug in the backtest
+### 2026-12-15 — feat(agents): risk before the model, and the model only vetoes
+
+- Hybrid now drafts, risk-checks, then asks one event veto. A risk veto never
+  reaches a model. The bull/bear review and its two indicator triggers are gone.
+- The veto reads 48h headlines and earnings timing and answers APPROVE or VETO.
+  It cannot change any proposal field. Anything malformed, a failed news fetch
+  or an exhausted budget holds (`event_check_failed`).
+- `MAX_DAILY_LLM_CALLS` (5 in hybrid) is enforced under the budget lock. The
+  nightly reflection call counts against it too.
+- Scheduled runs never use the research council. The image defaults
+  `LIVE_TRADING_ENABLED`, `ALLOW_OPTIONS` and `ALLOW_SHORTS` to 0; a Railway
+  variable still overrides them.
+- **Verified:** nine racing callers get exactly five slots on real Postgres;
+  each guarantee was broken on purpose and a test failed. No live model call.
+
+### 2026-12-15 — 7acb13e23 Two equity sleeves, and a split bug in the backtest
 
 - **Data bug.** `fixtures/bars.json.gz` was fetched without
   `adjustment=split`: 13 splits read as crashes (NVDA -90%, GE +704%). Live

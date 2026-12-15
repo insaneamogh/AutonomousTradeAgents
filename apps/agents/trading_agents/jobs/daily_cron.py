@@ -498,7 +498,18 @@ async def _run_one(
     }
 
 
-async def main(
+async def main(*args: Any, **kwargs: Any) -> int:
+    """Every scheduled run, whoever calls it. Never the research council."""
+    from trading_agents.mode import scheduled
+
+    token = scheduled.set(True)
+    try:
+        return await _main(*args, **kwargs)
+    finally:
+        scheduled.reset(token)
+
+
+async def _main(
     user_id: str,
     watchlist: list[str],
     *,

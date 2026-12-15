@@ -33,6 +33,7 @@ The API resolves a feature provider before running a decision. Hosted runs, conn
 | `ALLOW_SHORTS` | **off** | `1` = the fit node scores short directions for an EQUITY pass. Does **not** gate a bearish OPTIONS thesis — a bought put never opens a short position, so an options-eligible pass scores "short" regardless of this flag (`docs/OPTIONS_PLAYBOOK.md` §1.2) |
 | `RISK_PROFILE` | `conservative` | `conservative` or `aggressive_paper` (wider options premium caps, tighter stop — see `docs/OPTIONS_PLAYBOOK.md` §2-4). A reviewed, in-git choice between two profiles — never a raw number |
 | `DRAWDOWN_HALT_THRESHOLD_PCT` | `-3.0` | Circuit breaker trip point. Does **not** move between risk profiles |
+| `MAX_DAILY_LLM_CALLS` | `5` in Hybrid | Hard cap on model calls per UTC day, checked with the spend limit. Research has no cap unless this is set. Malformed or negative = `0` (no calls). Scheduled runs always use Hybrid, never Research |
 | `AGENTS_REQUIRE_REAL_LLM` / `AGENTS_REQUIRE_REAL_DATA` | off | `1` = refuse to run on canned MOCK responses / synthetic features |
 
 Two connection-level toggles are set from **inside the app**, not the environment,

@@ -14,7 +14,7 @@ from typing import Any, cast
 
 from engine.env import env_flag
 from trading_agents.cost_ledger import compute_cost_usd, infer_role_from_system_prompt
-from trading_agents.mode import council_mode, daily_limit
+from trading_agents.mode import council_mode, daily_call_cap, daily_limit
 
 _current: ContextVar[dict[str, Any] | None] = ContextVar("model_call", default=None)
 
@@ -75,9 +75,21 @@ async def reserve(model: str, payload: Any, max_tokens: int) -> None:
         # Serialize admission across all workers without holding a lock during network I/O.
         await session.execute(text("SELECT pg_advisory_xact_lock(746291032)"))
         now = datetime.now(UTC)
+        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        cap = daily_call_cap(council_mode())
+        if cap is not None:
+            calls = await session.scalar(
+                select(func.count()).select_from(LlmCall).where(
+                    LlmCall.called_at >= today,
+                    LlmCall.is_mock.is_(False),
+                    func.coalesce(LlmCall.role, "") != "rejected",
+                )
+            )
+            if calls is None or calls >= cap:
+                raise BudgetBlocked(f"Daily model call cap of {cap} reached")
         spent = await session.scalar(
             select(func.coalesce(func.sum(LlmCall.cost_usd), 0)).where(
-                LlmCall.called_at >= now.replace(hour=0, minute=0, second=0, microsecond=0),
+                LlmCall.called_at >= today,
                 LlmCall.is_mock.is_(False),
             )
         )
@@ -96,7 +108,7 @@ async def reserve(model: str, payload: Any, max_tokens: int) -> None:
                 select(func.coalesce(func.sum(LlmCall.cost_usd), 0)).where(
                     LlmCall.user_id == user,
                     LlmCall.is_mock.is_(False),
-                    LlmCall.called_at >= now.replace(hour=0, minute=0, second=0, microsecond=0),
+                    LlmCall.called_at >= today,
                 )
             )
             if used is None or used + estimate > limit:
