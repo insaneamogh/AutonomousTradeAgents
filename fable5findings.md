@@ -355,7 +355,31 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
-### 2026-12-15 — feat(agents): risk before the model, and the model only vetoes
+### 2026-12-15 — feat(admin): five-panel operator console
+
+- `GET /admin/operations` returns runtime, safety, paper, funnel and spend. A
+  panel that cannot be read is null and named, never zero or healthy. Screen:
+  `/admin`.
+- Heartbeats persist in `platform_settings` (at most one write a minute).
+- `POST /circuit-breaker/reset`: admin only, own breaker only, needs a
+  10-character note, audit row in the same transaction.
+- **Verified:** e2e on real Postgres, with deliberate breakages.
+- **Open:** Redis is not used by the app; the check runs only if `REDIS_URL`
+  is set and was not tried against a real server.
+
+### 2026-12-15 — feat(eval): post-earnings drift, not shown
+
+- `EarningsDrift` buys strong results gaps. Release times come from SEC 8-K
+  item 2.02 filings (`fetch_earnings.py`, keyless).
+- **Result: FAIL**, t=-0.39 against the basket, but only 35 trades. The size it
+  could detect (about +4% a trade) was worked out before the run, so this is
+  "not shown", not "disproved". It needs several hundred stocks, so Alpaca keys.
+- The model veto on a release cannot be backtested here: the model was trained
+  after these events.
+- **Verified:** opening gaps average 4.1% on reaction days and 0.8% either side,
+  so the calendar is aligned. 13 deliberate breakages each fail a test.
+
+### 2026-12-15 — 70e65c74e feat(agents): risk before the model, and the model only vetoes
 
 - Hybrid now drafts, risk-checks, then asks one event veto. A risk veto never
   reaches a model. The bull/bear review and its two indicator triggers are gone.

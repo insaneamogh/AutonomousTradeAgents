@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 def _camel(name: str) -> str:
@@ -31,3 +31,16 @@ class SetTradingModeRequest(_Base):
     mode: Literal["paper", "live"]
     confirm: str | None = None
     """Switching to live requires exactly ``ENABLE LIVE TRADING``."""
+
+
+class ResetBreakerRequest(_Base):
+    note: str
+    """Why the halt is being cleared; 10+ characters, kept in the audit row."""
+
+    @field_validator("note")
+    @classmethod
+    def _note(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 10:
+            raise ValueError("note must be at least 10 characters")
+        return value

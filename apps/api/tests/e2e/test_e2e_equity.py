@@ -134,9 +134,10 @@ async def test_operations_observes_paper_fill(monkeypatch: pytest.MonkeyPatch, o
     pid = await _buy_aapl(monkeypatch, SimBroker())
     decision = await decision_row(pid)
     result = await report(str(decision.user_id))
-    assert result["funnel"]["filled"] == 1
-    assert result["paper"][0]["filled"] == 1
-    assert result["paper"][0]["realized"] is None
+    assert {x["key"]: x["count"] for x in result["funnel"]["steps"]}["filled"] == 1
+    assert result["paper"]["rows"][0]["filled"] == 1
+    assert result["paper"]["rows"][0]["realized"] is None
+    assert result["errors"] == {}
 
 
 async def test_strategy_pause_blocks_pending_equity_buy(monkeypatch: pytest.MonkeyPatch) -> None:

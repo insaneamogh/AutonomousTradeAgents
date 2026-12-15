@@ -97,3 +97,87 @@ async def acknowledge(user_id: str) -> CircuitBreakerStatus:
         await session.commit()
     logger.info("circuit_breaker: user %s acknowledged the drawdown halt", uid)
     return _NORMAL
+
+
+class NotHalted(Exception):
+    """The breaker is not halted, so there is nothing to reset."""
+
+
+def reset_key(user_id: str) -> str:
+    return f"breaker.reset.{user_id}"
+
+
+async def admin_reset(user_id: str, *, by: str, note: str) -> None:
+    """Clear a halt on the admin's own breaker and write the audit row in the
+    same transaction, so a reset can never exist without its note. Touches
+    nothing but circuit_breaker_state: not broker consent, not trading mode."""
+    import json
+
+    from sqlalchemy import select, update
+
+    from engine.db.models import CircuitBreakerState, PlatformSettingAudit
+    from engine.db.session import async_session_factory
+
+    uid = _to_uuid(user_id)
+    if uid is None:
+        raise NotHalted
+    now = utc_now()
+    async with async_session_factory()() as session:
+        row = (
+            await session.execute(
+                select(CircuitBreakerState).where(CircuitBreakerState.user_id == uid).with_for_update()
+            )
+        ).scalar_one_or_none()
+        if row is None or row.status != "halted":
+            raise NotHalted
+        previous = {
+            "status": row.status,
+            "reason": row.halt_reason,
+            "haltedAt": row.halted_at.isoformat() if row.halted_at else None,
+            "drawdownPct": float(row.halt_observed_drawdown_pct)
+            if row.halt_observed_drawdown_pct is not None
+            else None,
+        }
+        await session.execute(
+            update(CircuitBreakerState)
+            .where(CircuitBreakerState.user_id == uid)
+            .values(status="manual_override", acknowledged_at=now, acknowledged_by_user_id=uid)
+        )
+        session.add(
+            PlatformSettingAudit(
+                key=reset_key(user_id),
+                old_value="halted",
+                new_value=json.dumps({"note": note, "previous": previous}),
+                changed_by=by,
+                changed_at=now,
+            )
+        )
+        await session.commit()
+    logger.warning("circuit_breaker: ADMIN %s reset the halt for %s: %s", by, uid, note)
+
+
+async def last_reset(user_id: str) -> dict | None:
+    """Most recent manual reset (who, when, note, previous state), or None."""
+    import json
+
+    from sqlalchemy import select
+
+    from engine.db.models import PlatformSettingAudit
+    from engine.db.session import async_session_factory
+
+    async with async_session_factory()() as session:
+        row = (
+            await session.execute(
+                select(PlatformSettingAudit)
+                .where(PlatformSettingAudit.key == reset_key(user_id))
+                .order_by(PlatformSettingAudit.changed_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+    if row is None:
+        return None
+    try:
+        body = json.loads(row.new_value)
+    except ValueError:
+        body = {}
+    return {"by": row.changed_by, "at": row.changed_at, "note": body.get("note"), "previous": body.get("previous")}
