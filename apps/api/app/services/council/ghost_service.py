@@ -321,7 +321,7 @@ async def build_ghost_summary(
             (
                 await session.execute(
                     select(GhostOutcome, AgentDecision.triggered_at)
-                    .join(AgentDecision, AgentDecision.id == GhostOutcome.decision_id)
+                    .join(AgentDecision, _observed_ghost())
                     .where(AgentDecision.triggered_at >= cutoff, *tenant)
                 )
             )
@@ -378,7 +378,7 @@ async def build_veto_ledger(
             (
                 await session.execute(
                     select(AgentDecision, GhostOutcome)
-                    .outerjoin(GhostOutcome, GhostOutcome.decision_id == AgentDecision.id)
+                    .outerjoin(GhostOutcome, _observed_ghost())
                     .where(
                         AgentDecision.risk_approved.is_(False),
                         # A veto is a NAMED deterministic rule refusing a
@@ -649,7 +649,7 @@ async def build_veto_exemplar(
             (
                 await session.execute(
                     select(AgentDecision, GhostOutcome)
-                    .join(GhostOutcome, GhostOutcome.decision_id == AgentDecision.id)
+                    .join(GhostOutcome, _observed_ghost())
                     .where(
                         AgentDecision.risk_approved.is_(False),
                         AgentDecision.risk_veto_rule == rule,
@@ -686,4 +686,16 @@ async def build_veto_exemplar(
         estimated_notional=float(notional) if isinstance(notional, (int, float)) else None,
         triggered_at=dec.triggered_at,
         horizon_days=int(ghost.horizon_days),
+    )
+
+
+def _observed_ghost():
+    """Exclude simulated marks and decisions, including rows written by older workers."""
+    return (
+        (GhostOutcome.decision_id == AgentDecision.id)
+        & GhostOutcome.price_source.is_distinct_from("synthetic")
+        & AgentDecision.reasoning["decision_source"].astext.is_distinct_from("synthetic")
+        & AgentDecision.reasoning["decision_source"].astext.is_distinct_from("mock")
+        & AgentDecision.reasoning["feature_source"].astext.is_distinct_from("synthetic")
+        & AgentDecision.reasoning["council_mode"].astext.is_distinct_from("demo")
     )

@@ -1,7 +1,7 @@
 import { useColorScheme } from 'nativewind';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet } from 'react-native';
-import { palette } from '@app/ui';
+import { palette } from '../../../../../packages/ui/src/tokens';
 
 export function useInk() {
   return palette[useColorScheme().colorScheme === 'dark' ? 'dark' : 'light'];

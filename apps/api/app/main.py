@@ -119,14 +119,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     use_pg = env_flag("USE_POSTGRES")
     enable_reconciler = env_flag("RECONCILER_ENABLED", default=use_pg)
 
-    # Give the fixture (Mock) or every existing (Postgres) user the env-key
-    # Alpaca PAPER connection when ALPACA_API_KEY / ALPACA_SECRET_KEY are
-    # configured. Deliberately UNCONDITIONAL here — not nested under the
-    # reconciler branch below — so it also runs under MockStore (the
-    # shipped default, USE_POSTGRES=0) and whenever RECONCILER_ENABLED=0 on
-    # Postgres. Those were the two runtimes where a restart used to leave
-    # every user silently disconnected despite the keys being present.
-    # Best-effort + idempotent; a no-op the instant the keys aren't set.
+    # Optional owner-only Alpaca paper connection. Hosted deployments default to OAuth.
     from app.services.broker.env_bootstrap import bootstrap_env_broker_connections
 
     created, considered = await bootstrap_env_broker_connections(use_pg=use_pg)

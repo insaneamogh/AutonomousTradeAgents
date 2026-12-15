@@ -29,7 +29,7 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
   const total = c?.total ?? 0;
   const offset = Math.min(page * size, Math.max(0, Math.floor((total - 1) / size) * size));
   const n = Math.min(size, total - offset);
-  const duration = 310 + 8 * n;
+  const duration = 310 + Math.min(240, 8 * n);
   const sweep = useReveal(market + '-' + offset + '-' + total, duration, true);
   const currency = market === 'US' ? 'USD' : 'INR';
   const avoided = data?.rules.reduce((v, r) => v + (r.lossAvoidedUsd ?? 0), 0) ?? 0;
@@ -79,7 +79,7 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
               if (!group) return null;
               const [label, , color] = group;
               const scale = sweep.interpolate({
-                inputRange: [(i * 8) / duration, (i * 8 + 310) / duration],
+                inputRange: [(Math.min(i * 8, 240)) / duration, (Math.min(i * 8, 240) + 310) / duration],
                 outputRange: [0, 1],
                 extrapolate: 'clamp',
               });

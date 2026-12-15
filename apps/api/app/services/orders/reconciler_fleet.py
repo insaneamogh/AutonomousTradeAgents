@@ -281,6 +281,8 @@ class ReconcilerFleet:
         # answer.
         exits_open = {m: _exits_allowed_now(m) for m in {market_for_broker(b) for _, b in pairs}}
 
+        from app.services.platform.operations import completed
+
         reconciled = 0
         for uid, broker_name in pairs:
             market = market_for_broker(broker_name)
@@ -332,6 +334,7 @@ class ReconcilerFleet:
 
             try:
                 result = await self._reconciler_for(uid, broker_name).tick()
+                completed("Reconciler")
                 reconciled += 1
                 if result.transition.tripped:
                     logger.warning(
@@ -360,6 +363,7 @@ class ReconcilerFleet:
                 await sync_user_orders_and_positions(
                     user_id=uid, session_factory=self.session_factory, broker=broker_name
                 )
+                completed("Order sync")
             except Exception:
                 logger.exception("fleet: order/position sync failed for user=%s", uid)
 
@@ -395,6 +399,8 @@ class ReconcilerFleet:
                     if exits_open[market]
                     else 0
                 )
+                if exits_open[market]:
+                    completed("Position manager")
                 if closes:
                     logger.info("fleet: position manager initiated %d close(s) for %s", closes, uid)
             except Exception:

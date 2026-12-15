@@ -67,6 +67,7 @@ class DecisionRiskRow:
     """(name, score, confidence) triples — plain tuples so this module stays
     free of an ``engine.risk`` import."""
     reasoning: dict[str, Any] = field(default_factory=dict)
+    strategy: str | None = None
 
 
 def _coerce_float(value: Any) -> float | None:
@@ -138,6 +139,7 @@ async def load_decision_risk_row(
         proposal = row.proposal if isinstance(row.proposal, dict) else {}
         return DecisionRiskRow(
             decision_id=row.id,
+            strategy=getattr(row, "selected_strategy", None),
             proposal=proposal,
             council_confidence=_coerce_float(
                 proposal.get("councilConfidence", proposal.get("confidence"))

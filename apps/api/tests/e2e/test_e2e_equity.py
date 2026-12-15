@@ -126,3 +126,39 @@ async def test_quant_council_to_paper_approval_without_model(monkeypatch):
     row = await decision_row(pid)
     assert row.reasoning["decision_source"] == "quant"
     assert row.fill_qty > 0
+
+
+async def test_operations_observes_paper_fill(monkeypatch: pytest.MonkeyPatch, outbox: list[dict]) -> None:
+    from app.services.platform.operations import report
+
+    pid = await _buy_aapl(monkeypatch, SimBroker())
+    decision = await decision_row(pid)
+    result = await report(str(decision.user_id))
+    assert result["funnel"]["filled"] == 1
+    assert result["paper"][0]["filled"] == 1
+    assert result["paper"][0]["realized"] is None
+
+
+async def test_strategy_pause_blocks_pending_equity_buy(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlalchemy import update
+
+    from app.services.platform.trading_mode import get_setting_store
+    from engine.db.models import AgentDecision
+    from engine.db.session import async_session_factory
+
+    sim = SimBroker()
+    sim.set_price("AAPL", 200.0)
+    patch_broker(monkeypatch, sim, await seed_account())
+    proposal = equity_proposal(symbol="AAPL", qty=10, last=200, stop=190, target=220)
+    await seed_pending_proposal(proposal)
+    async with async_session_factory()() as session:
+        await session.execute(update(AgentDecision).where(
+            AgentDecision.proposal["id"].astext == proposal.id
+        ).values(selected_strategy="momentum"))
+        await session.commit()
+    await get_setting_store().set("pause.buy.momentum", "1", changed_by="test")
+    async with api_client() as api:
+        response = await api.post(f"/api/v1/approvals/{proposal.id}/decision",
+                                  json={"outcome": "approved", "exitMode": "agent"})
+        assert response.json()["riskVetoRule"] == "strategy_paused", response.text
+        assert "AAPL" not in sim.held

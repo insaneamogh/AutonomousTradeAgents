@@ -1,3 +1,4 @@
+import { Operations } from '@/components/daybook/Operations';
 import { BrokerSync } from '@/components/daybook/BrokerSync';
 import { AutoApprovePill } from '@/components/AutoApprovePill';
 import { MotionReveal } from '@/components/MotionReveal';
@@ -395,6 +396,7 @@ export function TradingModeCard() {
         </Text>
       ) : null}
 
+      {tm.isAdmin && !isDemo ? <Operations /> : null}
       {tm.isAdmin ? (
         live ? (
           <Button

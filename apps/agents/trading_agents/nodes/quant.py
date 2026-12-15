@@ -12,6 +12,7 @@ from typing import Any, Literal
 from engine.risk.markets import market_of
 from trading_agents.budget import BudgetBlocked
 from trading_agents.llm import LLM, Model
+from trading_agents.mode import hosted
 from trading_agents.nodes.drafter import draft_equity_proposal
 from trading_agents.state import CouncilState
 from trading_agents.strategies.fit import MIN_FIT_TO_TRADE
@@ -152,6 +153,8 @@ def hybrid_review_reason(state: CouncilState) -> str | None:
     news = _news_evidence(state)
     if news.get("coverage_burst") is True and news.get("counts_truncated") is not True:
         return "news_coverage_burst"
+    if hosted():
+        return None
     if state.get("selector_confidence", 0.0) <= MIN_FIT_TO_TRADE + _HYBRID_FIT_BAND:
         return "near_strategy_fit_floor"
     winner = (state.get("strategy_fit") or {}).get("winner") or {}
@@ -200,7 +203,7 @@ async def hybrid_review_node(state: CouncilState, llm: LLM | None) -> CouncilSta
     user = json.dumps({
         "symbol": state["symbol"],
         "direction": state["selected_direction"],
-        "strategy_fit": (state.get("strategy_fit") or {}).get("winner"),
+        "strategy_fit": None if hosted() else (state.get("strategy_fit") or {}).get("winner"),
         "horizon": state.get("horizon"),
         "review_trigger": reason,
         "news": _news_evidence(state),

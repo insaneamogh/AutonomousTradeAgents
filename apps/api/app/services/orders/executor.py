@@ -30,11 +30,7 @@ Flow inside ``execute_proposal``:
      convert the claim into the final 'approved' state, and return the
      camelCase DTO.
 
-Out of scope this round:
-  - Fill polling / partial-fill reconciliation (Phase 4 hardening).
-  - Real Postgres ``orders`` persistence — for the Postgres backend this
-    lands in a follow-on; today we return the in-memory ``Order`` DTO.
-    Mobile uses TanStack Query's optimistic update so the UX is fine.
+Postgres stores order submissions and results. Order sync reconciles later fills.
 """
 
 from __future__ import annotations
@@ -171,6 +167,19 @@ async def execute_proposal(
             proposal.id, "unverified_proposal_provenance",
             "Run a fresh council decision with verified market data and a connected account.",
         )
+
+    # Applies equally to manual and automatic entry approvals. Protective exits
+    # and short covers use separate paths and must remain available.
+    if account.broker == "alpaca" and not proposal.is_option and proposal.side == "BUY":
+        from app.services.platform.trading_mode import get_setting_store
+
+        strategy = getattr(row, "strategy", None)
+        if not strategy and row:
+            strategy = ((row.reasoning.get("strategy_fit") or {}).get("winner") or {}).get("strategy_id")
+        if strategy:
+            setting = await get_setting_store().get(f"pause.buy.{strategy}")
+            if setting and setting.value == "1":
+                return refusal(proposal.id, "strategy_paused", "New equity buys are paused for this strategy.")
 
     if auto_approval_connection_id is not None and (
         account.connection_id != auto_approval_connection_id

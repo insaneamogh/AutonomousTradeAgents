@@ -533,3 +533,21 @@ async def test_boot_sweep_only_attaches_allowlisted_users_among_several(
     assert len(await conn_store.list_connections(owner.id)) == 1
     assert await conn_store.list_connections(stranger_a.id) == []
     assert await conn_store.list_connections(stranger_b.id) == []
+
+
+def test_hosted_credentials_require_single_explicit_owner(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services.broker.broker_use import BrokerUnavailableError, _build_alpaca
+    from app.services.broker.env_bootstrap import _env_connection_allowlist
+
+    monkeypatch.setenv("RAILWAY_PROJECT_ID", "test")
+    monkeypatch.setenv("AGENT_CRON_USER_ID", "old")
+    assert not _env_connection_allowlist()
+    monkeypatch.setenv("ALPACA_ENV_CONNECTION_USER_IDS", "owner,old")
+    monkeypatch.setenv("ALPACA_ENV_PAPER_ENABLED", "1")
+    assert not _env_connection_allowlist()
+    monkeypatch.setenv("ALPACA_ENV_CONNECTION_USER_IDS", "owner")
+    assert _env_connection_allowlist() == {"owner"}
+    with pytest.raises(BrokerUnavailableError):
+        _build_alpaca(ALPACA_ENV_SENTINEL, SimpleNamespace(user_id="old", is_paper=True))

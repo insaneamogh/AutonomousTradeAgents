@@ -11,6 +11,7 @@ auto-approve, which stays paper-only. See docs/TRADING_MODE.md.
 from __future__ import annotations
 
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -38,13 +39,13 @@ async def _response(*, is_admin: bool) -> TradingModeResponse:
 
 
 @router.get("/trading-mode", response_model=TradingModeResponse, response_model_by_alias=True)
-async def get_trading_mode(user: AuthedUser = Depends(require_real_auth)) -> TradingModeResponse:
+async def get_trading_mode(user: Annotated[AuthedUser, Depends(require_real_auth)]) -> TradingModeResponse:
     return await _response(is_admin=user.email.strip().lower() in admin_emails())
 
 
 @router.post("/trading-mode", response_model=TradingModeResponse, response_model_by_alias=True)
 async def set_trading_mode(
-    body: SetTradingModeRequest, admin: AuthedUser = Depends(require_admin)
+    body: SetTradingModeRequest, admin: Annotated[AuthedUser, Depends(require_admin)]
 ) -> TradingModeResponse:
     state = await tm.live_trading_state()
     if state.locked:
@@ -86,3 +87,31 @@ async def set_trading_mode(
     except Exception:
         logger.exception("admin: ops alert for trading-mode change failed")
     return await _response(is_admin=True)
+
+
+@router.get("/operations")
+async def operations(admin: Annotated[AuthedUser, Depends(require_admin)]) -> dict:
+    from app.services.platform.operations import report
+    from engine.env import env_flag
+
+    if not env_flag("USE_POSTGRES"):
+        raise HTTPException(503, "Operations requires Postgres.")
+    try:
+        return await report(admin.id)
+    except Exception as exc:
+        logger.exception("Operations snapshot unavailable")
+        raise HTTPException(503, "Operations snapshot unavailable.") from exc
+
+
+@router.put("/operations/buys/{strategy}")
+async def pause_buys(strategy: str, paused: bool, admin: Annotated[AuthedUser, Depends(require_admin)]) -> dict:
+    """Operator pause on new Alpaca equity buys. Never changes broker consent."""
+    from engine.env import env_flag
+    from trading_agents.strategies.fit import _SCORERS
+
+    if strategy not in _SCORERS:
+        raise HTTPException(404, "Unknown strategy.")
+    if not env_flag("USE_POSTGRES"):
+        raise HTTPException(503, "A durable settings store is required.")
+    await tm.get_setting_store().set(f"pause.buy.{strategy}", "1" if paused else "0", changed_by=admin.email)
+    return {"strategy": strategy, "paused": paused}

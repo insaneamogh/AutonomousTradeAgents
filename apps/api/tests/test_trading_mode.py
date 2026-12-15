@@ -278,3 +278,11 @@ async def test_auto_approver_refuses_when_admin_switch_is_live(monkeypatch) -> N
     await tm.set_live_trading(True, changed_by=ADMIN)
     assert await aa.auto_approve_for_user(user_id="u1", session_factory=object()) == 0
     assert reached == [], "live on (admin) must stop the sweep at gate 2"
+
+
+def test_operations_is_admin_only(client, monkeypatch) -> None:
+    monkeypatch.setenv("ADMIN_EMAILS", ADMIN)
+    url = "/api/v1/admin/operations"
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=_login(client, "other@example.com")).status_code == 403
+    assert client.get(url, headers=_login(client, ADMIN)).status_code == 503

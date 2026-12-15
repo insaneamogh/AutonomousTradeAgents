@@ -1,6 +1,6 @@
 import { decisionText, fitReasons, isBlocked, strategyLabel } from '@/lib/decisionText';
-import { useRef, useState } from 'react';
-import { Animated, PanResponder, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Platform, PanResponder, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Clock3 } from 'lucide-react-native';
 import type { ApprovalProposalDto, DecisionSummaryDto } from '@app/shared-types';
 import { usePendingApprovals } from '@/hooks/useApprovals';
@@ -120,7 +120,10 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
     if (cards.length < 2 || moving.current) return;
     const next = cards[(index + delta + cards.length) % cards.length];
     if (!next) return;
-    if (reduced) {
+    if (Platform.OS === 'ios' && reduced === false) {
+      void import('expo-haptics').then(h=>h.impactAsync(h.ImpactFeedbackStyle.Light)).catch(()=>{});
+    }
+    if (reduced !== false) {
       setKey(next.id);
       return;
     }
@@ -138,14 +141,24 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
       if (!finished) return;
       setKey(next.id);
       x.setValue(0);
-      Animated.timing(lift, {
+      Animated.spring(lift, {
         toValue: 1,
         useNativeDriver: driver,
-        duration: 410,
-        easing: ease,
+        stiffness: 320,
+        damping: 28,
       }).start();
     });
   };
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const browse = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented || e.repeat ||
+          (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable=true],[role=dialog]')) return;
+      if (e.key === 'j' || e.key === 'k') go(e.key === 'j' ? 1 : -1);
+    };
+    document.addEventListener('keydown', browse);
+    return () => document.removeEventListener('keydown', browse);
+  });
   const reset = () =>
     Animated.spring(x, { toValue: 0, overshootClamping: true, useNativeDriver: driver }).start();
   const pan = PanResponder.create({

@@ -30,9 +30,9 @@ export function StrategyLab() {
         style={type.row}
       >
         <View style={{ flex: 1 }}>
-          <Text style={[type.title, { color: ink.textPrimary }]}>Agent code</Text>
+          <Text style={[type.title, { color: ink.textPrimary }]}>Position size preview</Text>
           <Text style={[type.label, { color: ink.textSecondary }]}>
-            Test a sizing rule · Local preview only
+            Local calculation only. No orders or saved rules.
           </Text>
         </View>
         {open ? <ChevronUp color={ink.textSecondary} /> : <ChevronDown color={ink.textSecondary} />}

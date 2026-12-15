@@ -265,6 +265,12 @@ async def evaluate_ghosts(
             kite_prices = KitePriceProvider(KiteDailyBarsProvider(kite_client_factory))
 
         for row in decisions:
+            evidence = getattr(row, "reasoning", None) or {}
+            if (evidence.get("decision_source") in ("mock", "synthetic")
+                    or evidence.get("feature_source") == "synthetic"
+                    or evidence.get("council_mode") == "demo"):
+                _skip("simulated_decision")
+                continue
             row_market = market_of(str(row.symbol))
             if market is not None and row_market != market:
                 continue
@@ -333,6 +339,7 @@ async def evaluate_ghosts(
                     horizon_days=horizon,
                     marks={},
                     status="pending",
+                    price_source=provider.name,
                     first_evaluated_at=datetime.now(UTC),
                 )
                 session.add(ghost)
@@ -351,7 +358,10 @@ async def evaluate_ghosts(
                 _skip("no_daily_closes")
                 continue
 
-            marks: dict[str, float] = dict(ghost.marks or {})
+            # A real quote must never relabel a synthetic series as broker data.
+            marks: dict[str, float] = (
+                {} if ghost.price_source != provider.name else dict(ghost.marks or {})
+            )
             for c in closes:
                 off = trading_day_offset(start_day, c.day)
                 if 1 <= off <= horizon:

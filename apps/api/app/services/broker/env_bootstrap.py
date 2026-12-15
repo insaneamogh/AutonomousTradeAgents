@@ -1,42 +1,4 @@
-"""Bootstrap an Alpaca PAPER connection from environment API keys.
-
-Why this exists: the app's broker plumbing is OAuth-shaped — a
-``broker_connections`` row holds an encrypted access token, and
-``broker_use`` builds the client from it. That's right for real users,
-who click "Connect Alpaca" and complete Alpaca's OAuth flow.
-
-But an operator running their own deployment already has API keys in the
-environment (``ALPACA_API_KEY`` / ``ALPACA_SECRET_KEY``) — the same keys
-``engine.features`` and ``engine.prices`` use for market data. Without a
-connection row those keys bought market data but no ability to trade:
-the UI reported "No broker linked" and the executor had nothing to build
-a client from.
-
-The design mirrors the existing Zerodha precedent, where the API key
-comes from the environment and only the session token is stored: we
-persist a **sentinel** instead of a token, and ``broker_use._build_alpaca``
-maps that sentinel to ``AlpacaBroker.from_env()``. No plaintext secret is
-written to the database, and no migration is needed.
-
-PAPER ONLY, deliberately. A bootstrapped connection is created with
-``is_paper=True`` and ``live_trading_consent`` left False. Real money
-still requires the explicit two-key gate (per-connection consent AND
-``LIVE_TRADING_ENABLED``), which no automatic process may grant.
-
-🚨 OWNER ALLOWLIST — see ``docs/PLAN_MULTI_TENANT.md`` §1. The env keys
-belong to the OPERATOR's own Alpaca account (the one being traded /
-scored), not to "whoever happens to be logged in." Before this gate
-existed, EVERY new signup — magic-link or Google, first login, no exotic
-path required — was silently handed a live, write-capable connection to
-that same account: they could approve a pending proposal, close a
-position, revoke the connection, or arm auto-approve, on the operator's
-own book. ``_env_connection_allowlist()`` is checked inside
-``ensure_env_broker_connection`` itself (the one function BOTH the
-per-login catch-up in ``routers/auth.py`` and the boot-time fan-out in
-``bootstrap_env_broker_connections`` call) so there is exactly one place
-to gate, not two to remember — the CLAUDE.md §4.4 "same check in two
-places" trap does not apply here by construction.
-"""
+"""Local owner-only paper bootstrap. Hosted deployments require explicit opt-in."""
 
 from __future__ import annotations
 
@@ -62,22 +24,15 @@ def env_keys_present() -> bool:
 
 
 def _env_connection_allowlist() -> set[str]:
-    """User ids allowed to receive the env-sentinel Alpaca connection.
+    """Never infer account ownership from a scheduler identity in production."""
+    from trading_agents.mode import hosted
 
-    ``ALPACA_ENV_CONNECTION_USER_IDS`` (comma-separated) if set — this is
-    the explicit, reviewable list an operator running multiple named
-    accounts would use. If unset, falls back to ``AGENT_CRON_USER_ID``
-    ALONE: the one identity that already has to keep trading for the
-    agent to function at all, and (per ``.env.example``) the same id
-    ``FIXTURE_USER_ID``/``DEV_AUTH_BYPASS`` resolve to by convention, so a
-    single-tenant dev/demo deployment that has only ever set that one var
-    keeps working unchanged.
-
-    Neither var set → empty set → NOBODY gets the env connection. That is
-    deliberate and safe: it means "auto-attach the operator's account" is
-    opt-in, not a default a forgotten env var quietly grants to strangers.
-    """
     raw = os.environ.get("ALPACA_ENV_CONNECTION_USER_IDS", "").strip()
+    if hosted():
+        owners = {uid.strip() for uid in raw.split(",") if uid.strip()}
+        if os.getenv("ALPACA_ENV_PAPER_ENABLED") != "1" or len(owners) != 1:
+            return set()
+        return owners
     if raw:
         return {uid.strip() for uid in raw.split(",") if uid.strip()}
     fallback = os.environ.get("AGENT_CRON_USER_ID", "").strip()
@@ -162,33 +117,11 @@ async def bootstrap_env_broker_connections(
     use_pg: bool,
     store: BrokerStore | None = None,
 ) -> tuple[int, int]:
-    """Run ``ensure_env_broker_connection`` for every user this process can
-    reach, at boot, regardless of which store backs the deployment.
-
-    This is the call site logic — deliberately gated ONLY by
-    ``env_keys_present()`` (checked first, so a deployment with no Alpaca
-    keys does zero extra work) and never by ``USE_POSTGRES`` or
-    ``RECONCILER_ENABLED``. Those two used to gate the only call site that
-    existed, which meant the bootstrap silently never ran under MockStore
-    (``USE_POSTGRES=0``, the shipped default) or whenever an operator set
-    ``RECONCILER_ENABLED=0`` on Postgres — exactly the runtimes where a
-    restart leaving every user disconnected hurts most.
-
-    ``use_pg=True`` enumerates every ``User`` row via Postgres — the same
-    fan-out the old call site did. ``use_pg=False`` can't do that:
-    ``MockAuthStore`` has no "list all users" accessor (``_users`` is a
-    private dict), so instead this targets exactly ``FIXTURE_USER_ID`` —
-    the one identity guaranteed to survive a MockStore restart
-    (``MockAuthStore._seed_fixture()`` reseeds it on every construction),
-    and the same id ``DEV_AUTH_BYPASS`` resolves to and ``.env.example``'s
-    ``AGENT_CRON_USER_ID`` already targets by convention.
-
-    Returns ``(created_count, considered_count)``. Best-effort: a failure
-    for one user (surfaced as a log line by ``ensure_env_broker_connection``)
-    never stops the rest, and this never raises into the caller — boot must
-    not fail because of this.
-    """
+    """Create only allowlisted owner links. Return created and considered counts."""
     if not env_keys_present():
+        return (0, 0)
+
+    if not _env_connection_allowlist():
         return (0, 0)
 
     if use_pg:

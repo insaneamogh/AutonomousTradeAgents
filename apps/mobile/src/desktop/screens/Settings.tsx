@@ -1,3 +1,4 @@
+import { Operations } from '@/components/daybook/Operations';
 import { AutoApproveControl } from '../AutoApproveControl';
 import { BrokerSync } from '@/components/daybook/BrokerSync';
 import { CompanyLogo } from '@/components/daybook/CompanyLogo';
@@ -529,6 +530,7 @@ function TradingModeCard({ isDemo }: { isDemo: boolean }) {
         </span>
       ) : null}
 
+      {tm.isAdmin && !isDemo ? <Operations /> : null}
       {tm.isAdmin ? (
         live ? (
           <Row>

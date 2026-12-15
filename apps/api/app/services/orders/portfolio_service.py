@@ -59,10 +59,12 @@ async def build_portfolio_summary(
 
     out: list[BrokerPortfolioDto] = []
 
-    # In paper mode the paper book IS the agent's track record — surface it
-    # first, one entry per market that has any activity (plus US by default
-    # so day-1 users see their starting cash).
-    if trading_mode() == "paper":
+    # The in-memory portfolio is strictly for disconnected local demos.
+    from trading_agents.mode import council_mode, hosted
+
+    from engine.env import env_flag
+
+    if trading_mode() == "paper" and not env_flag("USE_POSTGRES") and not hosted() and council_mode() == "demo" and not active:
         paper_store = get_paper_store()
         for market in ("US", "IN"):
             if market == "US" or paper_store.has_book(user_id, market):

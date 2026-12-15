@@ -146,6 +146,12 @@ def _check_not_expired(conn: BrokerConnectionRecord) -> None:
 
 
 def _build_alpaca(access_token: str, conn: BrokerConnectionRecord) -> BrokerInterface:
+    if access_token == ALPACA_ENV_SENTINEL:
+        from app.services.broker.env_bootstrap import _env_connection_allowlist, _is_paper_env
+
+        if not conn.is_paper or not _is_paper_env() or str(conn.user_id) not in _env_connection_allowlist():
+            raise BrokerUnavailableError("Environment connection disabled. Reconnect Alpaca via OAuth.")
+
     try:
         from broker.alpaca import AlpacaBroker
     except ImportError as exc:
