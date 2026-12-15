@@ -27,13 +27,14 @@ from __future__ import annotations
 
 import logging
 import uuid as _uuid
-from datetime import date as _date
 from typing import Any
 
 from app.core.ids import to_uuid as _to_uuid
 from app.schemas.positions import ClosedPositionDto, OpenPositionDto
 from broker.types import OccSymbol
 from engine.env import env_flag
+from engine.options.contracts import broker_key_for_decision as _broker_key_for_decision
+from engine.options.expiry import parse_iso_date as _coerce_expiry_date
 
 logger = logging.getLogger("api.positions")
 
@@ -158,50 +159,6 @@ async def list_open_positions(user_id: str) -> list[OpenPositionDto]:
     covered = {_broker_key_for_decision(d) for d in (*filled, *awaiting)}
     out.extend(_unmanaged(broker_positions, covered, snapshot))
     return out
-
-
-def _broker_key_for_decision(d: object) -> str:
-    """The key ``broker.list_positions()`` (and thus
-    ``PositionsSnapshot.open_positions``, which mirrors it field-for-field —
-    see ``engine.reconciler.snapshot``) uses for this decision's position:
-    the OCC contract for an option, the plain symbol otherwise.
-
-    ``agent_decisions.symbol`` is ALWAYS the underlying (docs/
-    OPTIONS_PLAYBOOK.md §5.1 — the same convention ``executor.py``'s
-    ``_wire_symbol_for`` and ``position_manager.py``'s close path already
-    enforce on the entry/close side). Before this helper existed, this
-    module compared that underlying directly against broker-reported
-    symbols — which are OCC strings for options — so an option position
-    could NEVER match a decision that plainly exists for it: every open
-    option showed as broker-side "unmanaged" (``_unmanaged()`` below) no
-    matter how many agent_decisions rows named it, and (separately) never
-    got a live mark in ``_from_decision`` either, for the identical reason.
-    """
-    proposal = getattr(d, "proposal", None) or {}
-    if bool(proposal.get("isOption", proposal.get("is_option", False))):
-        occ = proposal.get("occSymbol") or proposal.get("occ_symbol")
-        if occ:
-            return str(occ).upper()
-    return d.symbol.upper()  # type: ignore[attr-defined]
-
-
-def _coerce_expiry_date(value: object) -> _date | None:
-    """Best-effort parse of a persisted proposal's expiry field — JSONB
-    round-trips a Python ``date`` as an ISO-8601 string. Mirrors
-    ``position_manager.py``'s own ``_coerce_expiry_date`` (small, local copy
-    rather than a cross-module import of an underscore-private helper —
-    same convention ``trading_agents.options.tools.guard``'s
-    ``_trading_mode`` docstring already defends for this codebase). Returns
-    None on anything unparseable rather than raising — a malformed expiry
-    must not crash the whole positions list for every other row."""
-    if isinstance(value, _date):
-        return value
-    if isinstance(value, str):
-        try:
-            return _date.fromisoformat(value[:10])
-        except ValueError:
-            return None
-    return None
 
 
 def _from_decision(

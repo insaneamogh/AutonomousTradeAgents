@@ -1,6 +1,6 @@
 """What the agent council produced, and what came of it.
 
-    agent_decisions      One row per LangGraph council run — the audit
+    agent_decisions      One row per council run — the audit
                          anchor. Every order traces back to a row here.
     strategy_confidence  Per-strategy priors the Selector reads and the
                          Reflection Agent updates EOD (mig 0003).
@@ -43,7 +43,7 @@ from engine.db.base import Base
 
 
 class AgentDecision(Base):
-    """One row per Orchestrator/LangGraph run. The audit-trail anchor.
+    """One row per council run. The audit-trail anchor.
 
     Captures the full council output so a regulator (or angry user) can ask
     'why did the agent buy NVDA on March 4' and we can answer with the bull

@@ -1,66 +1,9 @@
-"""Position manager — the agent-side close path for delegated exits.
+"""Manage delegated exits and manual closes.
 
-The user approved the entry AND the disclosed exit plan; this worker
-executes the parts a broker-side bracket can't:
-
-  TIME-STOP      the position is older than the proposal's
-                 ``time_stop_days`` → close. Brackets only cover price
-                 levels; "exit after N days if neither hit" lives here.
-  SIGNAL EXIT    today's council decision for the SAME symbol came out
-                 SELL → close early. The council proposes (the signal);
-                 this deterministic code disposes — no LLM output touches
-                 the close mechanics, exactly like entries.
-  PREMIUM EXIT   (options only) the contract's own premium hit the
-                 take-profit or the stop. Alpaca cannot bracket a
-                 single-leg option — OrderClass allows only simple/mleg
-                 for us_option — so the broker-side stop/target that
-                 protects every equity entry is structurally unavailable
-                 and has to live here. Checked BEFORE the time stop: a
-                 position that already hit its target should not sit for
-                 two more sessions waiting on the calendar. See
-                 ``engine.options.exits``.
-  ESCALATION     (options only, docs/IMPL_OPTIONS_AGENTS.md §5) — when
-                 none of the above fired (the deterministic checks all
-                 said "keep holding") AND the trailing ratchet reports a
-                 MATERIAL change (just armed / peak advanced ≥15pp since
-                 the last escalation / price within 10pp of the trail
-                 line / DTE≤5), a single LLM gets ONE guarded chance to
-                 tighten protection, bank the take-profit, close early, or
-                 scale in — never to loosen anything. This is a SECONDARY
-                 layer on top of the ratchet, which keeps running
-                 regardless of what the escalation agent does or whether
-                 it runs at all; see ``trading_agents.options.escalation``
-                 for the full design rationale and the fail-safe
-                 (error/timeout/MOCK mode → nothing changes).
-
-Scope rules:
-  - ONLY decisions with ``exit_mode='agent'``. Manual-mode positions are
-    never touched, no matter what.
-  - Closes route through the SAME deterministic risk gate as entries
-    (a close is always allowed even under a drawdown halt — de-risking is
-    always permitted, whether that's a SELL flattening a long or a BUY
-    covering a short).
-  - The close side is derived from the HELD position, not assumed: a long
-    closes with a SELL, a short closes with a BUY-to-cover. Placing the
-    wrong side would increase the position instead of closing it.
-  - Resting bracket children are canceled first, or the broker would
-    reject the market close order for unavailable qty.
-  - ``close_reason`` is stamped immediately ('agent_time' /
-    'agent_signal'); ``closed_at`` + ``realized_pnl`` land when order_sync
-    confirms the fill. A push tells the user what happened and why.
-
-Runs per user from the reconciler fleet tick. Postgres-only (the decision
-rows ARE the position ledger).
-
-This module ALSO holds the user-initiated close paths, which are not part
-of the per-tick sweep above and can fire any time the user taps "Close" in
-the app: ``close_position_now`` (decision-keyed — agent or manual-mode
-positions that have a decision row) and ``close_unmanaged_position_now``
-(symbol-keyed — a broker position with NO decision behind it at all, e.g.
-opened directly at the broker). Both route through the SAME risk gate +
-bracket-cancel + broker abstraction as the agent's own closes above; only
-the audit trail (what gets linked/stamped) and the lookup key differ.
-"""
+Monitor time, sell signals, price and option premium exits. The independent
+expiry sweep protects short-dated positions even if escalation is unavailable.
+Use the contract symbol for options and the opposite side for a close.
+Check for a pending close before submitting another order."""
 
 from __future__ import annotations
 
@@ -89,6 +32,7 @@ from engine.options.exits import (
     option_ratchet_signal,
 )
 from engine.options.expiry import dte
+from engine.options.expiry import parse_iso_date as _coerce_expiry_date
 from engine.risk import RiskCaps
 from engine.risk.markets import broker_for_symbol, market_for_broker, market_of
 
@@ -460,21 +404,6 @@ async def _persist_option_exit_peak(
     async with session_factory() as session:
         await session.execute(stmt, params)
         await session.commit()
-
-
-def _coerce_expiry_date(value: object) -> date | None:
-    """Best-effort parse of a persisted proposal's expiry field — JSONB
-    round-trips a Python ``date`` as an ISO-8601 string. Returns None on
-    anything unparseable rather than raising, since a malformed/missing
-    expiry must not crash the sweep for every OTHER user's positions."""
-    if isinstance(value, date):
-        return value
-    if isinstance(value, str):
-        try:
-            return date.fromisoformat(value[:10])
-        except ValueError:
-            return None
-    return None
 
 
 def _option_dte(decision, now: datetime) -> int | None:

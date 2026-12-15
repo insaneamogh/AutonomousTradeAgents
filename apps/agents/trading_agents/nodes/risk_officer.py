@@ -1,26 +1,4 @@
-"""Risk Officer node — thin adapter over ``engine.risk.evaluate``.
-
-Phase 1 graduation: the deterministic ruleset now lives in
-``packages/engine/engine/risk/`` (rules, evaluator, types, context provider).
-This node:
-
-  1. Builds a ``RiskProposal`` from the council's draft.
-  2. Fetches a ``RiskContext`` from the injected provider
-     (``MockRiskContextProvider`` by default; production wires in the real
-     reconciler-backed provider).
-  3. Calls ``evaluate`` and surfaces the result into ``CouncilState``.
-
-Architecture rule honored: NO LLM here. Risk vetoes are pure Python with
-named ``veto_rule`` strings. The PLAN.md §5.1 "Opus refinement" of risk
-reasoning is a future, additive layer — it can explain, never override.
-
-Short-side inputs come from the FEATURE dict, not from the model: the
-proposal's stop price (computed by the sizer) and the broker's
-``shortable`` / ``easy_to_borrow`` flags (fetched by the feature provider's
-asset block). If the asset block is missing, both flags arrive as None and
-``shortable_check`` vetoes — which is the correct behaviour, because a
-short with no verified borrow is not a trade.
-"""
+"""Convert the draft into a risk proposal, evaluate it against the account and record the verdict."""
 
 from __future__ import annotations
 

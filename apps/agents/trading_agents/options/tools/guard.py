@@ -1,63 +1,9 @@
-"""ToolGuard — the deterministic gate between an options agent's tool
-calls and ``packages/broker``.
+"""Validate option tool requests before dispatch and audit the outcome.
 
-Per ``docs/IMPL_OPTIONS_AGENTS.md`` §2: the agent never supplies a
-contract, strike, expiry or quantity, and it never gets a straight line to
-the broker. ``before()`` runs the full 12-step stack for
-``open_option_trade`` (culminating in the SAME ``engine.risk.evaluate()``
-every equity/options proposal already runs through — this file does not
-reimplement any risk logic, it only decides WHEN to call it) and the
-ratchet invariant for ``adjust_option_position``. ``after()`` audits every
-call and narrows-never-widens the result. Only a handler in ``trade.py``,
-invoked after ``before()`` allows, ever reaches ``packages/broker``.
-
-Dependency injection: ``ToolGuard`` resolves its own infrastructure
-(risk-context provider, decision log, DB session factory, broker factory)
-lazily, mirroring ``trading_agents.nodes.risk_officer._default_provider``'s
-``USE_POSTGRES`` switch — but every one of them is constructor-overridable
-so tests never need a live database or a live Alpaca connection (this repo
-has no live-DB test harness at all; see ``position_manager.py``'s
-``_option_exit_peak_update_stmt`` docstring for the same convention).
-
-``guard.py`` resolves ALL of that infrastructure ONCE per call and hands
-the resolved instances down through ``GuardVerdict.payload`` — the
-IMPL doc's ``dispatch()`` pseudocode calls a handler as ``handler(input,
-ctx)``; this file's ``dispatch_tool_call`` calls it as ``handler(input,
-ctx, guard_payload)``. That third argument is this module's own addition
-(nothing here is a frozen external contract except the tool schemas,
-``GuardVerdict``/``GuardContext``, and the denial shape) and it is what
-keeps ``trade.py`` a thin "place the order, write the row" executor with
-no risk logic of its own left to get wrong.
-
-🚨 Sign convention for ``adjust_option_position``'s ratchet invariant —
-READ BEFORE CHANGING ANYTHING IN §"ratchet invariant" BELOW:
-
-``docs/IMPL_OPTIONS_AGENTS.md`` §2.2 and ``docs/PLAN_OPTIONS_AGENTS.md``
-§3.3 both describe ``TIGHTEN_STOP`` as "value must INCREASE" / "may only
-move UP (tighter)". Taken completely literally for ``stop_loss_pct``,
-that is backwards: this repo's OWN established convention for that exact
-field name (``RiskCaps.options_stop_loss_pct`` — "positive magnitude,
-50.0 means down 50%") makes a SMALLER number the tighter stop, and
-``docs/OPTIONS_PLAYBOOK.md`` §2 documents the aggressive-paper profile
-moving it 50.0 -> 40.0 UNDER THE EXPLICIT LABEL "cut losers early" — a
-DECREASE described, in this very codebase, as tightening. Given CLAUDE.md
-§4.2's instruction to trust the code (and this repo's own already-shipped
-precedent) over a plan doc's prose when they conflict, and given how
-safety-critical getting this backwards would be (silently ALLOWING loss
-widening under the label of "tightening"), this file implements
-``TIGHTEN_STOP`` as "the new stop_loss_pct must be STRICTLY SMALLER than
-the current one" — the evidence-backed direction, not the plan docs'
-literal "must increase" wording. ``RAISE_TAKE_PROFIT`` is implemented per
-the docs' literal wording ("must increase") because that field's
-direction is safety-NEUTRAL either way (it only ever gates how a WINNING
-position banks profit; it can never widen how much the position can
-lose), so there is no comparable reason to override the literal spec
-there. FLAG THIS to whoever owns ``options/agents.py`` / ``prompts.py``
-(a separate workstream from this file) — the Bull/Bear prompts must tell
-the model the SAME direction this guard enforces, or every
-``TIGHTEN_STOP`` call the model makes will be denied as
-``cannot_loosen_protection``.
-"""
+The guard resolves the contract and size, runs risk checks and passes the
+verified inputs to the handler. Denied requests never reach the broker.
+For TIGHTEN_STOP a smaller positive loss percentage is tighter (50 to 40).
+RAISE_TAKE_PROFIT requires a higher target."""
 
 from __future__ import annotations
 
@@ -384,50 +330,8 @@ class ToolGuard:
         risk_reason: str | None = None,
         checks_passed: list[str] | None = None,
     ) -> GuardVerdict:
-        """Write the refusal to ``agent_decisions``, THEN deny.
-
-        Before this, a denial from ``before()`` was returned to the model as
-        ``{"is_error": True, "content": {"denied": reason}}`` and persisted
-        NOWHERE. ``ghost_service.build_veto_ledger`` selects on
-        ``risk_approved IS FALSE AND risk_veto_rule IS NOT NULL``, so the
-        entire options path — the one the contest requires, and the one
-        running every 5 minutes in production — was structurally invisible
-        to the Refusal Ledger. Only the equity council could ever put a row
-        in it, which is why one rule (``single_name_concentration``) had
-        fired six times and nothing else had ever appeared.
-
-        WHICH denials land here is a deliberate line, not "all of them":
-        only refusals of a CONCRETE, ALREADY-SELECTED contract — step 10's
-        ``select_contract`` onward. Everything earlier is either an
-        operator/environment gate (``market_closed``, ``live_mode_refused``,
-        ``auto_trade_disabled``, ``broker_credentials_unavailable``,
-        ``chain_fetch_failed``) or the guard correcting the MODEL rather
-        than the risk engine refusing a trade (``malformed_symbol``,
-        ``unknown_strategy``, ``thesis_without_timeframe``,
-        ``direction_contradicts_resolution``, ``one_open_per_pass``). None
-        of those refused a priced trade, and counting them would inflate the
-        headline with events that never reached a proposal — the same error
-        that once let every strategy-fit HOLD land in this ledger as
-        ``unnamed_rule``. ``select_contract``'s own funnel rejections are
-        excluded for the same reason plus one more: there is no single
-        contract to point at, and the funnel view already tells that story
-        per candidate.
-
-        Three invariants this must never break:
-
-        1. **It never changes the verdict.** The returned ``GuardVerdict``
-           is a denial whether or not the write succeeded. A ledger that
-           cannot be written must not become a trade that can.
-        2. **It never raises.** Same contract as ``dispatch_tool_call``'s
-           own "never raises into the caller".
-        3. **It never reuses ``ctx.council_run_id`` as the row id.** That id
-           is ``open_option_trade``'s PK for a SUCCESSFUL open, and
-           ``PostgresDecisionLog.record()`` does a plain INSERT — a denial
-           row keyed on it would collide the moment the model does exactly
-           what a denial is supposed to teach it to do and retries in the
-           same pass. The run id goes in ``reasoning`` instead, so the two
-           are still correlatable.
-        """
+        """Record a denied entry with its reason and any contract selection evidence.
+        Logging failure must never turn a refusal into permission to trade."""
         try:
             # Imported lazily and by its private name ON PURPOSE. `trade.py`
             # imports from THIS module at module scope, so a top-level
@@ -524,62 +428,8 @@ class ToolGuard:
     async def preflight_can_open(
         self, *, user_id: str, caps: RiskCaps
     ) -> GuardVerdict:
-        """Can ANY new long-option entry clear the account-level gates right
-        now? Answered with ZERO LLM calls, before the debate is paid for.
-
-        The problem this exists for, measured 2026-09-01: every
-        deterministic options gate lived inside ``_before_open_option_trade``,
-        which only runs from the tool loop — i.e. AFTER
-        ``run_bull_and_bear``'s two Sonnet calls and the trade hop's third.
-        So a symbol that could not possibly trade still cost a full paid
-        debate to discover that. Of 293 options council runs that day, 7
-        traded (2.4%) and 48 were refused ``max_total_premium_pct`` — a
-        PORTFOLIO-level fact that does not depend on the symbol, the
-        direction, or anything either agent had to say. Once the book hit
-        the cap at 15:00 UTC it stayed there, and every options pass for
-        the next three hours paid ~$0.025 to be told the same thing.
-
-        Deliberately only the checks that are TRUE OR FALSE FOR THE WHOLE
-        ACCOUNT, independent of which symbol is being considered:
-
-          * the operator/mode switches and the market clock — identical
-            inputs to ``_before_open_option_trade``'s steps 1-3;
-          * ``options_level_insufficient`` — an account-level broker fact;
-          * ``max_total_premium_pct``, but asked in its symbol-independent
-            form (below).
-
-        Per-symbol gates (``select_contract``'s six-stage funnel,
-        ``size_rounds_to_zero``) are NOT here: they need a chain fetch and
-        the resolved direction/conviction, and rejecting on a *guessed*
-        conviction could refuse a contract the real call would have taken.
-        That is a false negative — a lost trade — which is strictly worse
-        than the wasted spend this method is saving. See
-        docs/PLAN_OPTIONS_PREFLIGHT.md for how to move those safely.
-
-        **Never returns False for something that could still have traded.**
-        The premium check asks whether the ALREADY-HELD book alone meets
-        the cap. ``max_total_premium_pct`` vetoes on
-        ``existing + this_premium > cap``, and ``this_premium`` is always
-        strictly positive (qty >= 1 at a positive ask), so
-        ``existing >= cap`` implies every possible new entry is already
-        doomed. A book UNDER the cap is never blocked here — it goes on to
-        the debate and the real per-contract check, exactly as before.
-
-        Fails OPEN on any infrastructure error (context provider down,
-        etc.): a pre-flight is an optimisation, and a broken one must
-        degrade to "run the normal path", never to a silent HOLD.
-
-        A refusal that names a REAL ``RiskDecision.veto_rule``
-        (``options_level_insufficient``, ``max_total_premium_pct``) carries
-        it in ``GuardVerdict.payload["risk_veto_rule"]`` — until 2026-09-02
-        this pre-flight saved the LLM call but the refusal it produced was
-        invisible to ``ghost_service.build_veto_ledger`` (which filters on
-        ``risk_veto_rule IS NOT NULL``), so the more this optimisation
-        worked the blinder the Refusal Ledger got to options. The three
-        operator/environment gates above (`auto_trade_disabled`,
-        `live_mode_refused`, `market_closed`) carry no payload — they are
-        not risk-engine rules and must not be counted as one.
-        """
+        """Check entry restrictions before paying for a review.
+        A passing preflight grants no permission. Repeat the checks at dispatch."""
         if not env_flag("AUTO_TRADE_ENABLED"):
             return GuardVerdict(False, "auto_trade_disabled")
         if not _is_paper_and_safe():
@@ -641,54 +491,8 @@ class ToolGuard:
     async def preflight_chain_is_tradeable(
         self, *, underlying: str, direction: str, caps: RiskCaps
     ) -> GuardVerdict:
-        """Is this underlying's chain deep enough to trade AT ALL, before
-        the debate is paid for?
-
-        Answers the "why is a paid council pass first?" question for the
-        one refusal that does not depend on anything either agent says.
-        `select_contract` runs inside `_before_open_option_trade`, which the
-        tool loop only reaches after both debate calls and the trade hop —
-        so a symbol whose chain cannot produce a tradeable contract still
-        cost ~3 model calls to discover that. `CME261016P00270000` was
-        exactly this shape: 29 contracts in the delta band, 1 through
-        liquidity, and the resulting position gapped 26 points between
-        prints because the contract barely traded.
-
-        **Rigorous, not heuristic.** The blocker to moving the funnel
-        earlier is that its `delta_band` stage needs `conviction`, an LLM
-        output. But conviction selects between exactly TWO bands
-        (`_HIGH_CONVICTION_DELTA_BAND` / `_LOW_CONVICTION_DELTA_BAND`), so
-        running the real `select_contract` once per regime covers every
-        value conviction could take. Only when BOTH come back with a
-        chain-shaped refusal is the symbol untradeable no matter what the
-        agents decide. If either regime finds a contract, this returns
-        allow and the normal paid path runs and makes the real call — so a
-        false negative (a lost trade) is impossible by construction.
-
-        `direction` comes from `strategy_fit`'s `selected_direction`, which
-        is deterministic and already computed for free.
-
-        Only CHAIN-SHAPED reasons short-circuit. `no_delta_in_band`,
-        `no_iv` and the IV-band rejections are all conviction- or
-        market-data-sensitive in ways the real call may resolve differently;
-        treating those as fatal here would refuse trades the paid path
-        would have taken. Fails OPEN on any error, same contract as
-        `preflight_can_open`.
-
-        Every refusal here carries a REAL `contract_funnel` in
-        `GuardVerdict.payload` — either the empty-chain sentinel
-        (`{"total": 0}`) or the actual `ContractSelectionResult` from
-        whichever of the two already-computed conviction regimes matches
-        the chosen reason. `select_contract` genuinely ran (twice) before
-        this returns; until 2026-09-02 that real funnel was computed and
-        then discarded, making every symbol this pre-flight saved money on
-        invisible to the Insights funnel report (`funnel_service.py`
-        skips any decision row with no `contract_funnel`). None of these
-        three reasons (`no_candidates`, `illiquid_chain`,
-        `no_liquid_contract`) is a `RiskDecision.veto_rule` — no
-        `evaluate()` call ever ran — so `risk_veto_rule` is deliberately
-        never set here; only the funnel is.
-        """
+        """Check for a usable chain before spending on analysis.
+        The order guard selects and validates the contract again before submission."""
         api_key, secret_key = _alpaca_credentials()
         if not api_key or not secret_key:
             return GuardVerdict(True, None)
@@ -1441,62 +1245,8 @@ async def persist_placed_order(
     option_action: str,
     multiplier: int = 100,
 ) -> None:
-    """Writes the ``orders`` row for a trade THIS module placed directly.
-
-    ``open_option_trade`` and ``adjust_option_position``'s ``SCALE_IN``/
-    ``EXIT_NOW`` branches (``tools/trade.py``) are the only three call sites
-    in this codebase that reach ``packages/broker.place_order`` without
-    going through ``apps/api``'s ``executor.py``/``order_store.py``. None of
-    the three used to write a row here at all: the order was real at the
-    broker and ``agent_decisions`` got its audit row (via
-    ``decision_log.record`` / this module's own jsonb helpers), but
-    ``orders`` — the ONE table ``order_sync.py`` polls to converge
-    fill_qty/status back onto the decision — stayed empty forever.
-
-    That silently broke every downstream consumer keyed on ``fill_qty IS
-    NOT NULL``: ``position_manager.py``'s ratchet/stop-loss/time-stop loop
-    (``manage_positions_for_user``) AND its supposedly-unconditional DTE<=2
-    expiry sweep (``sweep_expiring_options_for_user``) both silently skip
-    any decision with a NULL ``fill_qty`` — so an option opened through this
-    path got NONE of docs/OPTIONS_PLAYBOOK.md §3's five exits, forever,
-    with nothing in the code raising or logging that fact. It also left
-    ``positions_service.list_open_positions`` showing the position as
-    perpetually "awaiting fill" (or, combined with the separate OCC-vs-
-    underlying matching bug in that module's ``_unmanaged()``, as broker-
-    side "unmanaged / no council decision behind it" instead).
-
-    Deliberately NOT the "pending row before the broker call, then update"
-    two-step ``apps/api/.../order_store.persist_order_submit`` uses for
-    exactly this reason (fail-closed: an order the DB doesn't know about is
-    an audit-chain break) — by the time this function can run,
-    ``broker.place_order`` has ALREADY returned synchronously with the
-    order's real state, so one INSERT with the real values is simpler and
-    equally accurate for the steady-state case. This IS a real, narrower
-    residual gap versus that stronger ordering: a crash between the broker
-    accepting the order and this INSERT landing would still leave a real
-    broker order with no local row. Closing that fully would mean reserving
-    the decision id and writing a pending order row BEFORE calling the
-    broker — a bigger restructuring of this module's id-assignment
-    convention (``PostgresDecisionLog.record()``'s "entry.id is
-    council_run_id") than this fix attempts; flagged here rather than
-    silently left implied-fixed.
-
-    No-ops (logs a warning) when ``session_factory`` is None — matches
-    every other persistence helper in this module (offline/dry-run mode has
-    no row to write to) — or when this user has no active paper Alpaca
-    ``broker_connections`` row, which ``orders.broker_connection_id`` (NOT
-    NULL) requires linking to.
-
-    Never raises. By the time this runs, ``broker.place_order`` has ALREADY
-    succeeded — a real order exists. A failure writing the AUDIT row must
-    not surface to ``dispatch_tool_call`` as ``tool_failed`` (which would
-    tell the model, falsely, that no trade happened, and tell
-    ``guard.after`` to skip the approval-mode stamp on a decision that is
-    now permanently indistinguishable from a genuinely-still-pending
-    proposal). Exactly the same "the broker action already happened; an
-    audit-write hiccup after the fact must not fail the request" contract
-    ``executor.py``'s own ``persist_order_result`` call site documents.
-    """
+    """Record an already submitted broker order and its decision for reconciliation.
+    A persistence error here does not imply that the broker rejected the order."""
     if session_factory is None:
         logger.warning(
             "persist_placed_order: no session factory (non-Postgres mode) — "

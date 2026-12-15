@@ -1,14 +1,4 @@
-"""Shared helpers for reference strategies.
-
-Extracted after writing SmaCrossover + 4 more reference strategies — the
-ATR buffer and sizer-call shape were repeating verbatim. This is the
-"feel the pain first, then extract" pattern the AGENTV1 playbook called for.
-
-Two helpers:
-  - ``RollingAtr``  — true-range buffer with a 14-period (configurable) SMA-ATR.
-  - ``size_for_entry`` — single entry point for "turn a bar into an OrderRequest qty",
-                          fixed-qty fallback when no ``sizing_config`` is provided.
-"""
+"""Shared volatility, sizing and market order helpers for the reference strategies."""
 
 from __future__ import annotations
 
@@ -16,6 +6,7 @@ import uuid
 from collections import deque
 from dataclasses import dataclass, field
 
+from broker.types import OrderRequest, OrderType, Side
 from engine.backtester.events import Bar
 from engine.sizing import AtrSizingConfig, SizingInputs, atr_position_size
 
@@ -89,3 +80,13 @@ def make_coid(strategy_name: str, bar: Bar) -> str:
     """Idempotency key for the broker. ``strategy_name`` keeps audit logs
     distinguishable across multiple strategies running on the same symbol."""
     return f"{strategy_name}-{bar.symbol}-{bar.timestamp.isoformat()}-{uuid.uuid4().hex[:6]}"
+
+
+def market_order(bar: Bar, side: Side, qty: int, strategy_name: str) -> OrderRequest:
+    return OrderRequest(
+        symbol=bar.symbol,
+        side=side,
+        qty=qty,
+        order_type=OrderType.MARKET,
+        client_order_id=make_coid(strategy_name, bar),
+    )

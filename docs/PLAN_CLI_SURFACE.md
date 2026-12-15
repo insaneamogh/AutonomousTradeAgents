@@ -112,5 +112,5 @@ submitted account. Ten seconds, unambiguous, zero code.
 
 ---
 
-*Related: [`PLAN_MCP_DEMO.md`](PLAN_MCP_DEMO.md) · [`PLAN_OPTIONS_AGENTS.md`](PLAN_OPTIONS_AGENTS.md) ·
+*Related: [`PLAN_MCP_DEMO.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/PLAN_MCP_DEMO.md) · [`PLAN_OPTIONS_AGENTS.md`](PLAN_OPTIONS_AGENTS.md) ·
 [`PLAN_ALPACA_MCP.md`](PLAN_ALPACA_MCP.md) (the original integration plan)*

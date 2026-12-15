@@ -1,50 +1,8 @@
-"""Per-user order + position sync against the broker. Runs every fleet tick.
+"""Reconcile a user's broker positions, orders and fills each fleet tick.
 
-Four responsibilities, in order:
-
-  0. ORPHAN ADOPTION — an approved decision the broker holds a position
-     for, but whose ``fill_qty`` is still NULL, is healed from the
-     broker's own position (qty + avg_entry_price). Everything below
-     converges fills through the ``orders`` table; this covers what
-     reached the broker without ever getting an ``orders`` row. Load-
-     bearing because the ratchet, the stop ladder and the DTE<=2 expiry
-     sweep ALL filter on ``fill_qty IS NOT NULL`` — see
-     ``_adopt_orphaned_fills``.
-
-  1. ORDER STATUS — every open ``orders`` row (submitted / accepted /
-     partially_filled, with a broker_order_id) is re-read from the broker.
-     Status, filled_qty, avg_fill_price converge to broker truth; a fill
-     delta inserts an ``order_fills`` row.
-
-  2. DECISION LIFECYCLE — a fill matching the decision's OWN entry side
-     (read off ``decision.proposal["side"]`` — "BUY" for a long, "SELL" for
-     a short) heals the decision's entry columns (fill_qty / fill_avg_price).
-     A fully-filled order on the OPPOSITE side closes it: ``closed_at`` +
-     ``realized_pnl``, using (exit - entry) * qty for a long or
-     (entry - exit) * qty for a short. If the entry and exit filled on the
-     same UTC date, a ``pdt_ledger`` row is recorded (idempotent on
-     close_order_id).
-
-  3. EXTERNAL CLOSES — the user is always allowed to close positions
-     directly in the Alpaca app. We detect it: an open agent position
-     (decision approved + filled + not closed) whose symbol has VANISHED
-     from the broker's positions, with no open SELL order of ours in
-     flight, is marked ``close_reason='external_broker'``. Realized P&L is
-     approximated from the last reconciler snapshot's mark for that symbol
-     (the broker doesn't tell us the user's exact exit price) — when no
-     mark exists we leave realized_pnl NULL rather than fabricate one.
-     A push notification tells the user we noticed.
-
-     An OPTION can also vanish with no order from anyone: it expired, was
-     exercised, or was assigned. Those are read from the broker's account
-     activities first and closed as ``option_expired`` (exit value 0,
-     exact), ``option_exercised`` or ``option_assigned`` (exit value from
-     the last mark). Exercise and assignment raise an ops alert, because
-     they leave a stock position that no decision manages.
-
-Everything is deterministic reads/writes. Per-user; called by the fleet
-with errors isolated upstream.
-"""
+Recover missing entries before processing fills and day trades. Check option
+activities before classifying missing positions as external closes. For an
+unknown exit price use the last mark, leaving P&L null if none exists."""
 
 from __future__ import annotations
 
@@ -57,6 +15,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy import desc, or_, select, update
 
 from app.services.broker.broker_use import with_broker_client
+from engine.options.contracts import broker_key_for_decision as _broker_key_for_decision
+from engine.options.expiry import parse_iso_date as _coerce_expiry_date
 from engine.risk.markets import market_for_broker, market_of
 
 if TYPE_CHECKING:
@@ -497,34 +457,6 @@ async def _maybe_record_pdt(
 # ─────────────────────────────────────────────────────────────────────
 
 
-def _broker_key_for_decision(decision: object) -> str:
-    """The key ``broker.list_positions()`` (and the ``positions_snapshot``
-    it feeds) uses for this decision's position: the OCC contract for an
-    option, the plain symbol otherwise.
-
-    ``agent_decisions.symbol`` is ALWAYS the underlying (docs/
-    OPTIONS_PLAYBOOK.md §5.1 — the same convention ``executor.py``'s
-    ``_wire_symbol_for`` and ``position_manager.py``'s close path already
-    enforce). Before this helper existed, ``_detect_external_closes`` below
-    compared the underlying directly against ``held_qty`` (keyed by the
-    broker's OCC symbol for an option) — so `held_qty.get(symbol, 0)` was
-    ALWAYS 0 for every option position, no matter how many contracts were
-    genuinely still held, and this function would mark it
-    ``close_reason='external_broker'`` on the very first tick after it
-    filled. That silently disabled every fill_qty-and-closed_at-gated exit
-    mechanism for the position it had just falsely closed — the SAME class
-    of bug ``positions_service.py``'s own ``_broker_key_for_decision``
-    fixes for the read path; a shared helper in ``packages/engine`` would
-    be a reasonable follow-up so this stops being reimplemented per file.
-    """
-    proposal = (getattr(decision, "proposal", None) or {})
-    if bool(proposal.get("isOption", proposal.get("is_option", False))):
-        occ = proposal.get("occSymbol") or proposal.get("occ_symbol")
-        if occ:
-            return str(occ).upper()
-    return decision.symbol.upper()  # type: ignore[attr-defined]
-
-
 async def _detect_external_closes(
     session: AsyncSession,
     uid: uuid.UUID,
@@ -907,7 +839,6 @@ async def _close_from_india_expiry(
     expired, cash-settled or exercised (app.services.orders.india_expiry).
     False when expiry has not passed: then it was sold at the broker."""
     from app.services.orders.india_expiry import expiry_outcome
-    from app.services.orders.position_manager import _coerce_expiry_date
     from engine.db.models import AgentDecision
 
     proposal = decision.proposal or {}  # type: ignore[attr-defined]

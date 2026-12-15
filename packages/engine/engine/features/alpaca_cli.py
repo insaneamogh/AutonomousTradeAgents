@@ -42,9 +42,8 @@ import asyncio
 import json
 import logging
 import os
-from datetime import UTC, datetime
 
-from engine.features.clock import MarketClock
+from engine.features.clock import MarketClock, _clock_from_payload
 
 logger = logging.getLogger("engine.features.alpaca_cli")
 
@@ -225,21 +224,7 @@ def _parse_cli_clock(payload: object) -> MarketClock | None:
     """
     if not isinstance(payload, dict) or "is_open" not in payload:
         return None
-    return MarketClock(
-        is_open=bool(payload.get("is_open", False)),
-        next_open=_dt(payload.get("next_open")),
-        next_close=_dt(payload.get("next_close")),
-        source=CLI_CLOCK_SOURCE,
-    )
-
-
-def _dt(raw: object) -> datetime | None:
-    if not raw:
-        return None
-    try:
-        return datetime.fromisoformat(str(raw)).astimezone(UTC)
-    except ValueError:
-        return None
+    return _clock_from_payload(payload, source=CLI_CLOCK_SOURCE)
 
 
 # ─────────────────────────────────────────────────────────────────────

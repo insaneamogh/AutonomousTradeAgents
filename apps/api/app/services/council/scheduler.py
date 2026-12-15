@@ -130,31 +130,25 @@ def _universe_refresh_enabled() -> bool:
     return _flag("UNIVERSE_REFRESH_ENABLED")
 
 
-def _universe_refresh_hour() -> int:
+def _utc_hour(name: str, default: int) -> int:
     try:
-        h = int(os.environ.get("UNIVERSE_REFRESH_HOUR_UTC", "").strip() or 12)
+        hour = int(os.environ.get(name, "").strip() or default)
     except ValueError:
-        logger.warning("ignoring malformed UNIVERSE_REFRESH_HOUR_UTC — using 12")
-        return 12
-    return h if 0 <= h <= 23 else 12
+        logger.warning("ignoring malformed %s — using %d", name, default)
+        return default
+    return hour if 0 <= hour <= 23 else default
+
+
+def _universe_refresh_hour() -> int:
+    return _utc_hour("UNIVERSE_REFRESH_HOUR_UTC", 12)
 
 
 def _iv_snapshot_hour() -> int:
-    try:
-        h = int(os.environ.get("IV_SNAPSHOT_HOUR_UTC", "").strip() or 20)
-    except ValueError:
-        logger.warning("ignoring malformed IV_SNAPSHOT_HOUR_UTC — using 20")
-        return 20
-    return h if 0 <= h <= 23 else 20
+    return _utc_hour("IV_SNAPSHOT_HOUR_UTC", 20)
 
 
 def _eod_report_hour() -> int:
-    try:
-        h = int(os.environ.get("EOD_REPORT_HOUR_UTC", "").strip() or 21)
-    except ValueError:
-        logger.warning("ignoring malformed EOD_REPORT_HOUR_UTC — using 21")
-        return 21
-    return h if 0 <= h <= 23 else 21
+    return _utc_hour("EOD_REPORT_HOUR_UTC", 21)
 
 
 def _int_env(name: str, default: int) -> int:
@@ -176,23 +170,7 @@ def _env_watchlist() -> list[str]:
 
 
 async def _watchlist_with_instruments() -> tuple[list[str], dict[str, str]]:
-    """The curated watchlist as ``(symbols, {symbol: asset_class})``.
-
-    ``daily_cron.cli()`` has always preferred the ``user_watchlist`` table
-    — "tell the agent what you're interested in, it tracks those" — but
-    the scheduler read only ``AGENT_CRON_WATCHLIST``. Since the scheduler
-    is the path that actually runs in production, curating a watchlist in
-    the app changed nothing: the scanner and the baseline sweep kept
-    working off whatever the env var said.
-
-    The ``asset_class`` half is what makes options reachable from a
-    scheduled run at all — without it every sweep is an equity sweep no
-    matter what the row says. Env-derived symbols carry no asset_class, so
-    they map to equity, which is the safe default.
-
-    Falls back to env on any load failure. An unreachable table must not
-    stop the sweep from running at all.
-    """
+    """Prefer stored symbols and asset classes. Env watchlists default to equity."""
     from trading_agents.jobs.daily_cron import _load_user_watchlist
 
     if not _flag("USE_POSTGRES"):

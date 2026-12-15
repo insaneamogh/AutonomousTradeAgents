@@ -1,18 +1,4 @@
-"""Council runtime — the entry point apps/api calls.
-
-``run_council(symbol, horizon)`` is the single public function. Pulls
-features, runs the graph, returns either an ApprovalProposalDto-shaped dict
-(when risk approved) or None (HOLD / VETOED).
-
-DTO conversion happens here so the API router stays thin and so the same
-shape works for both Phase 0 (in-memory store) and Phase 1 (Postgres).
-
-Phase 2 finale: optional ``decision_log`` + ``confidence_store`` kwargs
-enable the Reflection loop. The runtime writes one ``DecisionEntry`` per
-council pass and the Selector reads the current priors. Both default to
-None — the council runs identically without them; you opt in by passing a
-log instance (typically one-per-process in the API or one-per-CLI-invocation).
-"""
+"""Build one decision, record the audit trail and return the API result."""
 
 from __future__ import annotations
 
@@ -41,11 +27,7 @@ from trading_agents.state import CouncilState
 logger = logging.getLogger("agents.runtime")
 
 
-# Approval expiry. This is a SWING product (1-10 day holds) — a proposal at
-# market open should survive until the close, not die in 15 minutes while
-# the user is in a meeting (audit finding: cron proposals expired unseen).
-# Default: 21:00 UTC same day (≥ NYSE close year-round; EDT close is 20:00
-# UTC). Override with AGENT_APPROVAL_TTL_MINUTES for tests / intraday work.
+# Swing proposals expire at 21:00 UTC unless a shorter or longer TTL is configured.
 _MARKET_DAY_END_UTC = time(21, 0)
 
 
@@ -73,38 +55,12 @@ async def run_council(
     pacing_seconds: float = 0.0,
     instrument_preference: Literal["equity", "option"] | None = None,
 ) -> dict[str, Any]:
-    """Run the full council. Returns a result dict:
-
-    ``instrument_preference`` is the caller-facing surface for Phase A
-    options trading (e.g. a watchlist item's ``asset_class``): threaded
-    straight into ``CouncilState`` for ``strategy_fit_node`` to read, which
-    also requires ``ALLOW_OPTIONS`` before treating a run as options-
-    eligible — neither flag alone is enough. ``None``/``"equity"`` is the
-    only behavior this ever had before Phase A.
-
-    {
-        "proposal": <ApprovalProposalDto-shape, camelCase keys> | None,
-        "final_action": "BUY" | "SELL" | "HOLD" | "VETOED",
-        "risk_approved": bool,
-        "risk_reason": str,
-        "risk_veto_rule": str | None,
-        "regime": str | None,
-        "technical": {...} | None,
-        "fundamental": {...} | None,
-        "llm_mock": bool,
-        "decision_id": <id when decision_log was passed, else None>,
-    }
-    """
+    """Use the supplied feature source. The default is synthetic for offline runs."""
     mode = cast(Literal["quant", "hybrid", "research", "demo"], council_mode())
     if llm is None and mode != "quant":
         llm = LLM()
     llm_mock = bool(llm is not None and llm.mock and mode in ("research", "demo"))
-    # Generated BEFORE any LLM call in this pass — agent_decisions.id does not
-    # exist yet (it's assigned only after decision_log.record() below, which
-    # runs strictly after run_graph() completes). Every node's complete_json()
-    # call carries this so the cost ledger can correlate rows to this pass
-    # now and backfill the real decision id onto them afterwards. See
-    # trading_agents.cost_ledger.CostLedger.backfill_decision_id.
+    # Attribute costs by run ID until the decision row exists.
     council_run_id = str(uuid.uuid4())
     # Feature providers may be sync (synthetic) or async (real Alpaca/FRED
     # provider) — await when needed so callers don't care which they wired.

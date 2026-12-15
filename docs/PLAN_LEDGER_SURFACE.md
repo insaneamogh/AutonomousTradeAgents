@@ -204,5 +204,5 @@ only a real request proves it is gone.
 
 ---
 
-*Related: [`PLAN_NEXT.md`](PLAN_NEXT.md) · [`PLAN_AUTO_APPROVE.md`](PLAN_AUTO_APPROVE.md) ·
-[`HACKATHON.md`](HACKATHON.md) · [`../CLAUDE.md`](../CLAUDE.md)*
+*Related: [`PLAN_NEXT.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/PLAN_NEXT.md) · [`PLAN_AUTO_APPROVE.md`](PLAN_AUTO_APPROVE.md) ·
+[`HACKATHON.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/HACKATHON.md) · [`../CLAUDE.md`](../CLAUDE.md)*

@@ -234,5 +234,5 @@ otherwise only appear in production.
 
 ---
 
-*Related: [`PLAN_NEXT.md`](PLAN_NEXT.md) · [`PLAN_LEDGER_SURFACE.md`](PLAN_LEDGER_SURFACE.md) ·
+*Related: [`PLAN_NEXT.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/PLAN_NEXT.md) · [`PLAN_LEDGER_SURFACE.md`](PLAN_LEDGER_SURFACE.md) ·
 [`OPTIONS_PLAYBOOK.md`](OPTIONS_PLAYBOOK.md) · [`../CLAUDE.md`](../CLAUDE.md)*

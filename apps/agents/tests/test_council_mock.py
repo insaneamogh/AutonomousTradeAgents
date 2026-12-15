@@ -401,20 +401,7 @@ async def test_run_council_options_proposal_reaches_evaluate_option_and_is_appro
 
 
 async def test_analysts_run_concurrently() -> None:
-    """Technical/Fundamental/Macro must run as ONE concurrent hop, not
-    three sequential ones.
-
-    Mirrors ``test_agents_run_concurrently`` in ``test_options_agents.py``
-    exactly, and for the same reason: a sequential ``await tech();
-    await fund(); await macro()`` still satisfies a call-count assertion
-    while silently tripling wall-clock latency for any pass that runs all
-    three analysts — which, before this test existed, is exactly what
-    ``graph.py`` did (a plain ``for`` loop over the three node functions
-    in ``_run_linear``, and a technical -> fundamental -> macro conditional
-    chain of separate LangGraph nodes in ``_build_langgraph``). Asserting
-    on elapsed time is the only way to pin "actually concurrent" rather
-    than "eventually all awaited".
-    """
+    """Parallel calls should take roughly one network delay."""
     import asyncio
     import json
     import time
@@ -452,13 +439,7 @@ async def test_analysts_run_concurrently() -> None:
 
 
 async def test_analysts_parallel_merges_degraded_nodes_without_duplication() -> None:
-    """``_merge_analyst_results`` reconstructs the shared ``degraded_nodes``
-    list by hand (see ``graph.py``'s module docstring for why: LangGraph
-    forbids >1 writer to the same channel key per step, which is exactly
-    what three concurrently-run analysts would otherwise be). Pin that the
-    merge names EXACTLY the analysts whose OWN call degraded — not zero,
-    not all three, and not duplicated when more than one degrades.
-    """
+    """Each failing analyst is reported exactly once."""
     from trading_agents.graph import _run_analysts_parallel
     from trading_agents.llm import LLMResponse
 

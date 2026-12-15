@@ -14,9 +14,9 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
-from broker.types import OrderRequest, OrderType, Side
+from broker.types import OrderRequest, Side
 from engine.backtester.events import Bar
-from engine.backtester.strategies._utils import RollingAtr, make_coid, size_for_entry
+from engine.backtester.strategies._utils import RollingAtr, market_order, size_for_entry
 from engine.sizing import AtrSizingConfig
 
 
@@ -61,12 +61,12 @@ class Breakout:
                     fallback_qty=self.qty,
                 )
                 if buy_qty >= 1:
-                    orders.append(_order(bar, Side.BUY, buy_qty, self.name))
+                    orders.append(market_order(bar, Side.BUY, buy_qty, self.name))
                     self._long = True
                     self._held_qty = buy_qty
         elif self._long and len(self._lows) >= self.exit_window and bar.close < min(self._lows):
             if self._held_qty >= 1:
-                orders.append(_order(bar, Side.SELL, self._held_qty, self.name))
+                orders.append(market_order(bar, Side.SELL, self._held_qty, self.name))
             self._long = False
             self._held_qty = 0
 
@@ -74,13 +74,3 @@ class Breakout:
         self._highs.append(bar.high)
         self._lows.append(bar.low)
         return orders
-
-
-def _order(bar: Bar, side: Side, qty: int, strategy_name: str) -> OrderRequest:
-    return OrderRequest(
-        symbol=bar.symbol,
-        side=side,
-        qty=qty,
-        order_type=OrderType.MARKET,
-        client_order_id=make_coid(strategy_name, bar),
-    )

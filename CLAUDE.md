@@ -67,9 +67,9 @@ the three docs above, the newer doc wins.
 | I3 | [`docs/IMPL_CONTRACT_FUNNEL_UI.md`](docs/IMPL_CONTRACT_FUNNEL_UI.md) | The funnel view. **Highest demo value per hour.** ~5h |
 | I4 | [`docs/IMPL_REFUSAL_LEDGER.md`](docs/IMPL_REFUSAL_LEDGER.md) | Make the ledger show real dollars. ~6h |
 | I5 | [`docs/IMPL_DEMO_SESSION.md`](docs/IMPL_DEMO_SESSION.md) | Read-only judge link. ~4h |
-| 0 | [`docs/PLAN_NEXT.md`](docs/PLAN_NEXT.md) | What is left, plus product gaps found reviewing the live app. |
+| 0 | [`docs/PLAN_NEXT.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/PLAN_NEXT.md) | What is left, plus product gaps found reviewing the live app. |
 | 0d | [`docs/PLAN_MULTI_TENANT.md`](docs/PLAN_MULTI_TENANT.md) | **§1 is a live security issue.** Any judge who signs up is auto-attached to the operator's Alpaca account with write access. |
-| 0f | [`docs/PLAN_MCP_DEMO.md`](docs/PLAN_MCP_DEMO.md) | Alpaca's MCP server, read-only. **Still not consumed anywhere** — the CLI is what currently satisfies eligibility. |
+| 0f | [`docs/PLAN_MCP_DEMO.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/PLAN_MCP_DEMO.md) | Alpaca's MCP server, read-only. **Still not consumed anywhere** — the CLI is what currently satisfies eligibility. |
 | 1 | [`docs/PLAN_AGGRESSIVE_PROFILE.md`](docs/PLAN_AGGRESSIVE_PROFILE.md) | The reviewed wide profile. Live via `RISK_PROFILE=aggressive_paper`. |
 | 2 | [`docs/PLAN_EXIT_AGENT.md`](docs/PLAN_EXIT_AGENT.md) | Trailing ratchet + monotone LLM exit agent. Shipped. |
 | 4 | [`docs/PLAN_CANDLE_PATTERNS.md`](docs/PLAN_CANDLE_PATTERNS.md) | Candlestick detection feeding strategy fit + the chart. |
@@ -128,7 +128,7 @@ still open. If you ran out of budget mid-task, say exactly where you stopped.
 
 **Competing in the Alpaca AI Trading Agents Hackathon. Deadline: Fri Sep 4, 11:00 AM
 EDT.** Full brief, requirements, competitive landscape, and day plan:
-**[`docs/HACKATHON.md`](docs/HACKATHON.md) — read it before touching anything.**
+**[`docs/HACKATHON.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/HACKATHON.md) — read it before touching anything.**
 
 The 20-second version:
 

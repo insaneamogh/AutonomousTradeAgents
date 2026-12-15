@@ -89,7 +89,7 @@ from engine.options.entry_price import entry_limit_price
 from engine.options.selection import (
     ContractQuote,
     ContractSelectionInputs,
-    ContractSelectionResult,
+    funnel_block,
     select_contract,
 )
 from engine.options.sizing import OptionsSizingInputs, options_position_size
@@ -389,24 +389,6 @@ def draft_equity_proposal(
 # ─────────────────────────────────────────────────────────────────────
 
 
-def _funnel_block(selection: ContractSelectionResult) -> dict[str, Any]:
-    """The contract funnel, shaped for persistence.
-
-    ``select_contract`` is where MOST refusals happen — far more than the
-    risk engine — and every one of them used to be ``logger.info``'d and
-    discarded, because a HOLD writes ``proposal = None`` and nothing
-    downstream had anywhere to put it. This block rides in the decision's
-    ``reasoning`` JSONB (no schema change) so the machine's actual
-    narrowing is readable: 4,128 contracts -> 2,064 calls -> 1,843 in the
-    DTE window -> 130 in the delta band -> 3 liquid -> 1 bought.
-    """
-    return {
-        "counts": dict(selection.funnel_counts or {}),
-        "rejection_reason": selection.rejection_reason,
-        "selected_occ": selection.selected.occ_symbol if selection.selected else None,
-    }
-
-
 async def _draft_option_proposal(
     state: CouncilState,
     data: dict[str, Any],
@@ -463,7 +445,7 @@ async def _draft_option_proposal(
             "bear_case": str(data.get("bear_case", "")).strip(),
             # The funnel is the WHOLE explanation of this HOLD. Dropping it
             # here is what made "it just says HOLD with no reason" true.
-            "contract_funnel": _funnel_block(selection),
+            "contract_funnel": funnel_block(selection),
         }
 
     # Spot and realized vol ride on the leg for expected_move_below_breakeven,
@@ -507,7 +489,7 @@ async def _draft_option_proposal(
             ).strip(" |"),
             "bull_case": str(data.get("bull_case", "")).strip(),
             "bear_case": str(data.get("bear_case", "")).strip(),
-            "contract_funnel": _funnel_block(selection),
+            "contract_funnel": funnel_block(selection),
         }
 
     rationale = str(data.get("rationale", "")).strip()
@@ -523,7 +505,7 @@ async def _draft_option_proposal(
         **state,
         # Persisted on the SUCCESS path too: "we looked at 4,128 contracts
         # and bought this one" is the sentence, and it needs the 4,128.
-        "contract_funnel": _funnel_block(selection),
+        "contract_funnel": funnel_block(selection),
         "proposal": {
             "strategy": strategy_id,
             # Always "BUY" — Phase A only ever buys a call or a put to open
@@ -624,7 +606,7 @@ async def _fetch_option_candidates(
     mirroring ``engine.features.provider.AlpacaAssetInfoProvider.fetch``'s
     own lazy-import-a-broker-call convention — importing ``drafter.py``
     never fails because of it), independently unit-testable there without
-    any LangGraph/LLM scaffolding. A missing/failing chain fetch degrades
+    any model scaffolding. A missing/failing chain fetch degrades
     to zero candidates (which ``select_contract`` turns into a named
     ``no_candidates`` HOLD) rather than crashing the council run or
     silently falling back to equity sizing.

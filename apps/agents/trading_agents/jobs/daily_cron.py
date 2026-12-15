@@ -1,36 +1,4 @@
-"""Daily council cron — runs the agent council across a watchlist.
-
-Phase 4 paper-trading kickoff. PLAN.md §11 calls for daily decisions
-across a small watchlist (start with 10 names: SPY, QQQ, AAPL, NVDA,
-MSFT, GOOG, AMZN, META, TSLA, JPM). This script is the entry point.
-
-Idempotency:
-  - One ``DecisionEntry`` per (user, date_utc, symbol).
-  - Re-runs within the same day are a no-op for symbols already
-    decided that day. This makes the script safe for both
-    cron-on-clock scheduling AND ad-hoc operator-fired retries.
-
-In production this is invoked by ``CouncilScheduler``
-(``apps/api/app/services/council/scheduler.py``), an in-process asyncio
-background task started from the FastAPI lifespan — not an external
-cron. It's off by default (``COUNCIL_SCHEDULER_ENABLED=0``); once
-enabled it runs a baseline sweep of the full watchlist at fixed times
-(``COUNCIL_SCAN_TIMES_UTC``) plus an optional trigger loop
-(``SCANNER_ENABLED=1``) that wakes the council only when a cheap
-deterministic scan trips a named rule. See that module's docstring for
-the full config surface.
-
-This script itself remains useful for manual/ad-hoc runs. See
-``docs/README.md`` for deploy + operational context.
-
-Usage:
-
-    PYTHONPATH=apps/agents:packages/engine:packages/broker:apps/api \\
-    USE_POSTGRES=1 \\
-    uv run python -m trading_agents.jobs.daily_cron \\
-        --user-id 00000000-0000-0000-0000-000000000001 \\
-        --watchlist SPY,QQQ,AAPL,NVDA,MSFT,GOOG,AMZN,META,TSLA,JPM
-"""
+"""Score a watchlist for the API scheduler or CLI and run eligible decisions."""
 
 from __future__ import annotations
 
@@ -198,219 +166,50 @@ def _options_rescan_cooldown_minutes() -> int:
     return max(0, value)
 
 
-_DEFAULT_MAX_DAILY_LLM_SPEND_USD = 3.0
-"""Hard ceiling, real dollars off ``trading_agents.cost_ledger``, on
-Anthropic spend SINCE MIDNIGHT UTC TODAY — a calendar day, not a rolling
-24h window. Once crossed, every remaining LLM-eligible candidate HOLDs
-uncosted until UTC midnight rolls the window over — checked LIVE right
-before each one actually runs (not just once at the top of a sweep), so
-it can trip PARTWAY through a sweep that started under budget.
-
-Deliberately calendar-day, not rolling-24h: a rolling window would keep
-counting a historical spike (e.g. today's 638-call, ~$10 drain) against
-the ceiling for a full 24 hours after it happened — so an operator who
-tops up credits at 19:00 UTC expecting to resume soon would find every
-candidate still HOLDing uncosted until ~19:00 UTC the NEXT day, long
-after the real Anthropic balance was healthy again. Midnight UTC is also
-comfortably before the 13:30 UTC US market open, so "today's budget"
-still means the whole trading day.
-
-$3.00 is derived from the account's own numbers, not guessed: a $10
-top-up meant to last the ~3 remaining contest days (docs/HACKATHON.md)
-divides to ~$3.33/day, rounded down for margin.
-
-Known gap: ``InMemoryCostLedger`` (the fallback when Postgres is
-unreachable) resets on every process restart, and a redeploy IS a process
-restart — so this can only bound spend within one continuously-running
-process's view of "since midnight," not truly cross-restart. Say so
-plainly rather than overclaiming "cannot exceed $3/day" — that is what
-``MAX_LLM_SYMBOLS_PER_SWEEP`` below is for: it does not depend on the
-ledger at all, so it still bounds a single sweep's worst case even right
-after the ledger's memory has been reset.
-"""
-
-
 def _seconds_since_midnight_utc() -> timedelta:
-    """How far into today (UTC) we are, for a calendar-day spend window —
-    see ``_DEFAULT_MAX_DAILY_LLM_SPEND_USD`` for why this is midnight-UTC
-    rather than a rolling 24h lookback."""
     now = datetime.now(UTC)
     return now - datetime.combine(now.date(), time.min, tzinfo=UTC)
 
-_DEFAULT_MAX_LLM_SYMBOLS_PER_SWEEP = 15
-"""Ledger-independent hard cap: at most this many symbols may clear
-``strategy_fit`` and reach a real LLM call in ONE call to ``main()`` —
-regardless of how many the watchlist holds or how many clear
-``MIN_FIT_TO_TRADE``.
 
-Before this existed, a baseline sweep had NO ceiling of its own (unlike
-the trigger loop's ``SCANNER_MAX_COUNCIL_RUNS``): ``strategy_fit`` blocked
-symbols with no real setup, but on a trending day most of the rest
-cleared the floor and EVERY one of them got a full paid council pass.
-That is what spent the entire $10 Anthropic balance in one ~90-minute
-sweep on 2026-09-01 (638 real LLM calls, confirmed live in Railway logs)
-once the watchlist had grown to 123+ symbols.
-
-Ranked, not first-N-in-watchlist-order: ``_score_candidates_for_sweep``
-runs strategy_fit's own scoring (zero LLM cost) for every symbol first,
-so the admitted set is the BEST-scoring setups this sweep found, not
-whichever symbols happen to sort alphabetically first.
-"""
-
-
-def _max_daily_llm_spend_usd() -> float:
-    raw = os.environ.get("MAX_DAILY_LLM_SPEND_USD", "").strip()
-    if not raw:
-        return _DEFAULT_MAX_DAILY_LLM_SPEND_USD
+def _positive_limit(name: str, default: int) -> int:
     try:
-        value = float(raw)
+        value = int(os.environ.get(name, "").strip() or default)
     except ValueError:
-        log.warning(
-            "ignoring malformed MAX_DAILY_LLM_SPEND_USD=%r — keeping $%.2f",
-            raw, _DEFAULT_MAX_DAILY_LLM_SPEND_USD,
-        )
-        return _DEFAULT_MAX_DAILY_LLM_SPEND_USD
-    return value if value >= 0 else _DEFAULT_MAX_DAILY_LLM_SPEND_USD
-
-
-_DEFAULT_MAX_LLM_SYMBOLS_PER_DAY = 20
-"""Ledger-backed hard cap on paid council passes per UTC DAY, across every
-caller — the ceiling ``MAX_LLM_SYMBOLS_PER_SWEEP`` cannot provide.
-
-The gap this closes, measured 2026-09-01: the per-SWEEP cap is re-armed on
-every call to ``main()``, and the trigger loop calls ``main()`` every
-``SCANNER_INTERVAL_MINUTES`` (2 at the time). So "15 per sweep" was really
-"15 every two minutes" — 450/hour of headroom — and the only thing
-actually standing between that and the credit balance was
-``MAX_DAILY_LLM_SPEND_USD``. The afternoon ran **267 paid council passes
-across 134 distinct symbols** before the balance hit zero.
-
-Counted in RUNS, not dollars, because that is the unit the operator
-reasons about ("debate at most 10-20 symbols a day") and because it holds
-even when the dollar ledger cannot be trusted — see
-``_DEFAULT_MAX_DAILY_LLM_SPEND_USD``'s note about the in-memory fallback
-resetting on redeploy. The two gates are deliberately independent: this
-one bounds VOLUME, that one bounds COST, and either alone stops a runaway.
-
-Deterministic work is unaffected. ``strategy_fit`` still scores every
-symbol on the watchlist for free, and a symbol that would HOLD anyway
-never counts against this budget — only passes that actually reach a paid
-model call do. That is the whole shape the operator asked for: screen
-everything with maths, debate only the best handful.
-"""
-
-
-_DEFAULT_MAX_LLM_SYMBOLS_PER_HOUR = 4
-"""Paces ``MAX_LLM_SYMBOLS_PER_DAY`` across the session instead of letting
-it burn at the open.
-
-A daily cap alone is first-come-first-served: the trigger loop runs every
-``SCANNER_INTERVAL_MINUTES``, so 20 paid passes would be spent within
-~15 minutes of the 13:30 UTC open and the desk would then HOLD everything
-uncosted for the remaining six hours. That is the same failure the daily
-cap was added to prevent, re-expressed in symbols instead of dollars — and
-it is worse than it sounds, because the best setups of a session are not
-reliably its first ones.
-
-4/hour x the ~6.5h US session is ~26, so the DAILY cap (20) stays the
-binding constraint over a full day while this one stops any single hour
-from consuming it. Both are enforced; neither replaces the other.
-"""
+        log.warning("ignoring malformed %s — keeping %d", name, default)
+        return default
+    return value if value >= 1 else default
 
 
 def _max_llm_symbols_per_hour() -> int:
-    raw = os.environ.get("MAX_LLM_SYMBOLS_PER_HOUR", "").strip()
-    if not raw:
-        return _DEFAULT_MAX_LLM_SYMBOLS_PER_HOUR
-    try:
-        value = int(raw)
-    except ValueError:
-        log.warning(
-            "ignoring malformed MAX_LLM_SYMBOLS_PER_HOUR=%r — keeping %d",
-            raw, _DEFAULT_MAX_LLM_SYMBOLS_PER_HOUR,
-        )
-        return _DEFAULT_MAX_LLM_SYMBOLS_PER_HOUR
-    return value if value >= 1 else _DEFAULT_MAX_LLM_SYMBOLS_PER_HOUR
-
-
-_DEFAULT_MIN_LLM_SCORE = 0.0
-"""Deterministic strategy-fit score a symbol must clear before it may
-consume a PAID council pass. 0.0 = off, which is the default.
-
-Distinct from ``strategies.fit.MIN_FIT_TO_TRADE`` (0.45), which asks "is
-this tradeable at all" — a symbol below that already scores ``None`` here
-and never reaches an LLM. This asks the different question "is this good
-enough to spend money on", and exists because the day/hour caps are
-first-come-first-served ACROSS sweeps: the scanner runs every 2 minutes,
-so a mediocre setup at 14:02 can consume an hourly slot that a much
-better one at 14:40 then cannot have. A floor is the cheap, deterministic
-way to stop that, and it is exactly the "only fire when something good
-comes up" gate the scanner is supposed to have.
-
-Defaults to OFF, and **measurement now says it probably cannot be turned
-on usefully** — read this before reaching for it.
-
-``apps/agents/tests/eval`` measured the score distribution on 2026-09-02
-across 300 symbols from the repo's own synthetic feature generator:
-every symbol that clears ``MIN_FIT_TO_TRADE`` scores between **0.6075
-and 0.6107** — 18 distinct values inside a 0.3% band. There is a cliff
-between 0.60 and 0.65 and nothing inside it, so any floor set here either
-admits every passing candidate or none of them. It is a switch, not a
-dial.
-
-That is measured on SYNTHETIC features, which are derived from one hash
-seed per symbol and are low-variance by construction, so the real
-distribution may be wider — but it is unmeasured, and setting this on
-unmeasured data is the exact mistake this repo keeps writing post-mortems
-about. Run ``tests/eval/run_eval.py`` against the live feature provider
-first; if the spread is still ~0.003, this knob is the wrong tool and the
-right fix is a scoring signal with real dynamic range.
-"""
-
-
-def _min_llm_score() -> float:
-    raw = os.environ.get("MIN_LLM_SCORE", "").strip()
-    if not raw:
-        return _DEFAULT_MIN_LLM_SCORE
-    try:
-        value = float(raw)
-    except ValueError:
-        log.warning(
-            "ignoring malformed MIN_LLM_SCORE=%r — keeping %.2f",
-            raw, _DEFAULT_MIN_LLM_SCORE,
-        )
-        return _DEFAULT_MIN_LLM_SCORE
-    return value if 0.0 <= value <= 1.0 else _DEFAULT_MIN_LLM_SCORE
+    return _positive_limit("MAX_LLM_SYMBOLS_PER_HOUR", 4)
 
 
 def _max_llm_symbols_per_day() -> int:
-    raw = os.environ.get("MAX_LLM_SYMBOLS_PER_DAY", "").strip()
-    if not raw:
-        return _DEFAULT_MAX_LLM_SYMBOLS_PER_DAY
-    try:
-        value = int(raw)
-    except ValueError:
-        log.warning(
-            "ignoring malformed MAX_LLM_SYMBOLS_PER_DAY=%r — keeping %d",
-            raw, _DEFAULT_MAX_LLM_SYMBOLS_PER_DAY,
-        )
-        return _DEFAULT_MAX_LLM_SYMBOLS_PER_DAY
-    return value if value >= 1 else _DEFAULT_MAX_LLM_SYMBOLS_PER_DAY
+    return _positive_limit("MAX_LLM_SYMBOLS_PER_DAY", 20)
 
 
 def _max_llm_symbols_per_sweep() -> int:
-    raw = os.environ.get("MAX_LLM_SYMBOLS_PER_SWEEP", "").strip()
-    if not raw:
-        return _DEFAULT_MAX_LLM_SYMBOLS_PER_SWEEP
+    return _positive_limit("MAX_LLM_SYMBOLS_PER_SWEEP", 15)
+
+
+def _max_daily_llm_spend_usd() -> float:
+    """The dollar cap resets at midnight UTC. Zero disables paid calls."""
+    default = 3.0
     try:
-        value = int(raw)
+        value = float(os.environ.get("MAX_DAILY_LLM_SPEND_USD", "").strip() or default)
     except ValueError:
-        log.warning(
-            "ignoring malformed MAX_LLM_SYMBOLS_PER_SWEEP=%r — keeping %d",
-            raw, _DEFAULT_MAX_LLM_SYMBOLS_PER_SWEEP,
-        )
-        return _DEFAULT_MAX_LLM_SYMBOLS_PER_SWEEP
-    return value if value >= 1 else _DEFAULT_MAX_LLM_SYMBOLS_PER_SWEEP
+        log.warning("ignoring malformed MAX_DAILY_LLM_SPEND_USD — keeping $%.2f", default)
+        return default
+    return value if value >= 0 else default
+
+
+def _min_llm_score() -> float:
+    try:
+        value = float(os.environ.get("MIN_LLM_SCORE", "").strip() or 0)
+    except ValueError:
+        log.warning("ignoring malformed MIN_LLM_SCORE — keeping 0")
+        return 0.0
+    return value if 0 <= value <= 1 else 0.0
 
 
 async def _prefetch_bars_for(feature_provider: Any, watchlist: list[str]) -> None:
@@ -714,63 +513,10 @@ async def main(
     feature_provider: Any = None,
     equity_prices: Any = None,
 ) -> int:
-    """Run the council across ``watchlist``. Returns a process exit code.
+    """Score before spending. Return a process exit code.
 
-    ``market`` ("US" / "IN") picks the trading calendar the run is gated on,
-    and only that market's symbols are run.
-
-    ``on_sweep_scored``, like ``scan_context``/``instrument_by_symbol``
-    above, is optional and additive — every existing caller that omits it
-    keeps working untouched. When given, it is called at most once, after
-    a real sweep actually ran (never on the calendar-gate or
-    REQUIRE-flag early returns, since there is no tally yet at either),
-    with a ``SweepTally`` the caller can retain — ``CouncilScheduler``
-    uses this to power the Insights "symbol scan funnel" view. Wrapped in
-    try/except here so a broken recorder can never fail the cron, the
-    same convention this function already uses for ``_notify_proposal``/
-    the ghost-eval pass/the reflection pass/the trace flush below.
-
-    ``scan_context`` is set by the continuous scanner: a triggered pass
-    covers only the symbols that tripped a deterministic rule and forwards
-    the rule identifiers to the analysts. A scheduled full sweep passes
-    None and behaves exactly as before.
-
-    ``instrument_by_symbol`` maps a symbol to its watchlist ``asset_class``
-    ("equity" | "option"); anything absent defaults to equity. Threaded as a
-    side mapping rather than by changing ``watchlist``'s element type,
-    exactly like ``scan_context`` above — every existing caller that passes
-    a plain ``list[str]`` keeps working untouched.
-
-    **Deterministic pre-pass, then a budget-gated paid pass.** Before any
-    LLM is spent, every symbol is scored via the same zero-cost
-    ``best_strategy`` call ``strategy_fit_node`` itself uses (see
-    ``_score_candidates_for_sweep``). A symbol that would legitimately
-    HOLD always runs (costs nothing). Among the rest, only the top
-    ``MAX_LLM_SYMBOLS_PER_SWEEP`` by score are admitted to the real
-    (paid) path, and even an admitted symbol HOLDs uncosted once
-    ``MAX_DAILY_LLM_SPEND_USD`` (real dollars, since midnight UTC) is
-    reached — checked live, so it can trip mid-sweep. Neither gate is
-    bypassed by ``force``: that flag overrides ONLY the dedup check
-    below, on purpose — see the 2026-09-01 credit-exhaustion post-mortem
-    (fable5findings.md) for why a budget escape hatch must not ride
-    along with the operator's rerun flag.
-
-    ``force`` and ``skip_calendar_gate`` are deliberately independent
-    knobs, not two spellings of the same thing:
-
-    - ``force`` is the operator's "run it anyway" — it bypasses BOTH the
-      market-calendar gate below AND the per-(user, symbol, day) dedup
-      check in ``_run_one``. That is the CLI/human-operator contract
-      (``--force``: "rerun this symbol right now, I know it already ran")
-      and it must keep bypassing dedup.
-    - ``skip_calendar_gate`` bypasses ONLY the calendar gate, for a caller
-      that has already established the market is open by other means (the
-      scanner's trigger loop checks ``ScanResult.market_open`` itself) and
-      just wants this redundant check skipped. It does NOT touch the dedup
-      check — a symbol already decided today, whether by the baseline
-      sweep or an earlier trigger, is still suppressed. That is what keeps
-      the once-per-symbol-per-day cap ``engine.scanner.cooldown``'s
-      docstring promises true regardless of which loop woke the council.
+    The scanner can skip a redundant calendar check. Only force also
+    bypasses deduplication. Spending limits apply in both cases.
     """
     log.info(
         "daily cron start — user=%s symbols=%s use_postgres=%s triggered=%s",

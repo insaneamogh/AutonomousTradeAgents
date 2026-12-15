@@ -24,56 +24,18 @@ class Model:
     HAIKU = "claude-haiku-4-5-20251001"
 
 
-# ── Provider routing ──────────────────────────────────────────────────
-#
-# The council's Sonnet calls were 88% of this account's LLM spend ($9.49
-# of $10.74), which is what made the operator pull the API key and stop
-# the desk. Z.ai serves an ANTHROPIC-COMPATIBLE endpoint, so GLM is a
-# base-URL swap rather than a second client: the SDK, the tool-calling
-# shape and every caller stay exactly as they are.
-#
-# Deliberately opt-in and deliberately per-tier. The council's job is
-# judgement, and a cheaper model that abstains more or reasons worse
-# costs far more in bad trades than it saves in tokens — so this exists
-# to be A/B'd against the metrics we now have (abstain rate, directional
-# accuracy, MFE), not to be flipped on and forgotten.
-
+# GLM uses the Anthropic protocol with a different base URL and model IDs.
 _GLM_BASE_URL = "https://api.z.ai/api/anthropic"
 
 _JEV_MODEL = jev.MODEL
-"""TypeSafe Jev, imported rather than restated — the first version of
-this file hardcoded "jev-1.13" while the real id is "jev-1.13.0", so the
-cost ledger had no price row for it and would have billed Jev at
-Sonnet's rate (CLAUDE.md §4.4 — the same number in two places).
-
-**Not a chat model** — it answers typed questions and
-returns typed answers, and generates no prose at all. It therefore cannot
-serve `complete()` or `complete_with_tools()`, only the structured
-`decide()` path (see `trading_agents.jev`). Routing to it for a prose or
-tool call falls back to mock rather than silently returning nothing."""
 
 _GLM_MODEL_MAP: dict[str, str] = {
     Model.OPUS: "glm-5.3",
     Model.SONNET: "glm-5.3",
     Model.HAIKU: "glm-5.3-flash",
 }
-"""Claude tier -> GLM model. Mapped by TIER, not by name, so a caller
-asking for `Model.SONNET` keeps asking for "the reasoning tier" and this
-table decides what serves it.
 
-Current Z.ai generation as of 2026-09-23 (docs.z.ai pricing): glm-5.3 at
-$1.40/$4.40 per M for reasoning, glm-5.3-flash at $0.15/$0.50 for the fast
-tier. Every default here MUST have a `cost_ledger._PRICES` row —
-`test_every_default_glm_tier_is_priced` fails otherwise, because an
-unpriced id is billed at Sonnet rates and the $3/day cap trips on spend
-that never happened.
-
-These are DEFAULTS, overridable per tier from the environment (below).
-Z.ai revs GLM faster than we deploy, and a model id going stale must be a
-Railway variable change, not a code change and a redeploy. Point a tier at
-a model with no price row and the ledger warns that it is billing it at
-Sonnet rates until a row is added."""
-
+# Every default tier needs a matching cost_ledger price.
 _GLM_TIER_ENV = {
     Model.OPUS: "GLM_MODEL_OPUS",
     Model.SONNET: "GLM_MODEL_SONNET",
@@ -88,18 +50,12 @@ _KEY_ENV = {
     "gemini": "GEMINI_API_KEY",
     "jev": "TYPESAFE_API_KEY",
 }
-"""Each provider reads its OWN key. Two reasons, both load-bearing:
-selecting a provider must never spend a different provider's key, and the
-cheaper providers must be reachable WITHOUT restoring the Anthropic key —
-which is the situation we are actually in, since it was removed on
-2026-09-11 to stop the spend."""
 
 
 def _key_for_provider(provider: str) -> str:
     if provider == "glm":
         return (
-            os.environ.get("GLM_API_KEY", "").strip()
-            or os.environ.get("ZAI_API_KEY", "").strip()
+            os.environ.get("GLM_API_KEY", "").strip() or os.environ.get("ZAI_API_KEY", "").strip()
         )
     return os.environ.get(_KEY_ENV.get(provider, "ANTHROPIC_API_KEY"), "").strip()
 
@@ -241,7 +197,9 @@ class _FallbackBreaker:
         log = logger.warning if first else logger.info
         log(
             "LLM primary unreachable (%s) - serving from %s for the next %.0fs",
-            reason, fallback_model(), _fallback_cooldown_s(),
+            reason,
+            fallback_model(),
+            _fallback_cooldown_s(),
         )
 
     def close(self) -> None:
@@ -279,8 +237,13 @@ def reset_fallback_for_tests() -> None:
 # ── Request shape by model generation ─────────────────────────────────
 
 _NO_SAMPLING_PREFIXES = (
-    "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5",
-    "claude-sonnet-5", "claude-haiku-5", "claude-fable", "claude-mythos",
+    "claude-opus-4-7",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-haiku-5",
+    "claude-fable",
+    "claude-mythos",
 )
 """Claude models that answer a non-default ``temperature`` with a 400.
 This file used to send ``temperature=0.0`` to every model, which made
@@ -288,9 +251,12 @@ This file used to send ``temperature=0.0`` to every model, which made
 Anthropic provider, and would have failed every call on the fallback."""
 
 _NO_FORCED_TOOL_PREFIXES = (
-    "claude-sonnet-5-5", "claude-opus-5-5",
-    "claude-fable-5-1", "claude-fable-5-2",
-    "claude-mythos-5-1", "claude-mythos-5-2",
+    "claude-sonnet-5-5",
+    "claude-opus-5-5",
+    "claude-fable-5-1",
+    "claude-fable-5-2",
+    "claude-mythos-5-1",
+    "claude-mythos-5-2",
 )
 """Claude models that reject ``tool_choice`` of type ``any`` or ``tool``."""
 
@@ -300,9 +266,7 @@ def _effort() -> str:
     return raw if raw in _EFFORT_LEVELS else "medium"
 
 
-def request_shape(
-    wire_model: str, *, tool_choice: dict[str, Any] | None = None
-) -> dict[str, Any]:
+def request_shape(wire_model: str, *, tool_choice: dict[str, Any] | None = None) -> dict[str, Any]:
     """The request fields that depend on which model serves the call.
 
     One function because the primary and the fallback can be different
@@ -334,7 +298,8 @@ def request_shape(
         if forced and wire_model.startswith(_NO_FORCED_TOOL_PREFIXES):
             logger.warning(
                 "%s rejects a forced tool_choice - sending auto; the caller "
-                "must check that the tool was actually called", wire_model,
+                "must check that the tool was actually called",
+                wire_model,
             )
             tool_choice = {"type": "auto"}
         shape["tool_choice"] = tool_choice
@@ -461,8 +426,14 @@ def _extract_blocks(msg: Any) -> tuple[str, tuple[ToolCall, ...]]:
         if btype == "text":
             texts.append(block.text)
         elif btype == "tool_use":
-            calls.append(ToolCall(id=block.id, name=block.name, input=dict(block.input or {}),
-                                  extra_content=getattr(block, "extra_content", None)))
+            calls.append(
+                ToolCall(
+                    id=block.id,
+                    name=block.name,
+                    input=dict(block.input or {}),
+                    extra_content=getattr(block, "extra_content", None),
+                )
+            )
     return "\n".join(texts), tuple(calls)
 
 
@@ -474,7 +445,9 @@ class LLM:
 
     # Values ops teams leave as stand-ins. A non-empty placeholder must mean
     # MOCK, not "attempt real calls and 401 on every council node".
-    _PLACEHOLDER_KEYS = frozenset({"replace_me", "changeme", "change_me", "placeholder", "todo", "xxx"})
+    _PLACEHOLDER_KEYS = frozenset(
+        {"replace_me", "changeme", "change_me", "placeholder", "todo", "xxx"}
+    )
 
     def __init__(self, api_key: str | None = None) -> None:
         self._explicit = bool(api_key)
@@ -495,7 +468,8 @@ class LLM:
             logger.warning(
                 "%s is the placeholder %r — treating as unset (MOCK mode). "
                 "Set a real key to enable live council reasoning.",
-                self._key_env_name, self._api_key,
+                self._key_env_name,
+                self._api_key,
             )
             self._api_key = None
         self._mock = not self._api_key
@@ -508,15 +482,15 @@ class LLM:
         if self._mock:
             # Production guard: a misconfigured box must FAIL, not silently
             # emit canned MOCK theses into a real user's approval inbox.
-            if council_mode() != "quant" and (env_flag("AGENTS_REQUIRE_REAL_LLM") or council_mode() != "demo"):
+            if council_mode() != "quant" and (
+                env_flag("AGENTS_REQUIRE_REAL_LLM") or council_mode() != "demo"
+            ):
                 raise RuntimeError(
                     "AGENTS_REQUIRE_REAL_LLM=1 but the LLM resolved to MOCK mode "
                     f"({self._key_env_name} missing/blank or SDK not installed). "
                     "Refusing to run the council on canned responses."
                 )
-            logger.warning(
-                "LLM in MOCK mode (no %s)", self._key_env_name
-            )
+            logger.warning("LLM in MOCK mode (no %s)", self._key_env_name)
 
         # Fallback, GLM only (see FALLBACK_MODEL). Armed by the presence of
         # an Anthropic key, never by its absence: with no key a GLM failure
@@ -554,6 +528,7 @@ class LLM:
     def _get_client(self) -> Any:
         if self._client is None:
             from anthropic import AsyncAnthropic
+
             # Explicit timeout: a hung API call must never hang the council.
             # The SDK retries transient failures itself (max_retries).
             # `base_url` is the whole GLM integration: Z.ai speaks the
@@ -567,9 +542,9 @@ class LLM:
                 "max_retries": 2,
             }
             if self._provider == "glm":
-                kwargs["base_url"] = os.environ.get(
-                    "GLM_BASE_URL", _GLM_BASE_URL
-                ).strip() or _GLM_BASE_URL
+                kwargs["base_url"] = (
+                    os.environ.get("GLM_BASE_URL", _GLM_BASE_URL).strip() or _GLM_BASE_URL
+                )
                 # Z.ai documents its Anthropic-compatible endpoint with
                 # ANTHROPIC_AUTH_TOKEN, i.e. `Authorization: Bearer`, while
                 # `api_key` alone makes the SDK send only `X-Api-Key`. With
@@ -631,7 +606,9 @@ class LLM:
             from trading_agents.chat_transport import send_chat
             from trading_agents.cost_ledger import infer_role_from_system_prompt
 
-            role = task or infer_role_from_system_prompt(system_blocks[0]["text"] if system_blocks else "")
+            role = task or infer_role_from_system_prompt(
+                system_blocks[0]["text"] if system_blocks else ""
+            )
             routes = [self._provider] if self._explicit else routing.for_task(role)
             failed_routes = []
             for provider in routes:
@@ -641,14 +618,23 @@ class LLM:
                 wire = resolve_model(model, provider=provider)
                 payload = build(wire)
                 if provider == "anthropic" and any(
-                    "extra_content" in b for m in messages if isinstance(m["content"], list)
+                    "extra_content" in b
+                    for m in messages
+                    if isinstance(m["content"], list)
                     for b in m["content"]
                 ):
                     # Gemini signatures are private to Gemini.
                     payload["messages"] = [
-                        {**m, "content": [{k: v for k, v in b.items() if k != "extra_content"}
-                                         for b in m["content"]]}
-                        if isinstance(m["content"], list) else m for m in messages
+                        {
+                            **m,
+                            "content": [
+                                {k: v for k, v in b.items() if k != "extra_content"}
+                                for b in m["content"]
+                            ],
+                        }
+                        if isinstance(m["content"], list)
+                        else m
+                        for m in messages
                     ]
                 if provider != "anthropic":
                     await budget.reserve(wire, payload, max_tokens)
@@ -659,14 +645,20 @@ class LLM:
                         else:
                             from anthropic import AsyncAnthropic
 
-                            client = AsyncAnthropic(api_key=key, max_retries=0,
-                                                    timeout=float(os.getenv("LLM_TIMEOUT_SECONDS", "60")))
+                            client = AsyncAnthropic(
+                                api_key=key,
+                                max_retries=0,
+                                timeout=float(os.getenv("LLM_TIMEOUT_SECONDS", "60")),
+                            )
                         msg = await budget.send(client, **payload)
                     else:
                         msg = await send_chat(provider, key, wire, payload)
                 except Exception as exc:
                     code = getattr(exc, "status_code", None)
-                    if code is None and type(exc).__name__ in ("APIConnectionError", "APITimeoutError"):
+                    if code is None and type(exc).__name__ in (
+                        "APIConnectionError",
+                        "APITimeoutError",
+                    ):
                         code = 503
                     if code is None:
                         raise
@@ -676,7 +668,9 @@ class LLM:
                         raise RuntimeError(f"{provider} rejected request ({code})") from None
                     headers = getattr(getattr(exc, "response", None), "headers", {})
                     try:
-                        delay = float(headers.get("retry-after") or getattr(exc, "retry_after", 0) or 0)
+                        delay = float(
+                            headers.get("retry-after") or getattr(exc, "retry_after", 0) or 0
+                        )
                     except (ValueError, TypeError):
                         delay = 0
                     failed_routes.append(f"{provider} ({code})")
@@ -726,7 +720,8 @@ class LLM:
             # caller abstains exactly as it would have without a fallback.
             logger.error(
                 "LLM fallback %s also failed (%s) - the caller will abstain",
-                wire_model, type(fb_exc).__name__,
+                wire_model,
+                type(fb_exc).__name__,
             )
             if cause is not None:
                 raise fb_exc from cause
@@ -734,9 +729,7 @@ class LLM:
         _breaker.served += 1
         return msg, wire_model, "anthropic"
 
-    def _response_from(
-        self, msg: Any, *, wire_model: str, served_by: str
-    ) -> LLMResponse:
+    def _response_from(self, msg: Any, *, wire_model: str, served_by: str) -> LLMResponse:
         text, tool_calls = _extract_blocks(msg)
         usage = getattr(msg, "usage", None)
         stop_reason = getattr(msg, "stop_reason", None)
@@ -749,7 +742,8 @@ class LLM:
             logger.warning(
                 "%s declined the request (stop_reason=refusal, category=%s) - "
                 "the caller will abstain",
-                wire_model, getattr(details, "category", None),
+                wire_model,
+                getattr(details, "category", None),
             )
         return LLMResponse(
             text=text,
@@ -778,51 +772,17 @@ class LLM:
         agent_decision_id: str | None = None,
         user_id: str | None = None,
     ) -> LLMResponse:
-        # ``council_run_id`` / ``agent_decision_id`` / ``user_id`` are optional
-        # passthrough correlators for the cost ledger (cost_ledger.LedgerEntry)
-        # — purely additive, every existing call site is unaffected. In
-        # practice a caller inside a live council pass only ever has
-        # ``council_run_id`` + ``user_id`` on hand: the real decision id does
-        # not exist until strictly after every LLM call in the pass completes
-        # (see runtime.run_council). ``agent_decision_id`` is wired through
-        # end to end for symmetry / any future direct-attribution caller, but
-        # must never carry a live, not-yet-persisted decision id —
-        # llm_calls.agent_decision_id has a real (non-deferrable) FK, and
-        # writing one before the row exists reintroduces the exact
-        # ForeignKeyViolation this design avoids.
-        if self._mock:
-            resp = _mock_response(system=system, user=user, model=model)
-            await _record_to_ledger(
-                system,
-                resp,
-                is_mock=True,
-                council_run_id=council_run_id,
-                agent_decision_id=agent_decision_id,
-                user_id=user_id,
-            )
-            return resp
-
-        system_blocks: list[dict[str, Any]] = [{"type": "text", "text": system}]
-        if cache_system:
-            system_blocks[0]["cache_control"] = {"type": "ephemeral"}
-
-        msg, wire_model, served_by = await self._create(
+        return await self._turn(
+            system=system,
+            messages=[{"role": "user", "content": user}],
             model=model,
             max_tokens=max_tokens,
-            system_blocks=system_blocks,
+            cache_system=cache_system,
             task=task,
-            messages=[{"role": "user", "content": user}],
-        )
-        resp = self._response_from(msg, wire_model=wire_model, served_by=served_by)
-        await _record_to_ledger(
-            system,
-            resp,
-            is_mock=False,
             council_run_id=council_run_id,
             agent_decision_id=agent_decision_id,
             user_id=user_id,
         )
-        return resp
 
     @budget.metered
     async def complete_tools(
@@ -839,48 +799,56 @@ class LLM:
         agent_decision_id: str | None = None,
         user_id: str | None = None,
     ) -> LLMResponse:
-        """One tool-enabled turn. The LOOP lives in the caller, not here —
-        this method is a single request/response so the caller owns how
-        many rounds it is willing to pay for (see ``llm_loop.run_tool_loop``).
-
-        Unlike ``complete()``, ``messages`` is caller-supplied rather than
-        hardcoded to a single user turn — a tool loop needs to append the
-        assistant's ``tool_use`` turn and the following ``tool_result`` turn
-        onto the same list across rounds.
-        """
-        if self._mock:
-            # The mock is TEXT ONLY (see `_mock_response`) — it never emits
-            # a `tool_use` block. `run_tool_loop` terminates the round trip
-            # on "no tool calls"; a mock that emitted one would loop until
-            # `max_rounds` on every test that touches this path.
-            resp = _mock_response(system=system, user=_flatten(messages), model=model)
-            await _record_to_ledger(
-                system,
-                resp,
-                is_mock=True,
-                council_run_id=council_run_id,
-                agent_decision_id=agent_decision_id,
-                user_id=user_id,
-            )
-            return resp
-
-        system_blocks: list[dict[str, Any]] = [{"type": "text", "text": system}]
-        if cache_system:
-            system_blocks[0]["cache_control"] = {"type": "ephemeral"}
-
-        msg, wire_model, served_by = await self._create(
-            model=model,
-            max_tokens=max_tokens,
-            system_blocks=system_blocks,
+        """Send one tool turn. The caller controls how many rounds to run."""
+        return await self._turn(
+            system=system,
             messages=messages,
             tools=tools,
             tool_choice=tool_choice,
+            model=model,
+            max_tokens=max_tokens,
+            cache_system=cache_system,
+            council_run_id=council_run_id,
+            agent_decision_id=agent_decision_id,
+            user_id=user_id,
         )
-        resp = self._response_from(msg, wire_model=wire_model, served_by=served_by)
+
+    async def _turn(
+        self,
+        *,
+        system: str,
+        messages: list[dict[str, Any]],
+        model: str,
+        max_tokens: int,
+        cache_system: bool,
+        council_run_id: str | None,
+        agent_decision_id: str | None,
+        user_id: str | None,
+        task: str = "",
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: dict[str, Any] | None = None,
+    ) -> LLMResponse:
+        if self._mock:
+            resp = _mock_response(system=system, user=_flatten(messages), model=model)
+        else:
+            block: dict[str, Any] = {"type": "text", "text": system}
+            if cache_system:
+                block["cache_control"] = {"type": "ephemeral"}
+            msg, wire_model, served_by = await self._create(
+                model=model,
+                max_tokens=max_tokens,
+                system_blocks=[block],
+                task=task,
+                messages=messages,
+                tools=tools,
+                tool_choice=tool_choice,
+            )
+            resp = self._response_from(msg, wire_model=wire_model, served_by=served_by)
+
         await _record_to_ledger(
             system,
             resp,
-            is_mock=False,
+            is_mock=self._mock,
             council_run_id=council_run_id,
             agent_decision_id=agent_decision_id,
             user_id=user_id,
@@ -922,20 +890,27 @@ class LLM:
         if self._mock:
             resp = _mock_response(system=system, user=user, model=model)
             await _record_to_ledger(
-                system, resp, is_mock=True,
+                system,
+                resp,
+                is_mock=True,
                 council_run_id=council_run_id,
                 agent_decision_id=agent_decision_id,
                 user_id=user_id,
             )
             return Decision(
-                direction="neutral", conviction=0.0, confidence=0.0,
+                direction="neutral",
+                conviction=0.0,
+                confidence=0.0,
                 thesis="MOCK: no provider key configured.",
-                provider=self._provider, model=resp.model, abstained=True,
+                provider=self._provider,
+                model=resp.model,
+                abstained=True,
             )
 
         if self._provider == "jev":
             return await self._decide_jev(
-                system=system, user=user,
+                system=system,
+                user=user,
                 council_run_id=council_run_id,
                 agent_decision_id=agent_decision_id,
                 user_id=user_id,
@@ -968,15 +943,23 @@ class LLM:
         except Exception as exc:
             logger.warning("%s decide() failed — abstaining: %s", self._provider, exc)
             return Decision(
-                direction="neutral", conviction=0.0, confidence=0.0,
-                thesis="", provider=self._provider,
-                model=resolve_model(model, provider=self._provider), abstained=True,
+                direction="neutral",
+                conviction=0.0,
+                confidence=0.0,
+                thesis="",
+                provider=self._provider,
+                model=resolve_model(model, provider=self._provider),
+                abstained=True,
             )
 
     @budget.metered
     async def _decide_jev(
-        self, *, system: str, user: str,
-        council_run_id: str | None, agent_decision_id: str | None,
+        self,
+        *,
+        system: str,
+        user: str,
+        council_run_id: str | None,
+        agent_decision_id: str | None,
         user_id: str | None,
     ) -> Decision:
         request = jev.build_request(system=system, user=user, model=_JEV_MODEL)
@@ -1001,11 +984,18 @@ class LLM:
         except jev.JevTransportError as exc:
             logger.warning("jev transport failed — abstaining: %s", exc)
             return Decision(
-                direction="neutral", conviction=0.0, confidence=0.0, thesis="",
-                provider="jev", model=_JEV_MODEL, abstained=True,
+                direction="neutral",
+                conviction=0.0,
+                confidence=0.0,
+                thesis="",
+                provider="jev",
+                model=_JEV_MODEL,
+                abstained=True,
             )
         await _record_to_ledger(
-            system, resp, is_mock=False,
+            system,
+            resp,
+            is_mock=False,
             council_run_id=council_run_id,
             agent_decision_id=agent_decision_id,
             user_id=user_id,
@@ -1015,8 +1005,13 @@ class LLM:
         except jev.JevContractError as exc:
             logger.warning("jev contract violation — abstaining: %s", exc)
             return Decision(
-                direction="neutral", conviction=0.0, confidence=0.0, thesis="",
-                provider="jev", model=_JEV_MODEL, abstained=True,
+                direction="neutral",
+                conviction=0.0,
+                confidence=0.0,
+                thesis="",
+                provider="jev",
+                model=_JEV_MODEL,
+                abstained=True,
             )
         return Decision(
             direction=d.direction,
@@ -1079,7 +1074,6 @@ class LLM:
         return found
 
 
-
 # ─────────────────────────────────────────────────────────────────────
 # JSON-call helper — works with ANY object exposing ``complete()``
 # (the real LLM, the mock, and the narrow test doubles in the suite).
@@ -1116,9 +1110,13 @@ async def complete_json(
     role = _infer_role(system)
     with agent_generation(role=role, model=model, system=system, user=user) as gen:
         resp = await llm.complete(
-            system=system, user=user, model=model,
-            max_tokens=max_tokens, cache_system=cache_system,
-            council_run_id=council_run_id, agent_decision_id=agent_decision_id,
+            system=system,
+            user=user,
+            model=model,
+            max_tokens=max_tokens,
+            cache_system=cache_system,
+            council_run_id=council_run_id,
+            agent_decision_id=agent_decision_id,
             user_id=user_id,
         )
         try:
@@ -1133,9 +1131,13 @@ async def complete_json(
             "Respond with the JSON object ONLY — no prose, no markdown fences."
         )
         resp = await llm.complete(
-            system=system, user=retry_user, model=model,
-            max_tokens=max_tokens, cache_system=cache_system,
-            council_run_id=council_run_id, agent_decision_id=agent_decision_id,
+            system=system,
+            user=retry_user,
+            model=model,
+            max_tokens=max_tokens,
+            cache_system=cache_system,
+            council_run_id=council_run_id,
+            agent_decision_id=agent_decision_id,
             user_id=user_id,
         )
         try:

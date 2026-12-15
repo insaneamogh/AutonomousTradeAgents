@@ -22,9 +22,9 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
-from broker.types import OrderRequest, OrderType, Side
+from broker.types import OrderRequest, Side
 from engine.backtester.events import Bar
-from engine.backtester.strategies._utils import RollingAtr, make_coid, size_for_entry
+from engine.backtester.strategies._utils import RollingAtr, market_order, size_for_entry
 from engine.sizing import AtrSizingConfig
 
 
@@ -75,36 +75,16 @@ class SmaCrossover:
                 fallback_qty=self.qty,
             )
             if buy_qty >= 1:
-                orders.append(_buy(bar, buy_qty, self.name))
+                orders.append(market_order(bar, Side.BUY, buy_qty, self.name))
                 self._long = True
                 self._held_qty = buy_qty
         elif signal == -1 and self._long:
             # SELL exactly what we hold — same lesson as everywhere else in this engine.
             sell_qty = self._held_qty
             if sell_qty >= 1:
-                orders.append(_sell(bar, sell_qty, self.name))
+                orders.append(market_order(bar, Side.SELL, sell_qty, self.name))
             self._long = False
             self._held_qty = 0
 
         self._prev_signal = signal
         return orders
-
-
-def _buy(bar: Bar, qty: int, strategy_name: str) -> OrderRequest:
-    return OrderRequest(
-        symbol=bar.symbol,
-        side=Side.BUY,
-        qty=qty,
-        order_type=OrderType.MARKET,
-        client_order_id=make_coid(strategy_name, bar),
-    )
-
-
-def _sell(bar: Bar, qty: int, strategy_name: str) -> OrderRequest:
-    return OrderRequest(
-        symbol=bar.symbol,
-        side=Side.SELL,
-        qty=qty,
-        order_type=OrderType.MARKET,
-        client_order_id=make_coid(strategy_name, bar),
-    )

@@ -6,7 +6,7 @@ Phase 0/1 surface:
     GET  /api/v1/activity
     GET  /api/v1/approvals/pending
     POST /api/v1/approvals/{proposal_id}/decision
-    POST /api/v1/agent/run            ← runs the LangGraph council
+    POST /api/v1/agent/run            ← runs the council
 
 Also serves the web build: the Expo web export of ``apps/mobile`` (the
 Platinum Glass desktop UI and the calm/muted mobile UI in one bundle — the

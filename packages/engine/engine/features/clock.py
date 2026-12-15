@@ -112,13 +112,13 @@ class AlpacaClock:
         return clock
 
 
-def _clock_from_payload(payload: dict[str, Any]) -> MarketClock:
+def _clock_from_payload(payload: dict[str, Any], *, source: str = "alpaca") -> MarketClock:
     """Parse the clock response. Split out so it is testable without a network."""
     return MarketClock(
         is_open=bool(payload.get("is_open", False)),
         next_open=_dt(payload.get("next_open")),
         next_close=_dt(payload.get("next_close")),
-        source="alpaca",
+        source=source,
     )
 
 

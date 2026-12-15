@@ -156,7 +156,7 @@ plausible fake. Fix it before opening signups:
 
 Offer judges **both**, and label them:
 
-1. **A read-only demo link** ([`PLAN_JUDGE_SURFACE.md`](PLAN_JUDGE_SURFACE.md) §1) —
+1. **A read-only demo link** ([`PLAN_JUDGE_SURFACE.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/PLAN_JUDGE_SURFACE.md) §1) —
    they see the real account with real history and can change nothing. This is what
    most judges will use, and it is the one that protects the P&L being scored.
 2. **"Or connect your own Alpaca paper account"** — full login, their keys, their
@@ -199,5 +199,5 @@ re-run before blaming your change.
 
 ---
 
-*Related: [`PLAN_JUDGE_SURFACE.md`](PLAN_JUDGE_SURFACE.md) · [`PLAN_NEXT.md`](PLAN_NEXT.md) ·
+*Related: [`PLAN_JUDGE_SURFACE.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/PLAN_JUDGE_SURFACE.md) · [`PLAN_NEXT.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/PLAN_NEXT.md) ·
 [`../CLAUDE.md`](../CLAUDE.md)*

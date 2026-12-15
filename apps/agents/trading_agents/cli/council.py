@@ -1,11 +1,4 @@
-"""CLI smoke test:
-
-    uv run python -m trading_agents --symbol NVDA
-    uv run python -m trading_agents --symbol AAPL --horizon mid --no-langgraph
-
-Without ANTHROPIC_API_KEY the LLM falls back to mock mode — the smoke test
-still produces a structurally valid result, useful for CI and offline dev.
-"""
+"""Run one council smoke test with synthetic market features."""
 
 from __future__ import annotations
 
@@ -22,17 +15,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname
 log = logging.getLogger("agents.cli")
 
 
-async def _main(symbol: str, horizon: str, force_fallback: bool) -> int:
+async def _main(symbol: str, horizon: str) -> int:
     llm = LLM()
     log.info("LLM mode: %s", "MOCK" if llm.mock else "REAL")
     log.info("Running council for %s (horizon=%s)…", symbol, horizon)
-
-    # `force_fallback` is honored only via the graph helper; the runtime
-    # picks LangGraph automatically. Simplest way to override during the
-    # smoke is to monkey-patch the flag here.
-    if force_fallback:
-        import trading_agents.graph as graph_mod
-        graph_mod._HAS_LANGGRAPH = False
 
     result = await run_council(symbol=symbol, horizon=horizon, llm=llm)  # type: ignore[arg-type]
 
@@ -76,10 +62,10 @@ def main() -> int:
     parser.add_argument(
         "--no-langgraph",
         action="store_true",
-        help="Force the plain-asyncio fallback even if langgraph is installed",
+        help=argparse.SUPPRESS,
     )
     args = parser.parse_args()
-    return asyncio.run(_main(args.symbol, args.horizon, args.no_langgraph))
+    return asyncio.run(_main(args.symbol, args.horizon))
 
 
 if __name__ == "__main__":

@@ -634,5 +634,5 @@ stay comparable across days.
 
 ---
 
-*Related: [`CLAUDE.md`](../CLAUDE.md) · [`docs/HACKATHON.md`](HACKATHON.md) ·
+*Related: [`CLAUDE.md`](../CLAUDE.md) · [`docs/HACKATHON.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/HACKATHON.md) ·
 [`docs/OPTIONS_PLAN.md`](OPTIONS_PLAN.md) (older design doc, partly superseded)*

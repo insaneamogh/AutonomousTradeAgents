@@ -1,8 +1,4 @@
-"""LangGraph node functions. Each takes ``CouncilState``, returns ``CouncilState``.
-
-Nodes don't import LangGraph. They're plain async functions — the graph
-module wires them, and the fallback runtime can call them directly.
-"""
+"""Council steps."""
 
 from trading_agents.nodes.drafter import drafter_node
 from trading_agents.nodes.fundamental_analyst import fundamental_analyst_node

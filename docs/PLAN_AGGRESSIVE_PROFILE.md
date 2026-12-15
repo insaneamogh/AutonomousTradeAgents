@@ -318,4 +318,4 @@ blaming your change.
 
 ---
 
-*Related: [`OPTIONS_PLAYBOOK.md`](OPTIONS_PLAYBOOK.md) · [`PLAN_EXIT_AGENT.md`](PLAN_EXIT_AGENT.md) · [`PLAN_CANDLE_PATTERNS.md`](PLAN_CANDLE_PATTERNS.md) · [`HACKATHON.md`](HACKATHON.md)*
+*Related: [`OPTIONS_PLAYBOOK.md`](OPTIONS_PLAYBOOK.md) · [`PLAN_EXIT_AGENT.md`](PLAN_EXIT_AGENT.md) · [`PLAN_CANDLE_PATTERNS.md`](PLAN_CANDLE_PATTERNS.md) · [`HACKATHON.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/HACKATHON.md)*

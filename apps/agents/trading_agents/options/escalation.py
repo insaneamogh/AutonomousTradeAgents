@@ -1,94 +1,8 @@
-"""The escalation loop — docs/IMPL_OPTIONS_AGENTS.md §5 / docs/PLAN_OPTIONS_AGENTS.md §5.
+"""Review material changes on a held option after the deterministic exit check.
 
-WHAT THIS IS. The deterministic trailing ratchet
-(``engine.options.exits.option_ratchet_signal``, driven every 30s by
-``app.services.orders.position_manager.manage_positions_for_user``) is the
-PRIMARY safety net for every open option position and it never waits for a
-model. This module adds a SECOND, LATER, and only ever MORE conservative
-check: when the ratchet reports a material change on a position it chose to
-keep holding, a model gets one guarded chance to bank a gain, tighten
-protection, or close early — never to loosen anything, and never to place
-an order faster than the deterministic checks in ``tools/guard.py`` allow.
-
-THE DESIGN DECISION THIS MODULE MAKES: ONE AGENT, NOT TWO.
-
-``options/agents.py``'s OPENING flow uses two independent agents (Bull,
-Bear) precisely because its whole point is to prevent one enthusiastic take
-from committing FRESH risk budget before any capital is at risk — agreement
-is required, and the size is set by whichever agent is LESS confident. That
-property is worth two LLM calls because the alternative (a single agent's
-say-so opening a position) has no independent check on it at all.
-
-Escalation is a different problem. The position already exists, already
-passed the entry approval, and the deterministic ratchet is ALREADY running
-on it every tick regardless of what any model says (docs/OPTIONS_PLAYBOOK.md
-§3: "this is the safety net and it never waits for a model"). Every action
-available here is independently bounded by ``tools/guard.py``'s ratchet
-invariant no matter how many models recommend it, or how confidently:
-  - EXIT_NOW is unconditionally allowed — de-risking is never blocked, so
-    there is no "second opinion" that could usefully veto it.
-  - TIGHTEN_STOP / RAISE_TAKE_PROFIT only accept a STRICTLY tighter/higher
-    value than the position already has — a value that would loosen
-    protection is refused mechanically, regardless of how the request is
-    argued.
-  - SCALE_IN re-runs the FULL risk engine and is hard-capped at 2 adds —
-    conviction cannot buy its way past either limit.
-There is no "unsafe direction" for a second, adversarial agent to catch
-here that the guard does not already catch deterministically — unlike the
-OPENING flow, where two-agent disagreement is the ONLY thing standing
-between a lone take and a live order. Running a Bull-of-the-position and a
-Bear-of-the-position here would double the latency and the cost of every
-escalation for no matching safety property, and would actively work
-against the "1 escalation per fleet tick" budget this module also enforces
-(docs §5.1) — that budget exists specifically to bound the 30s tick's
-latency across the WHOLE fleet, not just one position.
-
-A single "Options Escalation Agent" role (``prompts.OPTIONS_ESCALATION``) is
-also the right IDENTITY, not a re-use of Bull or Bear: the job here is
-neither "argue for the trade" (Bull already won that argument, at entry)
-nor "argue against it" (Bear's adversarial skepticism belongs at entry,
-not on an already-approved position) — it is a sober portfolio-management
-review of an existing position against its own original thesis and
-deadline. Reusing Bull's persona would bias it toward staying attached to a
-position that has stopped working; reusing Bear's would bias toward
-premature de-risking on exactly the ticks (like "just armed") where the
-correct answer is often to do nothing. This also matches this repo's own
-naming precedent: CLAUDE.md's plan table describes the adjacent, not-yet-
-built follow-on work as "a monotone LLM exit agent" — singular — not a
-second arguing pair.
-
-FAIL-SAFE (docs §5.3): an error, a timeout, malformed output, or MOCK mode
-must never move a position. ``run_escalation`` below catches every
-exception around the one LLM round trip and returns an EMPTY tool
-transcript on failure — meaning ``tools/guard.py`` was never even asked to
-approve anything, so the position's stored stop/take-profit/adds state is
-byte-identical to before, and no order was placed. MOCK mode reaches the
-SAME empty-transcript outcome through the ordinary path, not a special
-case: ``llm.py``'s mock responses never emit a ``tool_use`` block for ANY
-role (see ``llm.py::complete_tools``'s own "MOCK is TEXT ONLY" docstring),
-so ``run_tool_loop`` returns with zero tool calls and this module never
-reaches ``dispatch_tool_call`` at all.
-
-A GAP THIS MODULE ORIGINALLY FOUND IN ``guard.py`` — NOW CLOSED THERE TOO,
-DEFENSE-IN-DEPTH KEPT HERE ANYWAY. When this module was first written,
-``tools/guard.py::_before_adjust_option_position`` checked NONE of
-``AUTO_TRADE_ENABLED``/paper-only/market-open before allowing EXIT_NOW/
-SCALE_IN to place a real broker order, unlike ``_before_open_option_trade``,
-which checks all three first — contradicting docs/PLAN_OPTIONS_AGENTS.md
-§4's own words ("Hard-coded, not configurable: paper only... checked in
-`before`, regardless of any flag"). That gap has since been fixed directly
-in ``guard.py`` itself (the actual root cause, not just this call site) —
-``_before_adjust_option_position`` now runs the identical three-step gate
-as ``_before_open_option_trade``, before it does anything else.
-``_rate_limit_reason``/``run_escalation``'s dispatch wrapper still
-re-assert the same gate here via ``_mutation_gate_reason`` — now
-deliberate, redundant defense-in-depth (matching this whole file's own
-"the ratchet invariant is enforced independently of how many models
-recommend otherwise" philosophy) rather than compensating for a still-open
-hole. If a future change to ``guard.py`` ever reopened that gap, this
-module's own copy would still catch it for the one path that calls
-``adjust_option_position`` from a live, unattended, scheduled loop.
-"""
+One reviewer can suggest an exit or tighter protection. ToolGuard validates
+each action and rechecks risk for scale-ins. Escalation is budgeted separately
+and never replaces the scheduled exit or expiry checks."""
 
 from __future__ import annotations
 
@@ -102,6 +16,7 @@ from typing import Any
 from engine.env import env_flag
 from engine.features.market_calendar import is_us_market_open
 from engine.options.exits import RatchetOutcome
+from engine.options.expiry import parse_iso_date
 from engine.risk import RiskCaps
 from trading_agents.llm import LLM, Model
 from trading_agents.llm_loop import run_tool_loop
@@ -437,17 +352,6 @@ def _parse_iso_datetime(value: Any) -> datetime | None:
     return None
 
 
-def _parse_iso_date(value: Any) -> date | None:
-    if isinstance(value, date):
-        return value
-    if isinstance(value, str):
-        try:
-            return date.fromisoformat(value[:10])
-        except ValueError:
-            return None
-    return None
-
-
 def load_escalation_state(option_exit: dict[str, Any]) -> EscalationState:
     """Reads the escalation-tracking fields this module owns out of the
     ``option_exit`` dict already loaded from ``decision.reasoning`` —
@@ -455,7 +359,7 @@ def load_escalation_state(option_exit: dict[str, Any]) -> EscalationState:
     degrade to "never escalated" rather than raising, matching every
     other reader of this JSONB blob in this codebase."""
     last_escalation_at = _parse_iso_datetime(option_exit.get("last_escalation_at"))
-    escalations_date = _parse_iso_date(option_exit.get("escalations_date"))
+    escalations_date = parse_iso_date(option_exit.get("escalations_date"))
     try:
         escalations_today = int(option_exit.get("escalations_today", 0) or 0)
     except (TypeError, ValueError):

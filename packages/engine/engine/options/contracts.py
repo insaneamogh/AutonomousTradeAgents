@@ -1,20 +1,4 @@
-"""OCC symbol helpers + the ONE sanctioned constructor for an options
-``RiskProposal``.
-
-``engine.options.selection`` (contract/strike/expiry selection) and
-``engine.options.sizing`` (premium-at-risk sizing) are a SEPARATE,
-parallel track — not built here, and this module does not wait for them.
-To keep this package independently mergeable, ``to_risk_proposal`` takes
-an ALREADY-CONSTRUCTED ``OptionLegDetails`` plus explicit top-level
-``RiskProposal`` scalar fields, rather than a new intermediate
-"ContractSelection"-shaped type — whichever code builds the
-``OptionLegDetails`` (today: this package's own tests and the executor's
-execution-time re-risk-check; later: ``position_manager``'s options-close
-branch, and eventually the council-side node-wiring code) only needs to
-produce a value of a type that already exists in the shared foundation
-(``engine.risk.types.OptionLegDetails``), sidestepping the need to
-reconcile two independently-invented intermediate shapes.
-"""
+"""Convert stored decisions and option contracts into broker symbols and risk inputs."""
 
 from __future__ import annotations
 
@@ -28,26 +12,26 @@ from engine.risk.types import OptionLegDetails, RiskCaps, RiskProposal, Side
 
 __all__ = [
     "OccSymbol",
+    "broker_key_for_decision",
     "contract_type_of",
     "fetch_option_candidates",
     "to_risk_proposal",
 ]
 
 
-def contract_type_of(value: str) -> Literal["call", "put"]:
-    """Narrow a plain string to the ``contract_type`` Literal
-    ``OptionLegDetails`` requires.
+def broker_key_for_decision(decision: object) -> str:
+    """Broker positions use OCC symbols for options. Decisions store the underlying."""
+    proposal = getattr(decision, "proposal", None) or {}
+    if proposal.get("isOption", proposal.get("is_option", False)):
+        occ = proposal.get("occSymbol") or proposal.get("occ_symbol")
+        if occ:
+            return str(occ).upper()
+    symbol: str = decision.symbol  # type: ignore[attr-defined]
+    return symbol.upper()
 
-    ``OccSymbol.contract_type`` (and any string a caller reads off a
-    persisted proposal's JSONB) is typed as plain ``str`` — narrower at
-    the type level than ``OptionLegDetails.contract_type`` needs, even
-    though ``OccSymbol.parse`` only ever produces "call"/"put" at
-    runtime. Defensive on the fallback: anything that isn't literally
-    "put" is treated as "call" rather than raising, since a malformed
-    contract_type here is exactly the kind of missing/bad data this
-    package's rules already fail closed on elsewhere (illiquid_contract,
-    iv_unavailable) — not a reason to crash the caller outright.
-    """
+
+def contract_type_of(value: str) -> Literal["call", "put"]:
+    """Map the stored contract type to the risk engine’s call or put literal."""
     return "put" if value == "put" else "call"
 
 

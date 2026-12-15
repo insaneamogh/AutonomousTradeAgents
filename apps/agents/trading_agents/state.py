@@ -1,9 +1,4 @@
-"""Shared state for the council. The dict that flows between nodes.
-
-Per LangGraph idiom: a ``TypedDict`` with ``total=False`` lets each node
-contribute new keys without re-declaring the whole shape. Required-on-entry
-fields (`symbol`, `horizon`, `context`) are validated by ``runtime.run_council``.
-"""
+"""State passed between steps of a single council run."""
 
 from __future__ import annotations
 

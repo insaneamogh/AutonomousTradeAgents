@@ -1,10 +1,3 @@
-# Keep the build context lean. The image needs Python sources + the
-# lockfile for the API/agents/engine/broker packages, AND the JS sources
-# for apps/mobile + packages/ui + packages/shared-types (the web-builder
-# stage exports the web UI from these). Everything below is either huge,
-# local-only, or secret-bearing regardless of which stage would use it —
-# **/node_modules and **/.expo already cover the JS packages' own build
-# caches, so there's no need to exclude those package directories wholesale.
 .git
 .venv
 node_modules
@@ -21,3 +14,15 @@ node_modules
 *.md
 .claude
 .DS_Store
+core-review
+**/.mypy_cache
+**/.turbo
+**/.ruff_cache
+**/.pytest_cache
+**/tests
+**/__tests__
+**/*.test.ts
+**/*.test.tsx
+**/.env.*
+apps/mobile/ios
+apps/mobile/android

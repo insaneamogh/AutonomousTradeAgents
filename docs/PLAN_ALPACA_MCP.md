@@ -232,4 +232,4 @@ Baseline: **792 passed, 9 skipped**; 9 pre-existing ruff errors.
 
 ---
 
-*Related: [`HACKATHON.md`](HACKATHON.md) §5 · [`../apps/mcp_server/README.md`](../apps/mcp_server/README.md) · [`../CLAUDE.md`](../CLAUDE.md) §2*
+*Related: [`HACKATHON.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/HACKATHON.md) §5 · [`../apps/mcp_server/README.md`](../apps/mcp_server/README.md) · [`../CLAUDE.md`](../CLAUDE.md) §2*

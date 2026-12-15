@@ -1,11 +1,6 @@
 # Multi-stage build for the FastAPI gateway — which also serves the web UI.
 #
-# Third-party deps are installed from ``uv.lock`` (exported to a pinned
-# requirements file at build time) so the container can never drift from
-# the workspace again — the previous hand-maintained list silently
-# omitted langgraph/langfuse/litellm/pandas and left those features dead
-# in production. Workspace members (broker, engine, agents) stay
-# path-imported via PYTHONPATH at runtime, exactly like local dev.
+# Resolve API dependencies from uv.lock. Import workspace packages via PYTHONPATH.
 #
 # Build context is the repo root. Build command (Railway picks this up
 # from ``railway.toml``):
@@ -25,13 +20,7 @@
 # so this image behaves exactly as before until that env var is set to `1`.
 
 # ─────────────────────────────────────────────────────────────────────
-# Stage 0 — web UI: Expo's static web export of apps/mobile (Platinum
-# Glass desktop + the calm/muted mobile UI — one bundle, client picks
-# which to render). Node-only stage; nothing here reaches the final
-# image except the exported apps/mobile/dist directory. Kept separate
-# from the Python stages below so a JS dependency bump can't invalidate
-# their (much slower) install-and-compile cache.
-# ─────────────────────────────────────────────────────────────────────
+# Stage 0 — Expo web export shared by the mobile and desktop layouts.
 FROM node:22-slim AS web-builder
 
 RUN corepack enable && corepack prepare pnpm@9.12.0 --activate
@@ -74,11 +63,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # uv resolves + installs from the committed lockfile.
 RUN pip install --no-cache-dir uv==0.10.2
 
-# Install third-party deps straight from uv.lock — single source of
-# truth shared with local dev. ``--all-packages`` covers every workspace
-# member's dependencies (api + agents + engine + broker);
-# ``--no-emit-workspace`` keeps the members themselves out (they're
-# PYTHONPATH-imported at runtime, not installed).
+# Include the API dependency tree. The standalone MCP server runs separately.
 COPY pyproject.toml uv.lock /tmp/workspace/
 COPY apps/api/pyproject.toml      /tmp/workspace/apps/api/
 COPY apps/agents/pyproject.toml   /tmp/workspace/apps/agents/
@@ -86,7 +71,7 @@ COPY packages/engine/pyproject.toml /tmp/workspace/packages/engine/
 COPY packages/broker/pyproject.toml /tmp/workspace/packages/broker/
 RUN cd /tmp/workspace \
     && uv export --frozen --no-dev --no-emit-workspace --no-hashes \
-         --all-packages -o /tmp/requirements.txt \
+         --package api -o /tmp/requirements.txt \
     && uv pip install --system --no-cache -r /tmp/requirements.txt \
     && rm -rf /tmp/workspace /tmp/requirements.txt
 

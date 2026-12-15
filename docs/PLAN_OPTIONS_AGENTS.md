@@ -485,6 +485,6 @@ blaming your change.
 
 ---
 
-*Related: [`PLAN_CLI_SURFACE.md`](PLAN_CLI_SURFACE.md) · [`PLAN_MCP_DEMO.md`](PLAN_MCP_DEMO.md) ·
+*Related: [`PLAN_CLI_SURFACE.md`](PLAN_CLI_SURFACE.md) · [`PLAN_MCP_DEMO.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/PLAN_MCP_DEMO.md) ·
 [`PLAN_EXIT_AGENT.md`](PLAN_EXIT_AGENT.md) · [`PLAN_AUTO_APPROVE.md`](PLAN_AUTO_APPROVE.md) ·
 [`OPTIONS_PLAYBOOK.md`](OPTIONS_PLAYBOOK.md) · [`../CLAUDE.md`](../CLAUDE.md)*

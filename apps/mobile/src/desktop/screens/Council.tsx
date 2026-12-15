@@ -3,7 +3,7 @@ import {CouncilMeter} from '@/components/daybook/AgentProgress';
 /**
  * Council theater — the demo centrepiece.
  *
- * Node-by-node streaming of the LangGraph pass:
+ * Node-by-node streaming of the council pass:
  *
  *   Router → Technical · Fundamental · Macro → Selector → Drafter → Risk Officer
  *

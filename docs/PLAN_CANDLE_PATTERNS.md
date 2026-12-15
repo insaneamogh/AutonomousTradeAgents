@@ -308,4 +308,4 @@ blaming your change.
 
 ---
 
-*Related: [`PLAN_AGGRESSIVE_PROFILE.md`](PLAN_AGGRESSIVE_PROFILE.md) · [`HACKATHON.md`](HACKATHON.md) · [`../CLAUDE.md`](../CLAUDE.md)*
+*Related: [`PLAN_AGGRESSIVE_PROFILE.md`](PLAN_AGGRESSIVE_PROFILE.md) · [`HACKATHON.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/HACKATHON.md) · [`../CLAUDE.md`](../CLAUDE.md)*

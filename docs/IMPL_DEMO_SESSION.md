@@ -185,5 +185,5 @@ returns 401. Test the 401 explicitly; do not infer it from reading the code.
 ---
 
 *Related: [`IMPL_CONTRACT_FUNNEL_UI.md`](IMPL_CONTRACT_FUNNEL_UI.md) ·
-[`IMPL_REFUSAL_LEDGER.md`](IMPL_REFUSAL_LEDGER.md) · [`PLAN_JUDGE_SURFACE.md`](PLAN_JUDGE_SURFACE.md) ·
+[`IMPL_REFUSAL_LEDGER.md`](IMPL_REFUSAL_LEDGER.md) · [`PLAN_JUDGE_SURFACE.md`](https://github.com/insaneamogh/AutonomousTradeAgents/blob/797da70a3d9b66527c8bcc626d7de545a9242030/docs/PLAN_JUDGE_SURFACE.md) ·
 [`PLAN_MULTI_TENANT.md`](PLAN_MULTI_TENANT.md)*
