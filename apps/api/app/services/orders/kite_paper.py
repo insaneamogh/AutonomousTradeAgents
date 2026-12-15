@@ -190,6 +190,9 @@ class KitePaperBroker:
         wanted = symbol.upper() if ":" in symbol else f"NSE:{symbol.upper()}"
         return next((p for p in await self.list_positions() if p.symbol == wanted), None)
 
+    async def get_account_number(self) -> str | None:
+        return await self._md.get_account_number()
+
     async def get_account_equity(self) -> float:
         async with self._sf() as session:
             cash = float((await self._account(session)).cash)

@@ -170,7 +170,11 @@ def _reset_singletons() -> None:
     from app.services.council.store import reset_store_for_tests
     from app.services.notifications.ops_alerts import reset_ops_alerts_for_tests
     from engine.db import session as db_session
+    from trading_agents.cost_ledger import reset_cost_ledger_for_tests
+    from trading_agents.memory import reset_memory_stores_for_tests
 
+    reset_cost_ledger_for_tests()
+    reset_memory_stores_for_tests()
     db_session.get_engine.cache_clear()
     db_session._session_factory.cache_clear()
     reset_store_for_tests()

@@ -4,7 +4,7 @@ Three failure modes + a happy path + idempotency, all without touching
 the real Alpaca SDK:
 
   1. crypto missing                  → 503
-  2. user has no broker connection   → 412
+  2. no verified proposal provenance → 200 + risk_blocked=true
   3. proposal id doesn't exist       → 404
   4. risk re-eval rejects            → 200 + risk_blocked=true
   5. happy path                       → 200 + order populated
@@ -21,8 +21,10 @@ import os
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any, Iterator
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 
@@ -76,11 +78,19 @@ def _bearer(token: str) -> dict[str, str]:
 
 
 def _seed_proposal(c: TestClient, access: str, symbol: str = "NVDA") -> dict[str, Any]:
-    """Run the council; return the proposal DTO it appended to pending."""
-    r = c.post("/api/v1/agent/run", headers=_bearer(access), json={"symbol": symbol})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    return body["proposal"]
+    """Seed a pending decision without accessing a model or data feed."""
+    from app.schemas.approvals import ApprovalProposalDto
+    from app.services.council.store import get_store
+
+    proposal = ApprovalProposalDto(
+        id="agent-execution-route", symbol=symbol, side="BUY", qty=10,
+        order_type="MARKET", estimated_notional=1_000.0,
+        stop_loss=90, target_price=120, rationale="test",
+        bull_case="test", bear_case="test", risk_level=2, conviction_level=4,
+        proposed_at=datetime.now(timezone.utc),
+    )
+    anyio.run(get_store().append_pending, proposal)
+    return proposal.model_dump(by_alias=True)
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -182,6 +192,23 @@ def _patch_executor_with_fake_broker(
         yield broker, fake_conn
 
     monkeypatch.setattr(executor_mod, "with_broker_client", fake_cm)
+
+    async def fake_decision(**_kwargs):
+        connection = fake_conn
+        return SimpleNamespace(reasoning={
+            "council_mode": "quant",
+            "decision_source": "quant",
+            "feature_source": "alpaca" if connection.broker == "alpaca" else "kite",
+            "execution_account": {
+                "connection_id": connection.id,
+                "broker": connection.broker,
+                "is_paper": connection.is_paper,
+                "account_number": connection.account_number,
+            },
+        })
+
+    monkeypatch.setattr(executor_mod, "load_decision_risk_row", fake_decision)
+
     # Also bypass the crypto-availability gate on the router so we don't
     # need cryptography installed for the test suite.
     from app.routers import orders as orders_router_mod
@@ -210,29 +237,15 @@ def test_execute_returns_503_when_crypto_unavailable(client: TestClient, monkeyp
     assert "uv sync" in r.json()["detail"]
 
 
-def test_execute_returns_412_when_no_broker_connection(
-    client: TestClient, monkeypatch
-) -> None:
-    """User authenticated but never connected Alpaca → executor refuses
-    with a clear ``connect Alpaca first`` message.
-    """
+def test_execute_blocks_without_verified_provenance(client: TestClient, monkeypatch) -> None:
     from app.routers import orders as orders_router_mod
 
     monkeypatch.setattr(orders_router_mod, "crypto_available", lambda: True)
     access = _login(client)
     proposal = _seed_proposal(client, access)
-    if proposal is None:
-        pytest.skip("mock council HOLD'd")
-    r = client.post(
-        f"/api/v1/orders/execute/{proposal['id']}",
-        headers=_bearer(access),
-    )
-    # The real with_broker_client raises BrokerUnavailableError on the
-    # "no active connection" branch — we don't monkey-patch here so the
-    # real code path runs. crypto IS bypassed by the lambda above; the
-    # decrypt path raises with a different message in that case. We
-    # accept either 412 (preferred) or 503 (acceptable fallback).
-    assert r.status_code in (412, 503)
+    r = client.post(f"/api/v1/orders/execute/{proposal['id']}", headers=_bearer(access))
+    assert r.status_code == 200
+    assert r.json()["riskVetoRule"] == "unverified_proposal_provenance"
 
 
 def test_execute_returns_404_when_proposal_unknown(
@@ -363,7 +376,7 @@ def test_execute_blocks_live_connection_without_env(
     _patch_executor_with_fake_broker(monkeypatch, broker, conn=live_conn)
 
     access = _login(client)
-    proposal = _seed_proposal(client, access)
+    proposal = _seed_proposal(client, access, "NSE:RELIANCE")
     if proposal is None:
         pytest.skip("mock council HOLD'd")
 
@@ -401,7 +414,7 @@ def test_execute_allows_live_connection_with_env(
     _patch_executor_with_fake_broker(monkeypatch, broker, conn=live_conn)
 
     access = _login(client)
-    proposal = _seed_proposal(client, access)
+    proposal = _seed_proposal(client, access, "NSE:RELIANCE")
     if proposal is None:
         pytest.skip("mock council HOLD'd")
 
@@ -440,7 +453,7 @@ def test_execute_blocks_live_when_env_set_but_no_consent(
     _patch_executor_with_fake_broker(monkeypatch, broker, conn=live_conn)
 
     access = _login(client)
-    proposal = _seed_proposal(client, access)
+    proposal = _seed_proposal(client, access, "NSE:RELIANCE")
     if proposal is None:
         pytest.skip("mock council HOLD'd")
 

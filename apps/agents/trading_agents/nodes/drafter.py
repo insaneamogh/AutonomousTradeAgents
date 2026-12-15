@@ -132,7 +132,7 @@ async def drafter_node(state: CouncilState, llm: LLM) -> CouncilState:
 
     strategy_meta = resolve_strategy(strategy_id)
     direction = str(state.get("selected_direction") or "long")
-    required_side = "SELL" if direction == "short" else "BUY"
+    required_side: Literal["BUY", "SELL"] = "SELL" if direction == "short" else "BUY"
 
     ctx = state.get("context", {})
     tech = state.get("technical")
@@ -248,13 +248,32 @@ async def drafter_node(state: CouncilState, llm: LLM) -> CouncilState:
             equity=equity,
         )
 
-    atr_14 = ctx.get("technicals", {}).get("atr_14")
+    raw_atr = ctx.get("technicals", {}).get("atr_14")
+    return draft_equity_proposal(
+        state, data, strategy_id=strategy_id, direction=direction, verdict=required_side,
+        confidence=confidence, last_price=last_price, equity=equity,
+        atr_14=float(raw_atr) if raw_atr is not None else None,
+    )
 
+
+def draft_equity_proposal(
+    state: CouncilState,
+    data: dict[str, Any],
+    *,
+    strategy_id: str,
+    direction: str,
+    verdict: Literal["BUY", "SELL"],
+    confidence: float,
+    last_price: float,
+    equity: float,
+    atr_14: float | None,
+) -> CouncilState:
+    """Build the same ATR-sized equity proposal for model and quant decisions."""
     sizing = atr_position_size(
         SizingInputs(
             symbol=str(state["symbol"]),
             last_price=last_price,
-            atr_14=float(atr_14) if atr_14 is not None else None,
+            atr_14=atr_14,
             account_equity=equity,
             confidence=confidence,
             # Drives the bracket geometry. On a short this puts the stop
@@ -341,7 +360,7 @@ async def drafter_node(state: CouncilState, llm: LLM) -> CouncilState:
                 "method": sizing.method,
                 "side": sizing.side,
                 "entry_price": last_price,
-                "atr_14": float(atr_14) if atr_14 is not None else None,
+                "atr_14": atr_14,
                 "account_equity": equity,
                 "confidence": confidence,
                 "qty": sizing.qty,

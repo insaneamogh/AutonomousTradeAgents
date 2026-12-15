@@ -20,8 +20,9 @@ from __future__ import annotations
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -147,6 +148,23 @@ def _patch_broker(
         yield broker, _conn(is_paper=is_paper)
 
     monkeypatch.setattr(executor_mod, "with_broker_client", fake_cm)
+
+    async def fake_decision(**_kwargs):
+        connection = _conn(is_paper=is_paper)
+        return SimpleNamespace(reasoning={
+            "council_mode": "quant",
+            "decision_source": "quant",
+            "feature_source": "alpaca" if connection.broker == "alpaca" else "kite",
+            "execution_account": {
+                "connection_id": connection.id,
+                "broker": connection.broker,
+                "is_paper": connection.is_paper,
+                "account_number": connection.account_number,
+            },
+        })
+
+    monkeypatch.setattr(executor_mod, "load_decision_risk_row", fake_decision)
+
 
 
 def _patch_risk_inputs(monkeypatch: pytest.MonkeyPatch, inputs: RiskInputs) -> None:
@@ -701,3 +719,102 @@ def test_paper_agent_buy_without_bracket_still_places(
         assert len(broker.placed) == 1
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "veto"),
+    [
+        ("decision_source", "mock", "unverified_proposal_provenance"),
+        ("feature_source", "synthetic", "unverified_proposal_provenance"),
+        ("council_mode", "demo", "unverified_proposal_provenance"),
+        ("connection_id", "different-connection", "proposal_account_mismatch"),
+        ("account_number", "different-account", "proposal_account_mismatch"),
+        ("is_paper", False, "proposal_account_mismatch"),
+        ("broker", "zerodha", "unverified_proposal_provenance"),
+    ],
+)
+async def test_entry_provenance_refuses_unsafe_proposal_before_order(
+    monkeypatch: pytest.MonkeyPatch, field: str, value: Any, veto: str,
+) -> None:
+    broker = _FakeBroker()
+    _patch_broker(monkeypatch, broker)
+    original = executor_mod.load_decision_risk_row
+
+    async def altered_decision(**kwargs):
+        row = await original(**kwargs)
+        target = row.reasoning if field in row.reasoning else row.reasoning["execution_account"]
+        target[field] = value
+        return row
+
+    monkeypatch.setattr(executor_mod, "load_decision_risk_row", altered_decision)
+    store = MockStore()
+    dto = _proposal()
+    await store.append_pending(dto)
+
+    result = await execute_proposal(user_id=USER_ID, proposal_id=dto.id, store=store)
+
+    assert result.risk_veto_rule == veto
+    assert broker.placed == []
+    assert dto in await store.list_pending(USER_ID)
+
+
+async def test_auto_approval_refuses_consent_from_another_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = _FakeBroker()
+    _patch_broker(monkeypatch, broker)
+    store = MockStore()
+    dto = _proposal()
+    await store.append_pending(dto)
+
+    result = await execute_proposal(
+        user_id=USER_ID, proposal_id=dto.id, store=store,
+        auto_approval_connection_id="other-paper-account",
+    )
+
+    assert result.risk_veto_rule == "auto_approval_account_mismatch"
+    assert broker.placed == []
+
+
+@pytest.mark.parametrize(
+    ("live_switch", "active_account", "veto"),
+    [
+        ("0", "PA-TEST", None),
+        ("1", "PA-TEST", "auto_approval_disabled"),
+        ("0", "STALE-KEY", "proposal_account_mismatch"),
+    ],
+)
+async def test_auto_approval_verifies_env_account_and_paper_policy(
+    monkeypatch: pytest.MonkeyPatch, live_switch: str, active_account: str, veto: str | None,
+) -> None:
+    monkeypatch.setenv("AUTO_APPROVE_ENABLED", "1")
+    monkeypatch.setenv("TRADING_MODE", "paper")
+    monkeypatch.setenv("LIVE_TRADING_ENABLED", live_switch)
+    broker = _FakeBroker()
+    _patch_broker(monkeypatch, broker)
+    conn = replace(_conn(), account_number=None, auto_approve_consent=True)
+
+    async def account_number() -> str:
+        return active_account
+
+    monkeypatch.setattr(broker, "get_account_number", account_number, raising=False)
+
+    @asynccontextmanager
+    async def selected_broker(_uid, *, broker, is_paper):
+        assert broker == "alpaca"
+        assert is_paper is True
+        yield fake_broker, conn
+
+    fake_broker = broker
+    monkeypatch.setattr(executor_mod, "with_broker_client", selected_broker)
+    store = MockStore()
+    dto = _proposal()
+    await store.append_pending(dto)
+
+    result = await execute_proposal(
+        user_id=USER_ID, proposal_id=dto.id, store=store,
+        auto_approval_connection_id=conn.id,
+    )
+
+    assert result.risk_veto_rule == veto
+    assert len(broker.placed) == (1 if veto is None else 0)

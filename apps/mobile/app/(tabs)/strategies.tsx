@@ -2,6 +2,7 @@ import {MarketScan} from '@/components/daybook/AgentProgress';
 import { Paper } from '@/components/daybook/Paper';
 import { MotionReveal } from '@/components/MotionReveal';
 import { useRouter } from 'expo-router';
+import { PaperComparison } from '@/components/daybook/PaperComparison';
 import { StrategyLab } from '@/components/daybook/StrategyLab';
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -49,6 +50,7 @@ export default function StrategiesScreen() {
         </MotionReveal>
         <MarketScan />
         <StrategyLab />
+        <PaperComparison />
         <Text className="font-serif text-[27px] text-text-primary dark:text-text-primary-dark">
           {data?.windowDays ?? 30} days of decisions
         </Text>

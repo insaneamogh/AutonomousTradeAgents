@@ -67,6 +67,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -80,6 +81,7 @@ from app.services.orders.order_store import (
     persist_order_result,
     persist_unlinked_order_submit,
 )
+from app.services.orders.provenance import execution_account
 from engine.options.exits import (
     RatchetOutcome,
     effective_stop_loss_pct,
@@ -120,6 +122,7 @@ async def manage_positions_for_user(
     llm: Any | None = None,
     guard: Any | None = None,
     broker: str = "alpaca",
+    deferred_escalations: list[Callable[[], Awaitable[None]]] | None = None,
 ) -> int:
     """One pass: close every agent-managed position whose exit condition
     fired. Returns the number of closes initiated. Only positions in
@@ -178,27 +181,7 @@ async def manage_positions_for_user(
         )
         equity_marks = await _equity_marks(user_id, broker) if has_in_equity else {}
 
-        # Lazily constructed, and ONLY when this user actually has an open
-        # option position — an equity-only book never touches
-        # `trading_agents` at all. Constructed ONCE per user-tick and
-        # reused across every decision below; both are cheap, stateless-
-        # per-call resolvers (see their own docstrings), not per-decision
-        # state.
-        escalation_llm = llm
-        escalation_guard = guard
-        if has_option and (escalation_llm is None or escalation_guard is None):
-            from trading_agents.llm import LLM
-            from trading_agents.options.tools.guard import ToolGuard
-
-            escalation_llm = escalation_llm if escalation_llm is not None else LLM()
-            escalation_guard = escalation_guard if escalation_guard is not None else ToolGuard()
-
-        budget = escalation_budget
-        if budget is None:
-            from trading_agents.options.escalation import EscalationBudget
-
-            budget = EscalationBudget()
-
+        escalation_candidates = []
         closes = 0
         for decision in open_decisions:
             # Computed ONCE per decision per tick and threaded into
@@ -263,26 +246,7 @@ async def manage_positions_for_user(
                 # since "armed"/"trail line" only mean anything when the
                 # ratchet is the thing managing this position.
                 if ratchet_outcome is not None:
-                    try:
-                        dte_value = _option_dte(decision, now)
-                        await maybe_escalate_option_position(
-                            decision=decision,
-                            ratchet_outcome=ratchet_outcome,
-                            dte=dte_value,
-                            now=now,
-                            budget=budget,
-                            llm=escalation_llm,
-                            guard=escalation_guard,
-                            caps=caps,
-                            session_factory=session_factory,
-                        )
-                    except Exception:
-                        logger.exception(
-                            "position_manager: escalation check failed for "
-                            "%s (%s) — continuing; the deterministic ratchet "
-                            "keeps running untouched",
-                            decision.symbol, decision.id,
-                        )
+                    escalation_candidates.append((decision, ratchet_outcome))
                 continue
             # Re-entrance guard: a SELL we placed on a prior tick may still
             # be pending/accepted (closed_at only lands when it FILLS, via
@@ -310,6 +274,43 @@ async def manage_positions_for_user(
                 continue
             if initiated:
                 closes += 1
+        if escalation_candidates:
+            async def review_holds() -> None:
+                try:
+                    from trading_agents.mode import council_mode
+
+                    if llm is None and council_mode() not in {"hybrid", "research"}:
+                        return
+                    from trading_agents.llm import LLM
+                    from trading_agents.options.escalation import EscalationBudget
+                    from trading_agents.options.tools.guard import ToolGuard
+
+                    escalation_llm = llm if llm is not None else LLM()
+                    if getattr(escalation_llm, "mock", False):
+                        return
+                    budget = escalation_budget if escalation_budget is not None else EscalationBudget()
+                    escalation_guard = guard if guard is not None else ToolGuard()
+                    for candidate, outcome in escalation_candidates:
+                        await maybe_escalate_option_position(
+                            decision=candidate,
+                            ratchet_outcome=outcome,
+                            dte=_option_dte(candidate, now),
+                            now=now,
+                            budget=budget,
+                            llm=escalation_llm,
+                            guard=escalation_guard,
+                            caps=caps,
+                            session_factory=session_factory,
+                        )
+                except Exception:
+                    logger.exception("position_manager: optional model escalation failed for %s", user_id)
+
+            # The fleet performs stop, time, and expiry checks for all accounts
+            # before it begins any optional model calls.
+            if deferred_escalations is None:
+                await review_holds()
+            else:
+                deferred_escalations.append(review_holds)
         return closes
 
 
@@ -1143,9 +1144,19 @@ async def _exit_reason(
         .where(AgentDecision.id != decision.id)
         .where(AgentDecision.triggered_at > decision.triggered_at)
         .where(AgentDecision.final_action == "SELL")
+        .where(AgentDecision.reasoning["decision_source"].astext.in_(("quant", "model")))
+        .where(AgentDecision.reasoning["council_mode"].astext.in_(("quant", "hybrid", "research")))
+        .where(AgentDecision.reasoning["feature_source"].astext == (
+            "kite" if market_of(decision.symbol) == "IN" else "alpaca"
+        ))
         .order_by(desc(AgentDecision.triggered_at))
         .limit(1)
     )
+    original_account = (getattr(decision, "reasoning", None) or {}).get("execution_account")
+    if isinstance(original_account, dict):
+        newer_sell_stmt = newer_sell_stmt.where(
+            AgentDecision.reasoning["execution_account"] == original_account
+        )
     if (await session.execute(newer_sell_stmt)).scalar_one_or_none() is not None:
         return "agent_signal"
 
@@ -1290,7 +1301,14 @@ async def _close_position(
     _occ_stored = stored_proposal.get("occSymbol") or stored_proposal.get("occ_symbol")
     wire_symbol = str(_occ_stored).upper() if _occ_stored else symbol
 
-    async with with_broker_client(user_id, broker=broker_for_symbol(symbol)) as (broker, conn):
+    broker_name = broker_for_symbol(symbol)
+    reasoning = getattr(decision, "reasoning", None) or {}
+    account = execution_account(reasoning, broker=broker_name)
+    filters = {"is_paper": account.is_paper} if account is not None else {}
+    async with with_broker_client(user_id, broker=broker_name, **filters) as (broker, conn):
+        if account is not None and not await account.matches(conn, broker):
+            logger.warning("position_manager: account mismatch for exit on decision %s", decision.id)
+            return False
         risk_ctx = await _build_risk_context(
             broker, user_id=user_id, source=getattr(conn, "broker", None)
         )

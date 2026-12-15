@@ -26,13 +26,5 @@ router = APIRouter(prefix="/scanner", tags=["scanner"])
 async def scanner_status(
     user: AuthedUser = Depends(get_current_user),
 ) -> ScannerStatusResponse:
-    """Trigger-loop status: armed state, last scan, last signals.
-
-    Uses ``get_current_user`` (NOT ``require_real_auth``) so this still
-    renders under ``DEV_AUTH_BYPASS=1`` for local demo use — same
-    reasoning as ``health.py``. The report itself isn't per-user (the
-    scanner watches one configured watchlist, not a per-user one), so
-    ``user`` only gates the route.
-    """
-    del user
-    return await build_scanner_status_report()
+    """The caller's trigger-loop signals and the scheduler's armed state."""
+    return await build_scanner_status_report(user.id)

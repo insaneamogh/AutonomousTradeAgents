@@ -239,7 +239,7 @@ def test_rate_change_and_dollar_zscore_come_from_one_request_per_series(
 
     calls = _install(monkeypatch, handler)
     out = asyncio.run(compute_macro(fred_api_key="k", symbol_bars=[], spy_bars=[]))
-    assert sorted(calls) == ["DGS10", "DTWEXBGS", "VIXCLS"]
+    assert sorted(calls) == sorted(["DGS10", "DTWEXBGS", "VIXCLS", "UNRATE", "CPIAUCNS", "T10Y2Y", "DFF"])
     assert out["ten_year_yield_pct"] == 4.6
     assert out["ten_year_change_63d_bp"] == pytest.approx(50.0)
     assert out["dxy_index"] == 130.0

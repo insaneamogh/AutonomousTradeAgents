@@ -22,6 +22,13 @@ from trading_agents.runtime import run_council
 # ─────────────────────────────────────────────────────────────────────
 
 
+@pytest.fixture(autouse=True)
+def isolate_mock_credentials(request, monkeypatch):
+    if request.node.name != "test_real_anthropic_council_produces_proposal":
+        for key in ("ANTHROPIC_API_KEY", "GLM_API_KEY", "ZAI_API_KEY", "TYPESAFE_API_KEY"):
+            monkeypatch.setenv(key, "")
+
+
 async def test_mock_council_produces_buy_proposal_for_nvda() -> None:
     llm = LLM(api_key=None)  # force mock mode
     assert llm.mock is True

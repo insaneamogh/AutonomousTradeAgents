@@ -1,0 +1,72 @@
+# Morrow · Alpaca paper evaluation
+
+Morrow is the app name. Daybook is the journal design. Existing app identifiers, deep links and the paper/live control are preserved. Deploy the matching API and client together. This branch does not change Railway variables or account permissions.
+
+## First run
+
+Use a migrated Postgres database and the existing auth, encryption and Alpaca OAuth configuration. For a no-model evaluation, set these values in the API environment before startup.
+
+```dotenv
+USE_POSTGRES=1
+MORROW_MODE=quant
+MAX_DAILY_LLM_SPEND_USD=0
+TRADING_MODE=paper
+LIVE_TRADING_ENABLED=0
+AGENTS_REQUIRE_REAL_DATA=1
+COUNCIL_SCHEDULER_ENABLED=1
+COUNCIL_BASELINE_ENABLED=1
+AUTO_APPROVE_ENABLED=0
+```
+
+1. Sign in and connect an Alpaca paper account. Keep Ask first selected. Check that the account and paper indicator agree. Wait for the reconciler to receive the first portfolio snapshot.
+2. Add US equities to the watchlist. In Approvals, run one symbol. The ledger should show the price date, decision source and reason. A hold or veto is a valid result. Data access and market hours affect what can run. An empty watchlist produces no scheduled proposals.
+3. Check System status and the authenticated GET /api/v1/agent/autonomy report. Confirm Quant, broker readiness, the scheduler and the next scan. Check the drawdown halt independently. A healthy /health response only establishes service availability.
+4. Verify multiple scans with no paid calls before evaluating automation. In a dedicated paper deployment, the operator can separately enable AUTO_APPROVE_ENABLED. Each account still needs its own consent. The account must be paper, the global live switch off and the regular US session open. Turning off automatic approval stops new automatic submissions. It does not cancel existing orders or close holdings.
+5. Trace proposal, risk check, order acknowledgement, actual fills and closes separately. Review legacy pending proposals and existing positions before rollout. Proposals without verifiable account and decision provenance require fresh analysis. Check protective orders directly at the broker for legacy positions.
+
+## Model policy
+
+- Quant uses no model calls. It supports Alpaca US equity analysis, checks daily market data, sizes from broker equity and uses the existing risk engine. Options and unsupported instruments hold in this mode.
+- Hybrid adds a bounded critique when evidence conflicts, a fit is marginal, earnings fall within the holding period or news coverage spikes. Only counts and structured evidence are used for the news trigger. A required review that fails produces a hold. The process-local cache is scoped by user and evidence for five minutes.
+- Research uses the extended analyst graph with proposal approval. Options market data may require shared provider credentials. Runtime proposals go through the approval boundary.
+- On Railway, missing provider credentials or a zero spending limit selects Quant. With credentials and a positive budget, an unset mode selects Hybrid. Explicitly set Quant during evaluation. Local development without an explicit mode uses the legacy demo path. Run tests with provider and broker credentials removed.
+- Paid model calls require Postgres outside demo. MAX_DAILY_LLM_SPEND_USD caps estimated admissions across workers per UTC day. Optional MORROW_USER_DAILY_USD restricts each user within that total and denies unattributed requests. Reservations are recorded before dispatch and reconciled with usage. Missing usage or an ambiguous timeout retains a conservative charge. Provider invoices can differ from estimates.
+
+## Research and rollback
+
+GET /api/v1/strategies/research/AAPL requires an authenticated, verified Alpaca paper account. It runs five reference strategies on completed daily bars with 260 warm-up and 60 evaluation bars per window. Results are reference simulations. The paired shadow comparison examines only completed Hybrid reviews, measuring directional change from the next session open to the fifth close. A review veto contributes zero to Hybrid. These gross signal returns exclude fees, slippage, portfolio constraints and fill uncertainty. They are separate from realized and Ghost P&L.
+
+Optional MORROW_STRATEGY_PAUSES=1 pauses new Quant and Hybrid paper proposals when both of the last two groups of ten closed trades for that account and strategy have negative total realized P&L within 90 days. The pause lasts seven days after the latest close. This heuristic is off by default. It does not close positions or change strategy code. The research report returns current pauses. New strategies are never promoted by this endpoint.
+
+To stop generating new scheduled proposals, disable COUNCIL_SCHEDULER_ENABLED. Keep the reconciler and protective exit manager running. A separate paper soak, restart drill, performance comparison and connected-account verification are still required before any further release decision.
+
+## Model diagnostics and failover
+
+Set server secrets on the API service only. Never put a key in Expo configuration. Each provider uses its own key. Configure any subset of these three.
+
+| Provider | Secret | Default model |
+| --- | --- | --- |
+| Anthropic | ANTHROPIC_API_KEY | Claude by council tier, normally Sonnet 4.6 |
+| Gemini | GEMINI_API_KEY | gemini-3.1-flash-lite |
+| OpenAI | OPENAI_API_KEY | gpt-4.1-mini |
+
+With LLM_PROVIDER=auto or unset, Hybrid prefers Gemini for news coverage, OpenAI for earnings and borderline strategy fits, and Anthropic for mixed signals. Research prefers Gemini for routing and technical analysis and OpenAI for macro, fundamental analysis and reflection. Remaining candidates follow Anthropic, Gemini, OpenAI order. Set LLM_PROVIDER to anthropic, gemini or openai to put that provider first. Other configured providers can receive the same prompt and tool history on failover. To restrict traffic to a single provider, select it explicitly and set LLM_FALLBACK_ENABLED=0. The legacy glm and jev selections remain separate.
+
+Use MORROW_MODE=hybrid and a positive MAX_DAILY_LLM_SPEND_USD with Postgres to enable selective paid review. Keeping Quant or a zero budget disables calls even with keys installed. Rejected credentials cause that worker to skip the key until it changes or the process restarts. A rate limit or temporary outage pauses the route for at least one minute. Only explicit pre-generation rejections release the cost reservation. Timeouts can incur charges. The next provider needs its own reservation. An unavailable required review holds the current trade. New runs use Quant if all routes are unavailable.
+
+Open System status to inspect each provider. Configured means a key exists. Healthy means a successful call was observed in the last 15 minutes. This is worker-local history. Different replicas and a separate CLI process can show different observations. Reading the report makes no billable requests.
+
+For a configuration-only check, run `python -m trading_agents.provider_check --provider gemini` in the API environment. Substitute openai or anthropic to inspect the other keys. The optional --live flag sends a synthetic direction request and a tool request and may incur charges. The probe pins the selected provider and places no orders. Keep live trading off during validation.
+
+## Data sources and paper comparison
+
+A connected Alpaca account supplies account information, daily bars, snapshots, company actions, news and borrow checks, subject to entitlements. Shared ALPACA_API_KEY and ALPACA_SECRET_KEY can supply market reads. Asset eligibility stays account-specific. ALPACA_STOCK_FEED defaults to iex. Only choose sip with consolidated access. A denied request does not silently switch feeds. The engine caches common indicators by identical input bars. Account state and execution permissions remain separate.
+
+Optional server configuration
+
+- Set SEC_USER_AGENT to the operator name followed by a monitored email address to enable EDGAR company facts. No SEC API key is required. Use SEC_FORM4_ENABLED=1 for 30-day filing counts. Counts do not establish purchase or sale direction. Use the same cutoff for financial statement comparisons. Each worker allows up to two SEC requests per second. Coordinate limits across replicas before scaling.
+- FRED_API_KEY enables US rates, volatility, dollar, unemployment, yield curve and CPI series.
+- FINNHUB_API_KEY enables earnings dates and reported EPS surprises subject to access. Missing dates are unknown.
+- Under System status, expand Autonomy to see configured sources and the last recorded coverage for the connection. Open a new Ledger decision and expand Inputs to check its ten data categories. Coverage is independent of the risk verdict. Financial, macro and earnings inputs inform selective reviews. They do not automatically override the strategy.
+
+In Agents, use Paper comparison with a US ticker. The matched simulation uses recorded, completed reviews on that paper connection. It enters at the following open and exits at the fifth close, excludes overlapping windows and compares against continuous SPY exposure. It evaluates reviewed signals before risk checks and excludes dividends, financing and model fees from returns. Estimated model spending is separate. Costs default to 1 basis point in fees and 5 in slippage per side. Use feeBps and slippageBps on the research endpoint to change assumptions. Fewer than 20 samples is flagged. A new Quant-only account will have no paired evidence until Hybrid reviews mature. No orders are placed by this study.

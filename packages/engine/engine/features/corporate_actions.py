@@ -29,10 +29,16 @@ actually knows and ``earnings_date_known`` stays False.
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import logging
+import time
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from typing import Any, Protocol, runtime_checkable
+from weakref import WeakValueDictionary
 
 logger = logging.getLogger("engine.features.corporate_actions")
 
@@ -125,7 +131,7 @@ def compute_corporate_actions(
 class CorporateActionsProvider(Protocol):
     name: str
 
-    async def fetch(self, symbol: str) -> list[CorporateEvent]: ...
+    async def fetch(self, symbol: str) -> list[CorporateEvent] | None: ...
 
 
 _KIND_BY_KEY: dict[str, str] = {
@@ -144,55 +150,157 @@ _KIND_BY_KEY: dict[str, str] = {
 _DATE_KEYS = ("ex_date", "process_date", "payable_date", "effective_date", "record_date")
 
 
-class AlpacaCorporateActionsProvider:
-    """``/v1/corporate-actions`` over plain httpx.
+@dataclass
+class _RequestThrottle:
+    retry_at: float = 0.0
+    failures: int = 0
+    locks: WeakValueDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = field(
+        default_factory=WeakValueDictionary,
+    )
 
-    alpaca-py's typed wrapper covers the deprecated announcements endpoint,
-    not this one, so we call the documented REST route directly — one GET,
-    no SDK surface to fight.
-    """
+    def lock(self) -> asyncio.Lock:
+        return self.locks.setdefault(asyncio.get_running_loop(), asyncio.Lock())
+
+    def back_off(self, retry_after: str | None, rate_limit_reset: str | None) -> float:
+        self.failures += 1
+        delay: float = min(300, 30 * 2 ** min(self.failures - 1, 4))
+        if retry_after:
+            try:
+                wait: float = int(retry_after)
+            except ValueError:
+                try:
+                    wait = (parsedate_to_datetime(retry_after) - datetime.now(UTC)).total_seconds()
+                except (ValueError, TypeError, OverflowError):
+                    wait = 0
+            delay = max(delay, wait)
+        if rate_limit_reset:
+            with suppress(ValueError):
+                delay = max(delay, int(rate_limit_reset) - time.time())
+        self.retry_at = time.monotonic() + delay
+        return delay
+
+
+# Cron can construct a new provider for each account or sweep. Providers using
+# the same Alpaca API key share the cooldown, even across those instances.
+_THROTTLES: dict[str, _RequestThrottle] = {}
+_BATCH_SIZE = 100
+_CACHE_SECONDS = 300
+
+
+class AlpacaCorporateActionsProvider:
+    """Fetch paginated Alpaca corporate actions and cache complete batches."""
 
     name = "alpaca-corporate-actions"
 
     _BASE = "https://data.alpaca.markets/v1/corporate-actions"
 
-    def __init__(self, api_key: str, secret_key: str) -> None:
-        self._headers = {
-            "APCA-API-KEY-ID": api_key,
-            "APCA-API-SECRET-KEY": secret_key,
-        }
-        self._cache: dict[tuple[str, date], list[CorporateEvent]] = {}
+    def __init__(
+        self, api_key: str = "", secret_key: str = "", *,
+        auth: Any = None, connection_id: str = "",
+    ) -> None:
+        if auth is not None:
+            if api_key or secret_key or not connection_id:
+                raise ValueError("OAuth actions require only a scoped connection")
+            self._headers = {}
+            throttle_key = "oauth:" + connection_id
+        else:
+            if not api_key or not secret_key:
+                raise ValueError("Corporate actions credentials are missing")
+            self._headers = {
+                "APCA-API-KEY-ID": api_key,
+                "APCA-API-SECRET-KEY": secret_key,
+            }
+            throttle_key = "key:" + hashlib.sha256(api_key.encode()).hexdigest()
+        self._auth = auth
+        self._throttle = _THROTTLES.setdefault(throttle_key, _RequestThrottle())
+        self._cache_day: date | None = None
+        self._cache: dict[str, tuple[float, list[CorporateEvent]]] = {}
 
-    async def fetch(self, symbol: str) -> list[CorporateEvent]:
+    async def fetch(self, symbol: str) -> list[CorporateEvent] | None:
+        """Return None if the feed could not establish which events exist."""
         sym = symbol.upper()
-        today = datetime.now(UTC).date()
-        cached = self._cache.get((sym, today))
-        if cached is not None:
-            return cached
+        await self.prefetch([sym])
+        cached = self._cache.get(sym)
+        if cached is None or cached[0] <= time.monotonic():
+            return None
+        return cached[1]
 
+    async def prefetch(self, symbols: list[str]) -> None:
         import httpx
 
+        if not symbols:
+            return
+        async with self._throttle.lock():
+            today = datetime.now(UTC).date()
+            now = time.monotonic()
+            if self._cache_day != today:
+                self._cache.clear()
+                self._cache_day = today
+            if now < self._throttle.retry_at:
+                return
+            wanted = sorted({
+                sym for sym in map(str.upper, symbols)
+                if sym not in self._cache or self._cache[sym][0] <= now
+            })
+            if not wanted:
+                return
+
+            async with httpx.AsyncClient(timeout=10.0, auth=self._auth) as client:
+                for start in range(0, len(wanted), _BATCH_SIZE):
+                    batch = wanted[start : start + _BATCH_SIZE]
+                    try:
+                        events_by_symbol = await self._fetch_batch(client, batch, today)
+                    except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
+                        headers = exc.response.headers if isinstance(exc, httpx.HTTPStatusError) else {}
+                        delay = self._throttle.back_off(
+                            headers.get("Retry-After"), headers.get("X-RateLimit-Reset"),
+                        )
+                        logger.warning(
+                            "corporate actions: batch of %d unavailable (%s); retry in %.0fs",
+                            len(batch), type(exc).__name__, delay,
+                        )
+                        break
+                    self._throttle.failures = 0
+                    expires = time.monotonic() + _CACHE_SECONDS
+                    for sym, events in events_by_symbol.items():
+                        self._cache[sym] = (expires, events)
+
+    async def _fetch_batch(
+        self, client: Any, symbols: list[str], today: date,
+    ) -> dict[str, list[CorporateEvent]]:
         params = {
-            "symbols": sym,
+            "symbols": ",".join(symbols),
             "start": today.isoformat(),
             "end": (today + timedelta(days=LOOKAHEAD_DAYS)).isoformat(),
-            "limit": 100,
+            "limit": "1000",
         }
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.get(self._BASE, headers=self._headers, params=params)
-                resp.raise_for_status()
-                payload = resp.json()
-        except Exception:
-            logger.exception("corporate actions: fetch failed for %s", sym)
-            return []
-
-        events = parse_corporate_actions(payload, symbol=sym)
-        self._cache[(sym, today)] = events
+        events: dict[str, list[CorporateEvent]] = {sym: [] for sym in symbols}
+        seen_tokens: set[str] = set()
+        while True:
+            response = await client.get(self._BASE, headers=self._headers, params=params)
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, dict) or "corporate_actions" not in payload:
+                raise ValueError("invalid corporate actions response")
+            for sym in symbols:
+                events[sym].extend(parse_corporate_actions(
+                    payload, symbol=sym, require_symbol=len(symbols) > 1,
+                ))
+            token = payload.get("next_page_token")
+            if not token:
+                break
+            if not isinstance(token, str) or token in seen_tokens:
+                raise ValueError("invalid corporate actions page token")
+            seen_tokens.add(token)
+            params["page_token"] = token
+        for rows in events.values():
+            rows.sort(key=lambda event: event.effective_date)
         return events
 
 
-def parse_corporate_actions(payload: dict[str, Any], *, symbol: str) -> list[CorporateEvent]:
+def parse_corporate_actions(
+    payload: dict[str, Any], *, symbol: str, require_symbol: bool = False,
+) -> list[CorporateEvent]:
     """Map the API's ``{corporate_actions: {kind: [row, ...]}}`` shape to events.
 
     Split out from the fetch so the parser is testable against a captured
@@ -204,7 +312,8 @@ def parse_corporate_actions(payload: dict[str, Any], *, symbol: str) -> list[Cor
     for key, rows in blocks.items():
         kind = _KIND_BY_KEY.get(key, "other")
         for row in rows or []:
-            if str(row.get("symbol", "")).upper() not in (symbol.upper(), ""):
+            row_symbol = str(row.get("symbol", "")).upper()
+            if row_symbol != symbol.upper() and (row_symbol or require_symbol):
                 continue
             when = _first_date(row)
             if when is None:

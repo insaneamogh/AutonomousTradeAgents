@@ -21,6 +21,7 @@ from e2e_harness import (
     order_rows,
     patch_broker,
     seed_account,
+    seed_pending_proposal,
 )
 
 from broker.types import AccountActivity
@@ -35,9 +36,7 @@ def options_on(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _approve(occ: str, expiry, *, exit_mode: str = "agent") -> str:
-    from app.services.council.store import get_store
-
-    await get_store().append_pending(option_proposal(
+    await seed_pending_proposal(option_proposal(
         occ=occ, underlying="NVDA", strike=250.0, expiry=expiry, limit=2.55,
     ))
     async with api_client() as api:

@@ -812,6 +812,11 @@ class ZerodhaBroker(BrokerInterface):
             return float(cash)
         return float((margins.get("equity") or {}).get("net", 0) or 0)
 
+    async def get_account_number(self) -> str | None:
+        profile = await self._request("GET", "/user/profile") or {}
+        user_id = profile.get("user_id")
+        return str(user_id) if user_id else None
+
     async def get_options_trading_level(self) -> int | None:
         """2 when the account can trade F&O, else 0.
 

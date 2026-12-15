@@ -30,6 +30,7 @@ from app.services.council.scheduler import (
     get_council_scheduler,
     scanner_enabled,
 )
+from engine.env import env_flag
 from engine.scanner import ScanSignal
 
 logger = logging.getLogger("api.scanner_status")
@@ -50,10 +51,10 @@ def _signal_dto(signal: ScanSignal) -> ScanSignalDto:
     )
 
 
-async def build_scanner_status_report() -> ScannerStatusResponse:
+async def build_scanner_status_report(user_id: str | None = None) -> ScannerStatusResponse:
     """Aggregate the running scheduler's scanner state. Never raises."""
     try:
-        watchlist_size = len(await configured_watchlist())
+        watchlist_size = len(await configured_watchlist(user_id))
     except Exception as exc:
         logger.warning("scanner watchlist read failed — %s", exc)
         watchlist_size = 0
@@ -73,7 +74,7 @@ async def build_scanner_status_report() -> ScannerStatusResponse:
         logger.info("alpaca CLI health probe failed — %s", exc)
 
     try:
-        report = _build(watchlist_size)
+        report = _build(watchlist_size, user_id)
     except Exception as exc:
         logger.warning("scanner status read failed — %s", exc)
         report = _empty_report(watchlist_size)
@@ -103,12 +104,13 @@ def _empty_report(watchlist_size: int = 0) -> ScannerStatusResponse:
     )
 
 
-def _build(watchlist_size: int) -> ScannerStatusResponse:
+def _build(watchlist_size: int, user_id: str | None = None) -> ScannerStatusResponse:
     scheduler = get_council_scheduler()
     if scheduler is None:
         return _empty_report(watchlist_size)
 
-    result = scheduler.last_scan_result
+    state = scheduler.account_status.get(user_id) if env_flag("USE_POSTGRES") else scheduler
+    result = getattr(state, "last_scan_result", None)
     signals = [_signal_dto(s) for s in result.signals] if result is not None else []
     triggered_symbols = list(result.triggered_symbols) if result is not None else []
     suppressed_count = len(result.suppressed) if result is not None else 0
@@ -121,14 +123,14 @@ def _build(watchlist_size: int) -> ScannerStatusResponse:
         trigger_loop_armed=scheduler.trigger_loop_armed,
         market_open=market_open,
         market_open_source=market_open_source,
-        last_scan_at=scheduler.last_scan_at,
+        last_scan_at=getattr(state, "last_scan_at", None),
         scan_interval_minutes=scheduler.scanner_interval_minutes,
         max_council_runs_per_scan=scheduler.scanner_max_council_runs,
         watchlist_size=watchlist_size,
         signals=signals,
         triggered_symbols=triggered_symbols,
         suppressed_count=suppressed_count,
-        last_council_run_at=scheduler.last_run_at,
-        last_council_run_symbols=list(scheduler.last_council_run_symbols),
+        last_council_run_at=getattr(state, "last_run_at", None),
+        last_council_run_symbols=list(getattr(state, "last_council_run_symbols", ())),
         generated_at=utc_now(),
     )

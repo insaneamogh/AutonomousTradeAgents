@@ -47,8 +47,9 @@ Config:
                               open can trip many rules at once, and this
                               caps the spend rather than trusting the
                               thresholds to stay conservative forever.
-  AGENT_CRON_USER_ID          Whose watchlist/decisions. Defaults to the
-                              fixture user.
+  AGENT_CRON_USER_ID          User for legacy standalone jobs. Postgres US
+                              sweeps use each active Alpaca account's own
+                              watchlist.
   UNIVERSE_REFRESH_ENABLED    1 to arm a third, much cheaper daily loop
                               (default off — explicit opt-in, same as the
                               other two): once/day, screens Alpaca's real
@@ -96,7 +97,13 @@ import contextlib
 import logging
 import os
 from datetime import UTC, datetime, timedelta
+from functools import partial
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Literal
+
+from app.services.broker.broker_store import get_broker_store
+from app.services.council.account import council_account
+from app.services.orders.paper_broker import trading_mode
 
 if TYPE_CHECKING:
     from engine.scanner import ScanResult
@@ -200,18 +207,38 @@ async def _watchlist_with_instruments() -> tuple[list[str], dict[str, str]]:
     return [sym for sym, _ in curated], {sym: ac for sym, ac in curated}
 
 
-async def _watchlist() -> list[str]:
-    """Symbols only — for callers that don't care about the instrument."""
-    symbols, _ = await _watchlist_with_instruments()
+async def _account_watchlist(user_id: str) -> tuple[list[str], dict[str, str]]:
+    from trading_agents.jobs.daily_cron import _load_user_watchlist
+
+    rows = await _load_user_watchlist(user_id)
+    return [symbol for symbol, _ in rows], dict(rows)
+
+
+async def configured_watchlist(user_id: str | None = None) -> list[str]:
+    if user_id is not None and _flag("USE_POSTGRES"):
+        symbols, _ = await _account_watchlist(user_id)
+    else:
+        symbols, _ = await _watchlist_with_instruments()
     return symbols
 
 
-async def configured_watchlist() -> list[str]:
-    """Public wrapper around ``_watchlist`` for callers outside this module
-    (``scanner_status.py`` reports its size) — avoids reaching into an
-    underscore-prefixed name from another module. Not named ``watchlist``
-    because ``_run_once`` already has a same-named local variable."""
-    return await _watchlist()
+async def _eligible_alpaca_accounts():
+    """Active Alpaca accounts in the configured trading environment."""
+    from trading_agents.mode import council_mode
+
+    if council_mode() == "demo":
+        return []
+    now = datetime.now(UTC)
+    is_paper = trading_mode() == "paper"
+    rows = await get_broker_store().list_active_connections_by_broker("alpaca")
+    return [
+        row for row in rows
+        if row.is_paper == is_paper
+        and (
+            row.access_token_expires_at is None
+            or row.access_token_expires_at.astimezone(UTC) > now
+        )
+    ]
 
 
 def scanner_enabled() -> bool:
@@ -322,6 +349,9 @@ class CouncilScheduler:
 
     def __init__(self) -> None:
         self._tasks: list[asyncio.Task[None]] = []
+        self.account_status: dict[str, SimpleNamespace] = {}
+        self._sweep_lock = asyncio.Lock()
+        self._scanner_cooldowns: dict[str, object] = {}
         self.last_run_at: datetime | None = None
         self.last_result: dict[str, int] | str | None = None
         # Trigger-loop observability, surfaced on /health/full and, in
@@ -338,12 +368,7 @@ class CouncilScheduler:
         """Symbols passed to the last triggered council run specifically
         (as opposed to ``last_result``, which both loops update)."""
         self.trigger_loop_armed: bool = False
-        """True once ``_trigger_loop`` has a live ``Scanner`` — i.e.
-        SCANNER_ENABLED=1 AND Alpaca data keys are present. False while
-        SCANNER_ENABLED=0, and also false when it's 1 but the scanner
-        couldn't be constructed — those are different states and the
-        scanner-status endpoint tells them apart via ``scanner_enabled()``
-        vs this flag."""
+        """Whether the trigger loop is running and resolves scanners."""
         self.scanner_interval_minutes: int | None = None
         self.scanner_max_council_runs: int | None = None
         self.last_universe_refresh_at: datetime | None = None
@@ -369,11 +394,17 @@ class CouncilScheduler:
         self.last_sweep_tally_at: datetime | None = None
 
     def _record_sweep_tally(
-        self, tally: SweepTally, *, kind: Literal["baseline", "triggered"]
+        self, tally: SweepTally, *, kind: Literal["baseline", "triggered"],
+        user_id: str | None = None
     ) -> None:
         self.last_sweep_tally = tally
         self.last_sweep_kind = kind
         self.last_sweep_tally_at = tally.generated_at
+        if user_id is not None:
+            status = self.account_status.setdefault(user_id, SimpleNamespace())
+            status.last_sweep_tally = tally
+            status.last_sweep_kind = kind
+            status.last_sweep_tally_at = tally.generated_at
 
     def start(self) -> None:
         if self._tasks:
@@ -445,7 +476,7 @@ class CouncilScheduler:
 
                 raise_ops_alert(
                     "sweep_failed",
-                    user_id=_cron_user(),
+                    user_id=None if _flag("USE_POSTGRES") else _cron_user(),
                     title="Catch-up sweep failed",
                     body=f"The restart catch-up sweep raised {type(exc).__name__}. "
                     "It will retry at the next scan time.",
@@ -468,7 +499,7 @@ class CouncilScheduler:
 
                 raise_ops_alert(
                     "sweep_failed",
-                    user_id=_cron_user(),
+                    user_id=None if _flag("USE_POSTGRES") else _cron_user(),
                     title="Scheduled sweep failed",
                     body=f"The baseline council sweep raised {type(exc).__name__}. "
                     "It will retry at the next scan time.",
@@ -542,10 +573,26 @@ class CouncilScheduler:
 
         from trading_agents.jobs.universe_refresh import refresh_watchlist
 
-        result = await refresh_watchlist(_cron_user(), api_key=api_key, secret_key=secret_key)
-        self.last_universe_refresh_at = datetime.now(UTC)
-        self.last_universe_refresh_result = result
-        logger.info("universe refresh done: %s", result)
+        per_account = _flag("USE_POSTGRES")
+        users = (
+            [row.user_id for row in await _eligible_alpaca_accounts()]
+            if per_account else [_cron_user()]
+        )
+        for user_id in users:
+            try:
+                result = await refresh_watchlist(user_id, api_key=api_key, secret_key=secret_key)
+            except Exception:
+                logger.exception("universe refresh failed (user=%s)", user_id)
+                if not per_account:
+                    raise
+                continue
+            self.last_universe_refresh_at = datetime.now(UTC)
+            self.last_universe_refresh_result = result
+            if per_account:
+                status = self.account_status.setdefault(user_id, SimpleNamespace())
+                status.last_universe_refresh_at = self.last_universe_refresh_at
+                status.last_universe_refresh_result = result
+            logger.info("universe refresh done: %s", result)
 
     # ── IV history recorder ──────────────────────────────────────────
     #
@@ -716,11 +763,29 @@ class CouncilScheduler:
         from app.services.council.eod_report import run_eod
         from engine.db import async_session_factory
 
-        report = await run_eod(
-            user_id=_cron_user(), session_factory=async_session_factory(), day=today
-        )
+        accounts = await _eligible_alpaca_accounts()
+        if not accounts:
+            self.last_eod_result = "skipped_no_accounts"
+            return
+        factory = async_session_factory()
+        sent = failures = 0
+        for conn in accounts:
+            try:
+                report = await run_eod(
+                    user_id=conn.user_id, session_factory=factory, day=today, skip_if_empty=True
+                )
+            except Exception:
+                logger.exception("EOD report failed (user=%s)", conn.user_id)
+                failures += 1
+                continue
+            if report is None:
+                failures += 1
+            elif report.delivered:
+                sent += 1
         self.last_eod_at = datetime.now(UTC)
-        self.last_eod_result = "sent" if report is not None else "report_failed"
+        self.last_eod_result = (
+            "report_failed" if failures else "sent" if sent else "skipped_no_activity"
+        )
 
     async def _zerodha_reconnect_loop(self) -> None:
         """08:30 IST (03:00 UTC, ZERODHA_RECONNECT_TIME_UTC) on NSE trading
@@ -810,8 +875,9 @@ class CouncilScheduler:
     async def _trigger_loop(self) -> None:
         from engine.scanner import scanner_from_env
 
-        scanner = scanner_from_env()
-        if scanner is None:
+        per_account = _flag("USE_POSTGRES")
+        scanner = None if per_account else scanner_from_env()
+        if scanner is None and not per_account:
             logger.warning(
                 "SCANNER_ENABLED=1 but Alpaca data keys are missing — "
                 "trigger loop not started"
@@ -821,9 +887,8 @@ class CouncilScheduler:
         interval_minutes = _int_env("SCANNER_INTERVAL_MINUTES", 5)
         max_runs = _int_env("SCANNER_MAX_COUNCIL_RUNS", 3)
         interval = interval_minutes * 60
-        # Only flip to armed once the scanner actually exists — a missing
-        # Alpaca key must report armed=False on /scanner/status, not a
-        # false "yes" based on the env flag alone.
+        # Postgres resolves each scanner's market-data client when it
+        # opens that account. The legacy scanner is available immediately.
         self.trigger_loop_armed = True
         self.scanner_interval_minutes = interval_minutes
         self.scanner_max_council_runs = max_runs
@@ -838,23 +903,34 @@ class CouncilScheduler:
             except asyncio.CancelledError:
                 raise
             try:
-                await self._scan_once(scanner, max_runs)
+                if per_account:
+                    await self._run_alpaca_accounts(max_runs=max_runs)
+                else:
+                    await self._scan_once(scanner, max_runs)
             except asyncio.CancelledError:
                 raise
             except Exception:
                 logger.exception("scan failed — retrying next interval")
 
-    async def _scan_once(self, scanner: object, max_runs: int) -> None:
+    async def _scan_once(
+        self, scanner: object, max_runs: int, *,
+        user_id: str | None = None, watchlist: tuple[list[str], dict[str, str]] | None = None,
+        feature_provider=None,
+    ) -> None:
         """One deterministic scan; council runs only for triggered symbols."""
         from trading_agents.jobs.daily_cron import SymbolScanContext
         from trading_agents.jobs.daily_cron import main as cron_main
 
-        symbols, instruments = await _watchlist_with_instruments()
+        symbols, instruments = watchlist if watchlist is not None else await _watchlist_with_instruments()
         result = await scanner.scan(symbols)  # type: ignore[attr-defined]
 
         self.last_scan_at = result.scanned_at
         self.last_scan_signals = len(result.signals)
         self.last_scan_result = result
+        if user_id is not None:
+            status = self.account_status.setdefault(user_id, SimpleNamespace())
+            status.last_scan_result = result
+            status.last_scan_at = result.scanned_at
 
         if not result.market_open:
             logger.debug("scan skipped — market closed")
@@ -916,7 +992,7 @@ class CouncilScheduler:
         # once-per-symbol-per-day cap uniform whether a symbol was decided
         # by the baseline sweep or by an earlier trigger this same day.
         code = await cron_main(
-            _cron_user(),
+            user_id or _cron_user(),
             selected,
             force=False,
             skip_calendar_gate=True,
@@ -924,10 +1000,74 @@ class CouncilScheduler:
             skip_reflect=True,
             scan_context=scan_context,
             instrument_by_symbol=instruments,
-            on_sweep_scored=lambda t: self._record_sweep_tally(t, kind="triggered"),
+            on_sweep_scored=lambda t: self._record_sweep_tally(t, kind="triggered", user_id=user_id),
+            **({"feature_provider": feature_provider} if feature_provider is not None else {}),
         )
         self.last_run_at = started
         self.last_result = {"exit_code": code, "symbols": len(selected), "triggered": 1}
+        if user_id is not None:
+            status.last_run_at = started
+            status.last_council_run_symbols = tuple(selected)
+
+    async def _run_alpaca_accounts(self, *, max_runs: int | None = None) -> None:
+        """Run each opted-in account independently on its own active US watchlist."""
+        from engine.features import is_us_trading_day
+        from engine.scanner import scanner_from_env
+        from trading_agents.jobs.daily_cron import main as cron_main
+
+        if not is_us_trading_day(datetime.now(UTC).date()):
+            return
+        async with self._sweep_lock:
+            accounts = await _eligible_alpaca_accounts()
+            for conn in accounts:
+                try:
+                    symbols, instruments = await _account_watchlist(conn.user_id)
+                    symbols = _for_market(symbols, "US")
+                    if not symbols:
+                        continue
+                    async with council_account(
+                        conn.user_id, broker="alpaca", expected_connection_id=conn.id
+                    ) as (provider, data_client):
+                        if max_runs is not None:
+                            scanner = scanner_from_env(
+                                alpaca_data_client=data_client,
+                                cooldown=self._scanner_cooldowns.get(conn.id),
+                            )
+                            if scanner is None:
+                                continue
+                            self._scanner_cooldowns[conn.id] = scanner.cooldown
+                            await self._scan_once(
+                                scanner,
+                                max_runs,
+                                user_id=conn.user_id,
+                                watchlist=(symbols, instruments),
+                                feature_provider=provider,
+                            )
+                            continue
+                        from engine.prices.alpaca import AlpacaPriceProvider
+
+                        equity_prices = (
+                            AlpacaPriceProvider("", "", client=data_client)
+                            if data_client is not None else None
+                        )
+                        self.last_run_at = datetime.now(UTC)
+                        code = await cron_main(
+                            conn.user_id,
+                            symbols,
+                            force=False,
+                            instrument_by_symbol=instruments,
+                            skip_reflect=True,
+                            feature_provider=provider,
+                            equity_prices=equity_prices,
+                            on_sweep_scored=partial(
+                                self._record_sweep_tally, kind="baseline", user_id=conn.user_id
+                            ),
+                        )
+                        self.last_result = {"exit_code": code, "symbols": len(symbols)}
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception("council account sweep failed (user=%s)", conn.user_id)
 
     async def _run_once(self, market: str = "US") -> None:
         """One full watchlist pass over ``market``'s symbols. Delegates to the
@@ -937,6 +1077,10 @@ class CouncilScheduler:
         idempotency check, the push notification, and the ghost/reflection
         follow-ups — this only decides *when*.
         """
+        if market == "US" and _flag("USE_POSTGRES"):
+            await self._run_alpaca_accounts()
+            return
+
         from trading_agents.jobs.daily_cron import main as cron_main
 
         user_id = _cron_user()

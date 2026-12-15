@@ -99,6 +99,7 @@ async def get_active_broker_connection(
     user_id: str,
     *,
     broker: str | None = None,
+    is_paper: bool | None = None,
     store: BrokerStore | None = None,
 ) -> BrokerConnectionRecord | None:
     """Return the user's active connection, if any.
@@ -108,14 +109,20 @@ async def get_active_broker_connection(
     """
     s = store or get_broker_store()
     rows = await s.list_connections(user_id)
-    active = [r for r in rows if r.status == "active"]
-    if broker is not None:
-        wanted = broker.lower()
-        return next((r for r in active if r.broker == wanted), None)
-    for preferred in _broker_preference():
-        match = next((r for r in active if r.broker == preferred), None)
-        if match is not None:
-            return match
+    active = [
+        r for r in rows
+        if r.status == "active" and (is_paper is None or r.is_paper is is_paper)
+    ]
+    preferred_brokers = [broker.lower()] if broker is not None else _broker_preference()
+    for preferred in preferred_brokers:
+        matches = [row for row in active if row.broker == preferred]
+        if preferred == "alpaca" and len(matches) > 1 and is_paper is None:
+            from app.services.orders.paper_broker import trading_mode
+
+            paper = trading_mode() == "paper"
+            return next((row for row in matches if row.is_paper is paper), matches[0])
+        if matches:
+            return matches[0]
     return None
 
 
@@ -153,12 +160,17 @@ def _build_alpaca(access_token: str, conn: BrokerConnectionRecord) -> BrokerInte
     # Zerodha path below, which also takes its API key from env.
     if access_token == ALPACA_ENV_SENTINEL:
         try:
-            return AlpacaBroker.from_env()
+            client = AlpacaBroker.from_env()
         except RuntimeError as exc:
             raise BrokerUnavailableError(
                 "Alpaca connection is env-key backed but ALPACA_API_KEY / "
                 "ALPACA_SECRET_KEY are not set on the API."
             ) from exc
+        if client.is_paper is not conn.is_paper:
+            raise BrokerUnavailableError(
+                "Alpaca environment credentials disagree with the connection's paper/live mode."
+            )
+        return client
 
     return AlpacaBroker.from_oauth_token(access_token, paper=conn.is_paper)
 
@@ -201,6 +213,7 @@ async def with_broker_client(
     user_id: str,
     *,
     broker: str | None = None,
+    is_paper: bool | None = None,
     store: BrokerStore | None = None,
 ) -> AsyncIterator[tuple[BrokerInterface, BrokerConnectionRecord]]:
     """Yield a broker client configured with the user's decrypted token.
@@ -222,7 +235,8 @@ async def with_broker_client(
             "Run `uv sync` to install."
         )
 
-    conn = await get_active_broker_connection(user_id, broker=broker, store=store)
+    filters = {"is_paper": is_paper} if is_paper is not None and broker != "zerodha" else {}
+    conn = await get_active_broker_connection(user_id, broker=broker, store=store, **filters)
     if conn is None:
         wanted = broker or "a broker"
         raise BrokerUnavailableError(
@@ -249,6 +263,9 @@ async def with_broker_client(
         client, conn = _paper_zerodha_if_enabled(client, conn, user_id)
     else:
         raise BrokerUnavailableError(f"Unsupported broker '{conn.broker}'.")
+
+    if is_paper is not None and conn.is_paper is not is_paper:
+        raise BrokerUnavailableError("The selected broker does not match the requested paper/live mode.")
 
     logger.info(
         "broker_use: opened %s client for user=%s conn=%s paper=%s token=%s",

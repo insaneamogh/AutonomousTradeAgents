@@ -96,6 +96,7 @@ def _row_to_entry(r: AgentDecision) -> DecisionEntry:
         risk_reason=r.risk_reason,
         token_usage=r.token_usage,
         completed_at=r.completed_at,
+        reasoning=r.reasoning,
     )
 
 

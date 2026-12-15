@@ -46,6 +46,8 @@ class ModelPrice:
 # Per-million-token USD. Cache reads are 10% of base input; cache creation
 # is 125% of base input — both Anthropic conventions.
 _PRICES: dict[str, ModelPrice] = {
+    "gpt-4.1-mini": ModelPrice(0.40, 1.60, 0.10, 0),
+    "gemini-3.1-flash-lite": ModelPrice(0.25, 1.50, 0.025, 0),
     # Haiku 4.5
     "claude-haiku-4-5-20251001": ModelPrice(
         input_per_million=1.00,

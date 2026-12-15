@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Annotated, Literal
+
 from fastapi import APIRouter, Depends, Query
 
 from app.middleware.auth import AuthedUser, get_current_user
-from app.schemas.account import AccountResponse
+from app.schemas.account import AccountHistoryResponse, AccountResponse
 from app.services.council.store import get_store
 
 router = APIRouter(prefix="/account", tags=["account"])
@@ -13,7 +15,7 @@ router = APIRouter(prefix="/account", tags=["account"])
 
 @router.get("", response_model=AccountResponse, response_model_by_alias=True)
 async def get_account(
-    user: AuthedUser = Depends(get_current_user),
+    user: Annotated[AuthedUser, Depends(get_current_user)],
     broker: str = Query("alpaca", pattern="^(alpaca|zerodha)$"),
 ) -> AccountResponse:
     """Current broker-account snapshot. Phase 0 reads from the mock store;
@@ -25,3 +27,13 @@ async def get_account(
     """
     store = get_store()
     return await store.get_account(user.id, broker=broker)
+
+
+@router.get("/history", response_model=AccountHistoryResponse, response_model_by_alias=True)
+async def get_account_history(
+    user: Annotated[AuthedUser, Depends(get_current_user)],
+    broker: Literal["alpaca", "zerodha"] = "alpaca",
+    window_days: Annotated[Literal["1", "7", "30"], Query(alias="windowDays")] = "1",
+) -> AccountHistoryResponse:
+    """Reconciled equity observations, oldest first, for the active connection."""
+    return await get_store().get_account_history(user.id, broker, int(window_days))

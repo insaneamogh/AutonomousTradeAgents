@@ -14,7 +14,7 @@ import asyncio
 from datetime import datetime, timedelta
 
 from app.core.time import utc_now
-from app.schemas.account import AccountResponse
+from app.schemas.account import AccountHistoryResponse, AccountResponse
 from app.schemas.activity import ActivityEntryDto
 from app.schemas.approvals import (
     ApprovalProposalDto,
@@ -47,6 +47,12 @@ class MockStore:
         _ = user_id
         async with self._lock:
             return self._account
+
+    async def get_account_history(
+        self, user_id: str, broker: str, window_days: int
+    ) -> AccountHistoryResponse:
+        # The in-memory demo has no reconciled time series.
+        return AccountHistoryResponse(points=[])
 
     # ── Activity ─────────────────────────────────────────────────────
 

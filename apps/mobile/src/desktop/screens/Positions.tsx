@@ -1,3 +1,4 @@
+import { rangePct } from '../orderLabels';
 /** Positions / portfolio — open agent-managed holdings + manual close +
  * closed-position history (what was opened, closed, and what it realized). */
 
@@ -66,6 +67,36 @@ const CLOSE_REASON_LABEL: Record<string, string> = {
 function closeReasonLabel(reason: string | null): string {
   if (!reason) return 'reason unknown';
   return CLOSE_REASON_LABEL[reason] ?? reason.replace(/_/g, ' ');
+}
+
+function StopTargetRange({
+  stop,
+  target,
+  last,
+  currency,
+}: {
+  stop?: number | null;
+  target?: number | null;
+  last?: number | null;
+  currency: Parameters<typeof money>[1];
+}) {
+  const pct = rangePct(stop, target, last);
+  const fmt = (v?: number | null) => (v != null ? money(v, currency, 2) : '—');
+  if (pct == null) {
+    return <span>{`${fmt(stop)} / ${fmt(target)}`}</span>;
+  }
+  return (
+    <div style={{ minWidth: 150 }} title={`Stop ${fmt(stop)} · last ${fmt(last)} · target ${fmt(target)}`}>
+      <div className="pg-range" role="img" aria-label={`${Math.round(pct)}% of the way from stop to target`}>
+        <u style={{ width: `${pct}%` }} />
+        <i style={{ left: `${pct}%` }} />
+      </div>
+      <div className="pg-range-labels">
+        <span>{fmt(stop)}</span>
+        <span>{fmt(target)}</span>
+      </div>
+    </div>
+  );
 }
 
 export function PositionsScreen() {
@@ -445,7 +476,7 @@ export function PositionsScreen() {
                           ? p.expiryDate
                             ? `exp ${p.expiryDate}`
                             : 'no bracket · exp unknown'
-                          : `${p.stopLoss != null ? money(p.stopLoss, currencyOf(p.symbol), 2) : '—'} / ${p.targetPrice != null ? money(p.targetPrice, currencyOf(p.symbol), 2) : '—'}`}
+                          : <StopTargetRange stop={p.stopLoss} target={p.targetPrice} last={p.lastPrice} currency={currencyOf(p.symbol)} />}
                       </td>
                       <td className="pg-num-right">
                         {p.status === 'pending_fill' ? (

@@ -13,7 +13,7 @@ of an honest "not connected" state.
 The real session/DB round-trip is exercised elsewhere
 (``test_postgres_stores.py``, opt-in via ``RUN_POSTGRES_TESTS=1``) — this
 file tests ``get_account``'s BRANCHING logic (no connection -> disconnected;
-connection + no snapshot yet -> the legitimate cold-boot fixture;
+connection + no snapshot yet -> connected, waiting for reconciliation;
 connection + snapshot -> the real numbers) against a fake session, so the
 three-way branch is verified without needing a live Postgres.
 """
@@ -22,10 +22,17 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
 
+from app.middleware.auth import AuthedUser, get_current_user
+from app.routers import account as router
 from app.services.broker.broker_store import InMemoryBrokerStore
 from app.services.council.postgres_store import PostgresStore
 
@@ -50,6 +57,7 @@ class _FakeSnapshotRow:
     daily_pnl_pct: float | None
     open_positions: list[Any] | None
     source: str = "alpaca"
+    captured_at: datetime = datetime(2026, 11, 1, tzinfo=UTC)
 
 
 class _FakeResult:
@@ -93,12 +101,12 @@ def _store_with_fake_session(row: _FakeSnapshotRow | None) -> PostgresStore:
     return store
 
 
-async def _connected_broker_store(user_id: str) -> InMemoryBrokerStore:
+async def _connected_broker_store(user_id: str, is_paper: bool = True) -> InMemoryBrokerStore:
     broker_store = InMemoryBrokerStore()
     await broker_store.upsert_connection(
         user_id=user_id,
         broker="alpaca",
-        is_paper=True,
+        is_paper=is_paper,
         account_number="PA-TEST-001",
         encrypted_access_token="irrelevant-for-this-test",
         encrypted_refresh_token=None,
@@ -127,9 +135,11 @@ async def test_no_connection_reports_disconnected_not_a_fake_portfolio(
     assert account.cash == 0.0
     assert account.buying_power == 0.0
     assert account.open_positions == 0
+    assert not account.snapshot_pending
+    assert account.captured_at is None
 
 
-async def test_connection_exists_but_no_snapshot_yet_uses_the_cold_boot_fixture(
+async def test_connected_before_first_snapshot_has_pending_balances(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Guards the LEGITIMATE case §3 must not regress: a real connection
@@ -146,8 +156,10 @@ async def test_connection_exists_but_no_snapshot_yet_uses_the_cold_boot_fixture(
     account = await store.get_account(user_id)
 
     assert account.status == "connected"
-    assert account.equity == 100_000.00
-    assert account.buying_power == 200_000.00
+    assert account.equity == account.buying_power == account.cash == 0.0
+    assert account.is_paper
+    assert account.snapshot_pending
+    assert account.captured_at is None
 
 
 async def test_connection_and_snapshot_both_exist_uses_the_real_numbers(
@@ -157,7 +169,7 @@ async def test_connection_and_snapshot_both_exist_uses_the_real_numbers(
     the cold-boot fixture apply — the real reconciler-cached numbers pass
     through untouched."""
     user_id = _USER_WITH_REAL_DATA
-    broker_store = await _connected_broker_store(user_id)
+    broker_store = await _connected_broker_store(user_id, is_paper=False)
     monkeypatch.setattr(
         "app.services.broker.broker_store.get_broker_store", lambda: broker_store
     )
@@ -176,3 +188,87 @@ async def test_connection_and_snapshot_both_exist_uses_the_real_numbers(
     assert account.status == "connected"
     assert account.equity == 87_654.32
     assert account.open_positions == 2
+    assert account.captured_at == row.captured_at
+    assert not account.snapshot_pending
+    assert not account.is_paper
+    assert account.connection_id == (await broker_store.list_connections(user_id))[0].id
+
+
+async def test_expired_connection_hides_cached_balances(monkeypatch: pytest.MonkeyPatch) -> None:
+    uid = _USER_WITH_REAL_DATA
+    broker_store = InMemoryBrokerStore()
+    await broker_store.upsert_connection(
+        user_id=uid,
+        broker="zerodha",
+        is_paper=False,
+        account_number="KITE-TEST",
+        encrypted_access_token="irrelevant-for-this-test",
+        encrypted_refresh_token=None,
+        access_token_expires_at=datetime.now(UTC) - timedelta(minutes=1),
+    )
+    monkeypatch.setattr("app.services.broker.broker_store.get_broker_store", lambda: broker_store)
+    store = _store_with_fake_session(row=_FakeSnapshotRow(80, 15, 45, 5, 0.7, ["TCS"]))
+    account = await store.get_account(uid, broker="zerodha")
+    assert account.status == "disconnected"
+    assert account.equity == 0
+    assert account.captured_at is None
+    assert account.connection_id is None
+
+
+async def test_history_and_snapshot_share_connection_and_market_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    uid = _USER_WITH_REAL_DATA
+    broker_store = await _connected_broker_store(uid, is_paper=False)
+    conn = (await broker_store.list_connections(uid))[0]
+    monkeypatch.setattr("app.services.broker.broker_store.get_broker_store", lambda: broker_store)
+    store = _store_with_fake_session(row=None)
+    session = AsyncMock()
+    factory = MagicMock()
+    factory.return_value.__aenter__.return_value = session
+    store._session_factory = factory
+    result = MagicMock()
+    session.execute.return_value = result
+    result.scalar_one_or_none.return_value = None
+    now = datetime.now(UTC)
+    result.all.return_value = [(now, 120), (now - timedelta(hours=1), 110)]
+
+    account = await store.get_account(uid)
+    assert account.snapshot_pending and not account.is_paper
+    history = await store.get_account_history(uid, "alpaca", 7)
+    assert [p.equity for p in history.points] == [110, 120]
+    assert history.points[-1].captured_at == now
+    assert not (await store.get_account_history(uid, "zerodha", 7)).points
+    assert not (await store.get_account_history("bad-id", "alpaca", 1)).points
+    assert session.execute.await_count == 2
+    sqls = [
+        str(call.args[0].compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+        for call in session.execute.await_args_list
+    ]
+    for sql in sqls:
+        assert uid in sql and str(conn.id) in sql
+        assert "positions_snapshot.source = 'alpaca'" in sql
+        assert "is_paper" in sql and "'false'" in sql
+    assert "DISTINCT ON" in sqls[1] and "3600" in sqls[1]
+    assert "captured_at DESC" in sqls[1] and "LIMIT 170" in sqls[1]
+
+
+def test_history_http_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = FastAPI()
+    app.include_router(router.router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: AuthedUser(
+        id=_USER_WITH_REAL_DATA, email="example@example.com", auth_method="test"
+    )
+    store = AsyncMock()
+    store.get_account_history.return_value = {
+        "points": [{"captured_at": datetime(2026, 11, 1, tzinfo=UTC), "equity": 42}]
+    }
+    monkeypatch.setattr(router, "get_store", lambda: store)
+    client = TestClient(app)
+    path = "/api/v1/account/history"
+    for days in (1, 7, 30):
+        response = client.get(path, params={"broker": "zerodha", "windowDays": days})
+        assert response.json()["points"] == [{"capturedAt": "2026-11-01T00:00:00Z", "equity": 42}]
+        store.get_account_history.assert_awaited_with(_USER_WITH_REAL_DATA, "zerodha", days)
+    assert client.get(path, params={"windowDays": 12}).status_code == 422
+    assert client.get(path, params={"broker": "mock"}).status_code == 422

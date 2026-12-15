@@ -108,6 +108,11 @@ def _install_happy_path(
     proposals = pending if pending is not None else [_FakeProposal(id="p-1")]
     monkeypatch.setattr(aa, "get_store", lambda: _FakeStore(pending=proposals))
 
+    async def fake_verified(_session_factory, _user_id, _conn, proposal_ids):
+        return set(proposal_ids)
+
+    monkeypatch.setattr(aa, "_verified_proposal_ids", fake_verified)
+
     async def fake_today(session_factory: Any, user_id: str) -> int:
         return today_count
 
@@ -121,8 +126,10 @@ def _install_happy_path(
     result = execute_result if execute_result is not None else _FakeExecuteResult()
 
     async def fake_execute(
-        *, user_id: str, proposal_id: str, risk_caps: Any = None, exit_mode: str
+        *, user_id: str, proposal_id: str, risk_caps: Any = None, exit_mode: str,
+        auto_approval_connection_id: str
     ) -> _FakeExecuteResult:
+        assert auto_approval_connection_id == "conn-1"
         calls.append((proposal_id, exit_mode))
         if execute_side_effect is not None:
             raise execute_side_effect

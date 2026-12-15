@@ -94,6 +94,10 @@ class GhostSummaryResponse(CamelCaseModel):
 class VetoRuleDto(CamelCaseModel):
     rule: str
     count: int
+    loss_avoided_count: int
+    gain_missed_count: int
+    flat_count: int
+    unpriced_count: int
     blocked_notional: float
     ghost_pnl: float | None = None
     """FINALS ONLY — the number the product stands behind."""
@@ -118,8 +122,23 @@ class TrimRuleDto(CamelCaseModel):
     count: int
 
 
+class DecisionCountsDto(CamelCaseModel):
+    total: int
+    executed: int
+    loss_avoided: int
+    gain_missed: int
+    flat: int
+    unpriced: int
+    held: int
+    pending: int
+    declined: int
+    expired: int
+    other: int
+
+
 class VetoLedgerResponse(CamelCaseModel):
     window_days: int
+    decision_counts: DecisionCountsDto
     total_vetoes: int
     total_blocked_notional: float
     risk_profile: str
@@ -220,6 +239,7 @@ async def veto_ledger(
     ledger = await build_veto_ledger(window_days, user_id=user.id, market=market)
     return VetoLedgerResponse(
         window_days=ledger.window_days,
+        decision_counts=DecisionCountsDto.model_validate(ledger.decision_counts),
         total_vetoes=ledger.total_vetoes,
         total_blocked_notional=ledger.total_blocked_notional,
         risk_profile=ledger.risk_profile,
@@ -227,6 +247,10 @@ async def veto_ledger(
             VetoRuleDto(
                 rule=r.rule,
                 count=r.count,
+                loss_avoided_count=r.loss_avoided_count,
+                gain_missed_count=r.gain_missed_count,
+                flat_count=r.flat_count,
+                unpriced_count=r.unpriced_count,
                 blocked_notional=r.blocked_notional,
                 ghost_pnl=r.ghost_pnl,
                 prevented_loss_usd=r.prevented_loss_usd,
@@ -253,12 +277,15 @@ async def veto_ledger(
 async def veto_exemplar(
     rule: str,
     market: Market = "US",
+    window_days: int | None = Query(default=None, ge=1, le=365, alias="windowDays"),
     user: AuthedUser = Depends(get_current_user),
 ) -> VetoExemplarResponse:
     """The single most extreme refusal under ``rule`` — largest
     ``abs(ghostPnl)`` among finalized ghosts, never the most recent."""
     _require_postgres()
-    exemplar = await build_veto_exemplar(rule, user_id=user.id, market=market)
+    exemplar = await build_veto_exemplar(
+        rule, user_id=user.id, market=market, window_days=window_days
+    )
     if exemplar is None:
         raise HTTPException(
             status_code=404,
@@ -410,12 +437,8 @@ class ScanFunnelResponse(CamelCaseModel):
 async def scan_funnel(
     user: AuthedUser = Depends(get_current_user),
 ) -> ScanFunnelResponse:
-    """Deliberately no ``_require_postgres()`` call — this reads the
-    in-memory ``CouncilScheduler`` singleton, same as ``/scanner/status``,
-    not the DB. ``user`` is accepted (matching every other route in this
-    file) but unused: the scheduler holds one process-wide state, not
-    per-tenant state, same as ``/scanner/status``."""
-    report = await build_scan_funnel_report_for_scheduler()
+    """Report the caller's most recent scheduled scan and universe refresh."""
+    report = await build_scan_funnel_report_for_scheduler(user.id)
     return ScanFunnelResponse(
         universe=ScanFunnelUniverseDto(
             eligible_count=report.universe.eligible_count,

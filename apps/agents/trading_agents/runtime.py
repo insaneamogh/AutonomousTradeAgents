@@ -23,7 +23,7 @@ import logging
 import os
 import uuid
 from datetime import UTC, datetime, time, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from engine.risk import RiskCaps
 from trading_agents.features import synthetic_features
@@ -34,6 +34,7 @@ from trading_agents.memory import (
     DecisionLog,
     StrategyConfidenceStore,
 )
+from trading_agents.mode import council_mode
 from trading_agents.progress import ProgressCallback
 from trading_agents.state import CouncilState
 
@@ -94,7 +95,10 @@ async def run_council(
         "decision_id": <id when decision_log was passed, else None>,
     }
     """
-    llm = llm or LLM()
+    mode = cast(Literal["quant", "hybrid", "research", "demo"], council_mode())
+    if llm is None and mode != "quant":
+        llm = LLM()
+    llm_mock = bool(llm is not None and llm.mock and mode in ("research", "demo"))
     # Generated BEFORE any LLM call in this pass — agent_decisions.id does not
     # exist yet (it's assigned only after decision_log.record() below, which
     # runs strictly after run_graph() completes). Every node's complete_json()
@@ -107,6 +111,11 @@ async def run_council(
     context = feature_provider(symbol.upper(), horizon)
     if inspect.isawaitable(context):
         context = await context
+    decision_source: Literal["quant", "model", "mock", "synthetic"] = "quant"
+    if context.get("feature_source") == "synthetic" or feature_provider is synthetic_features:
+        decision_source = "synthetic"
+    elif llm_mock:
+        decision_source = "mock"
     state: CouncilState = {
         "symbol": symbol.upper(),
         "horizon": horizon,
@@ -114,6 +123,8 @@ async def run_council(
         "user_id": user_id,
         "council_run_id": council_run_id,
         "context": context,
+        "council_mode": mode,
+        "decision_source": decision_source,
         "instrument_preference": instrument_preference,
     }
     if confidence_store is not None:
@@ -140,7 +151,7 @@ async def run_council(
                 risk_caps=risk_caps,
                 progress_cb=progress_cb,
                 # Pace only in MOCK mode — real LLM calls are their own pacing.
-                pacing_seconds=pacing_seconds if llm.mock else 0.0,
+                pacing_seconds=pacing_seconds if llm_mock and mode == "demo" else 0.0,
             )
             trace.set_output(
                 output={
@@ -213,7 +224,7 @@ async def run_council(
         # API's council endpoint, the MCP server, a test) sees the contract
         # funnel and the trim attribution without a second DB read.
         "reasoning": _reasoning_block(final),
-        "llm_mock": llm.mock,
+        "llm_mock": llm_mock,
         "decision_id": decision_id,
     }
 
@@ -349,9 +360,19 @@ def _reasoning_block(final: CouncilState) -> dict[str, Any]:
     approved decisions a user asks about.
     """
     proposal = final.get("proposal") or {}
-    snapshot = _feature_snapshot(final.get("context") or {})
+    context = final.get("context") or {}
+    from trading_agents.coverage import evidence
+
+    snapshot = _feature_snapshot(context)
     return {
         "version": 1,
+        "strategy_version": "morrow-equity-v1" if final.get("council_mode") in ("quant", "hybrid") else None,
+        "price_day": context.get("price_day"),
+        "council_mode": final.get("council_mode"),
+        "decision_source": final.get("decision_source"),
+        "feature_source": context.get("feature_source"),
+        "execution_account": context.get("execution_account"),
+        "hybrid_review": final.get("hybrid_review"),
         "strategy_fit": final.get("strategy_fit"),
         "selected_direction": final.get("selected_direction"),
         "router_rationale": final.get("router_rationale"),
@@ -388,6 +409,7 @@ def _reasoning_block(final: CouncilState) -> dict[str, Any]:
         "tool_denials": list(final.get("tool_denials") or []) or None,
         "scan_triggers": (final.get("context") or {}).get("scan_triggers"),
         "feature_snapshot": snapshot,
+        "evidence": evidence(context),
         "input_hash": _input_hash(snapshot),
         "degraded_nodes": list(final.get("degraded_nodes") or []),
     }
@@ -407,6 +429,8 @@ def _feature_snapshot(context: dict[str, Any]) -> dict[str, Any]:
         snap["last_price"] = context["last_price"]
     if context.get("portfolio_equity") is not None:
         snap["portfolio_equity"] = context["portfolio_equity"]
+    if isinstance(context.get("portfolio_equity_source"), str):
+        snap["portfolio_equity_source"] = context["portfolio_equity_source"]
     if isinstance(context.get("feature_source"), str):
         # "alpaca" vs "synthetic". A synthetic snapshot must never be scored
         # as if the market produced it.

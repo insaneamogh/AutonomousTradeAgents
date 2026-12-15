@@ -24,6 +24,7 @@ from datetime import datetime
 
 from app.core.time import utc_now
 from app.services.council.scheduler import get_council_scheduler
+from engine.env import env_flag
 
 
 @dataclass(frozen=True)
@@ -125,7 +126,7 @@ def build_scan_funnel_report(
     return ScanFunnelReport(universe=universe, sweep=sweep, generated_at=generated_at)
 
 
-async def build_scan_funnel_report_for_scheduler() -> ScanFunnelReport:
+async def build_scan_funnel_report_for_scheduler(user_id: str | None = None) -> ScanFunnelReport:
     """Reads the live ``CouncilScheduler`` singleton. Never raises — an
     absent scheduler (``COUNCIL_SCHEDULER_ENABLED=0``, the common case on
     a fresh box) reports the same honest empty shape
@@ -133,21 +134,14 @@ async def build_scan_funnel_report_for_scheduler() -> ScanFunnelReport:
     """
     now = utc_now()
     scheduler = get_council_scheduler()
-    if scheduler is None:
-        return build_scan_funnel_report(
-            universe_refresh_result=None,
-            universe_refresh_at=None,
-            sweep_tally=None,
-            sweep_kind=None,
-            sweep_tally_at=None,
-            generated_at=now,
-        )
-
+    state = scheduler
+    if scheduler is not None and env_flag("USE_POSTGRES"):
+        state = scheduler.account_status.get(user_id)
     return build_scan_funnel_report(
-        universe_refresh_result=scheduler.last_universe_refresh_result,
-        universe_refresh_at=scheduler.last_universe_refresh_at,
-        sweep_tally=scheduler.last_sweep_tally,
-        sweep_kind=scheduler.last_sweep_kind,
-        sweep_tally_at=scheduler.last_sweep_tally_at,
+        universe_refresh_result=getattr(state, "last_universe_refresh_result", None),
+        universe_refresh_at=getattr(state, "last_universe_refresh_at", None),
+        sweep_tally=getattr(state, "last_sweep_tally", None),
+        sweep_kind=getattr(state, "last_sweep_kind", None),
+        sweep_tally_at=getattr(state, "last_sweep_tally_at", None),
         generated_at=now,
     )

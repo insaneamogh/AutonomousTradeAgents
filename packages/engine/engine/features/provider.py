@@ -7,15 +7,13 @@ and prompts don't change:
      technicals{...}, macro{...}, fundamentals{...}?}
 
 Sources:
-  - technicals + last_price : Alpaca IEX daily bars → ``compute_technicals``
+  - technicals + last_price : Alpaca split-adjusted daily bars → ``compute_technicals``
   - quant                   : the same bars + SPY → ``compute_quant``
                               (realized/Parkinson/Garman-Klass vol, Sharpe,
                               Sortino, max drawdown, beta + correlation to
                               SPY, skew/kurtosis, standardized price z-score)
   - news                    : OPTIONAL Alpaca /v1beta1/news → deterministic
-                              coverage stats + sanitized headlines. This is
-                              the Fundamental Analyst's only real input
-                              until a filings vendor is wired.
+                              coverage stats + sanitized headlines.
   - liquidity               : OPTIONAL Alpaca snapshot → bid/ask spread,
                               gated hard (see ``microstructure``) so an
                               after-hours IEX quote never becomes a number
@@ -55,30 +53,39 @@ import logging
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from typing import Any, Protocol, runtime_checkable
 
 from engine.features.bars import DEFAULT_LOOKBACK_DAYS, AlpacaDailyBarsProvider, BarsProvider
 from engine.features.corporate_actions import (
+    AlpacaCorporateActionsProvider,
     CorporateActionsProvider,
     compute_corporate_actions,
     corporate_actions_provider_from_env,
 )
-from engine.features.earnings import EarningsCalendar, earnings_calendar_from_env
+from engine.features.earnings import (
+    EarningsCalendar,
+    FinnhubEarningsCalendar,
+    earnings_calendar_from_env,
+)
+from engine.features.fundamentals import EdgarFundamentals, fundamentals_from_env
 from engine.features.macro import compute_macro
 from engine.features.microstructure import (
+    AlpacaSnapshotProvider,
     QuoteProvider,
     snapshot_provider_from_env,
 )
 from engine.features.news import FETCH_LIMIT as NEWS_FETCH_LIMIT
 from engine.features.news import (
+    AlpacaNewsProvider,
     NewsProvider,
     compute_news,
     news_provider_from_env,
 )
-from engine.features.patterns import detect_patterns
-from engine.features.quant import compute_quant
-from engine.features.technicals import InsufficientBarsError, compute_technicals
+from engine.features.patterns import PatternBlock, detect_patterns
+from engine.features.quant import QuantFeatures, compute_quant
+from engine.features.technicals import DailyBar, InsufficientBarsError, compute_technicals
 from engine.risk.markets import BROKER_FOR_MARKET, market_of
 
 logger = logging.getLogger("engine.features.provider")
@@ -102,14 +109,7 @@ HOLD_DAYS_BY_HORIZON: dict[str, int] = {
 
 @runtime_checkable
 class FundamentalsProvider(Protocol):
-    """Seam for a real fundamentals source (FMP / Polygon bundled / …).
-
-    Must return the ``fundamentals`` block (quality_score,
-    earnings_power_score, …) computed from REAL filings data, or None when
-    the symbol isn't covered. No implementation ships until a data
-    subscription is wired — the Router excludes the Fundamental Analyst
-    in the meantime.
-    """
+    """Real financial statements, or None when the symbol is not covered."""
 
     name: str
 
@@ -178,17 +178,20 @@ class MinimalOptionsContextProvider:
 
     async def fetch(self, symbol: str) -> dict[str, Any]:
         delay, feed = _options_feed_quality()
-        days_to_earnings: int | None = None
+        details: dict[str, Any] = {"days_to_earnings": None}
         if self._earnings is not None:
             today = datetime.now(UTC).date()
-            nxt = await self._earnings.next_earnings(symbol, today)
-            if nxt is not None:
-                days_to_earnings = (nxt - today).days
+            if isinstance(self._earnings, FinnhubEarningsCalendar):
+                details.update(await self._earnings.details(symbol, today))
+            else:
+                nxt = await self._earnings.next_earnings(symbol, today)
+                if nxt is not None:
+                    details["days_to_earnings"] = (nxt - today).days
         return {
             "iv_rank": None,
             "atm_iv": None,
             "term_structure_slope": None,
-            "days_to_earnings": days_to_earnings,
+            **details,
             "data_delay_minutes": delay,
             "feed_type": feed,
         }
@@ -204,7 +207,11 @@ class AlpacaAssetInfoProvider:
 
     name = "alpaca-asset"
 
-    def __init__(self, api_key: str, secret_key: str) -> None:
+    def __init__(
+        self, api_key: str = "", secret_key: str = "", *,
+        lookup: Callable[[str], Awaitable[Any]] | None = None,
+    ) -> None:
+        self._lookup = lookup
         self._api_key = api_key
         self._secret_key = secret_key
         self._cache: dict[str, dict[str, Any] | None] = {}
@@ -216,7 +223,10 @@ class AlpacaAssetInfoProvider:
 
         from broker.alpaca import lookup_asset
 
-        info = await lookup_asset(sym, api_key=self._api_key, secret_key=self._secret_key)
+        info = (
+            await self._lookup(sym) if self._lookup is not None
+            else await lookup_asset(sym, api_key=self._api_key, secret_key=self._secret_key)
+        )
         block: dict[str, Any] | None = None
         if info is not None:
             block = {
@@ -230,12 +240,37 @@ class AlpacaAssetInfoProvider:
         return block
 
 
+# Inputs are immutable OHLCV snapshots. Computation can be reused across
+# accounts only after each provider has independently obtained the same data.
+# No identity, positions, risk settings or mutable feature blocks are cached.
+@lru_cache(maxsize=128)
+def _indicators(
+    snapshot: tuple[DailyBar, ...],
+) -> tuple[tuple[tuple[str, Any], ...], PatternBlock]:
+    bars = list(snapshot)
+    technicals = compute_technicals(bars)
+    patterns = detect_patterns(
+        bars,
+        atr=float(technicals["atr_14"]),
+        trend_regime=str(technicals["trend_regime"]),
+    )
+    return tuple(technicals.items()), patterns
+
+
+@lru_cache(maxsize=128)
+def _relative_statistics(
+    snapshot: tuple[DailyBar, ...], benchmark: tuple[DailyBar, ...],
+) -> QuantFeatures:
+    return compute_quant(list(snapshot), benchmark_bars=list(benchmark))
+
+
 @dataclass
 class RealFeatureProvider:
     bars: BarsProvider
     fred_api_key: str | None = None
     fundamentals: FundamentalsProvider | None = None
     equity_resolver: Callable[..., Awaitable[float | None]] | None = None
+    execution_account: dict[str, Any] | None = None
     universe: str = "US"
     news: NewsProvider | None = None
     quotes: QuoteProvider | None = None
@@ -243,12 +278,37 @@ class RealFeatureProvider:
     asset_info: AssetInfoProvider | None = None
     options_context: OptionsContextProvider | None = None
 
+    strategy_pauses: dict[str, str] | None = None
+
+    def bind_alpaca_account(self, client: Any, *, shared_data: bool) -> None:
+        """Bind optional reads to this verified account for the current run only.
+
+        An operator may supply shared market data, but borrow eligibility must
+        always come from the trading account. Never retry on another account.
+        """
+        lookup = getattr(client, "get_asset_info", None)
+        self.asset_info = AlpacaAssetInfoProvider(lookup=lookup) if lookup else None
+        if shared_data:
+            return
+        stock = getattr(client, "stock_data_client", None)
+        news = getattr(client, "news_client", None)
+        auth = getattr(client, "corporate_actions_auth", None)
+        connection_id = (self.execution_account or {}).get("connection_id")
+        self.quotes = AlpacaSnapshotProvider("", "", client=stock) if stock else None
+        self.news = AlpacaNewsProvider("", "", client=news) if news else None
+        self.corporate_actions = (
+            AlpacaCorporateActionsProvider(auth=auth, connection_id=connection_id)
+            if auth and connection_id else None
+        )
+
     async def __call__(self, symbol: str, horizon: str = "short") -> dict[str, Any]:
         sym = symbol.upper()
         market = market_of(sym)
         bars = await self.bars.daily_bars(sym)
         if not bars:
             raise InsufficientBarsError(f"no daily bars available for {sym}")
+        snapshot = tuple(bars)
+        technicals, patterns = _indicators(snapshot)
         # A full year+ of bars, not 60: the quant block regresses
         # this symbol against its market's benchmark over a 63-day window
         # and z-scores ATR against a year of its own history. A 60-day pull
@@ -259,16 +319,7 @@ class RealFeatureProvider:
             BENCHMARK_BY_MARKET[market], lookback_days=SPY_LOOKBACK_DAYS
         )
 
-        technicals = compute_technicals(bars)
-        quant = compute_quant(bars, benchmark_bars=spy_bars)
-        # atr/trend_regime are PARAMETERS, not recomputed here — compute_technicals
-        # already produced both, and duplicating that math would be the "same
-        # number in two places" trap CLAUDE.md §4.4 exists because of.
-        patterns = detect_patterns(
-            bars,
-            atr=float(technicals["atr_14"]),
-            trend_regime=str(technicals["trend_regime"]),
-        )
+        quant = _relative_statistics(snapshot, tuple(spy_bars))
         if market == "US":
             macro = await compute_macro(
                 fred_api_key=self.fred_api_key, symbol_bars=bars, spy_bars=spy_bars
@@ -285,7 +336,8 @@ class RealFeatureProvider:
                 equity = await _resolve_equity(self.equity_resolver, BROKER_FOR_MARKET[market])
             except Exception:
                 logger.exception("features: equity resolver failed — using fallback")
-        if equity is None or equity <= 0:
+        equity_source = "fixture" if equity is None else "account"
+        if equity is None:
             logger.warning(
                 "features: no real portfolio equity available — sizing will use "
                 "the %.0f fixture. Wire an equity_resolver before real trading.",
@@ -302,8 +354,11 @@ class RealFeatureProvider:
             "horizon": horizon,
             "universe": market,
             "last_price": bars[-1].close,
+            "price_day": bars[-1].day.isoformat(),
+            "strategy_pauses": self.strategy_pauses or {},
             "portfolio_equity": equity,
-            "technicals": technicals,
+            "portfolio_equity_source": equity_source,
+            "technicals": dict(technicals),
             "quant": quant.as_dict(),
             "patterns": patterns.as_dict(),
             "macro": macro,
@@ -311,9 +366,19 @@ class RealFeatureProvider:
             **extras,
         }
 
-        if self.fundamentals is not None:
+        if market == "US":
+            feed = getattr(getattr(self.bars, "us", self.bars), "feed", None)
+            if feed:
+                features["stock_feed"] = feed
+        if self.execution_account is not None:
+            features["execution_account"] = dict(self.execution_account)
+
+        if self.fundamentals is not None and market == "US":
             try:
-                fund = await self.fundamentals.fetch(sym)
+                if isinstance(self.fundamentals, EdgarFundamentals):
+                    fund = await self.fundamentals.fetch_as_of(sym, bars[-1].day + timedelta(days=1))
+                else:
+                    fund = await self.fundamentals.fetch(sym)
             except Exception:
                 logger.exception("features: fundamentals fetch failed for %s", sym)
                 fund = None
@@ -362,16 +427,16 @@ class RealFeatureProvider:
             if isinstance(result, BaseException):
                 logger.warning(
                     "features: %s block unavailable for %s (%s) — omitting the key",
-                    key, symbol, result,
+                    key, symbol, type(result).__name__,
                 )
                 continue
-            if key == "news":
+            if key == "news" and result is not None:
                 out["news"] = compute_news(
                     result, truncated=len(result) >= NEWS_FETCH_LIMIT
                 ).as_dict()
             elif key == "liquidity":
                 out["liquidity"] = result.as_dict()
-            elif key == "events":
+            elif key == "events" and result is not None:
                 out["events"] = compute_corporate_actions(
                     result,
                     horizon_days=HOLD_DAYS_BY_HORIZON.get(horizon, 5),
@@ -381,6 +446,16 @@ class RealFeatureProvider:
                 out["asset"] = result
             elif key == "options_context" and result is not None:
                 out["options_context"] = result
+        options = out.get("options_context", {})
+        if options.get("next_earnings_date") or options.get("last_earnings_date"):
+            events = out.setdefault("events", {})
+            for field in ("next_earnings_date", "days_to_earnings", "earnings_hour",
+                          "last_earnings_date", "eps_actual", "eps_estimate", "eps_surprise_pct"):
+                if options.get(field) is not None:
+                    events[field] = options[field]
+            if options.get("days_to_earnings") is not None:
+                events["earnings_date_known"] = True
+                events["earnings_in_horizon"] = options["days_to_earnings"] <= HOLD_DAYS_BY_HORIZON.get(horizon, 5)
         return out
 
 
@@ -404,6 +479,8 @@ def feature_provider_from_env(
     equity_resolver: Callable[..., Awaitable[float | None]] | None = None,
     fundamentals: FundamentalsProvider | None = None,
     kite_client_factory: Any = None,
+    alpaca_data_client: Any = None,
+    execution_account: dict[str, Any] | None = None,
 ) -> RealFeatureProvider | None:
     """Real provider when Alpaca data keys are set; otherwise None.
 
@@ -414,12 +491,12 @@ def feature_provider_from_env(
     """
     api_key = os.environ.get("ALPACA_API_KEY", "").strip()
     secret = os.environ.get("ALPACA_SECRET_KEY", "").strip()
-    if not api_key or not secret:
+    if alpaca_data_client is None and not (api_key and secret):
         return None
     fred_key = os.environ.get("FRED_API_KEY", "").strip() or None
     from engine.features.kite_bars import KiteDailyBarsProvider, MarketRoutedBarsProvider
 
-    us_bars = AlpacaDailyBarsProvider(api_key, secret)
+    us_bars = AlpacaDailyBarsProvider(api_key, secret, client=alpaca_data_client)
     return RealFeatureProvider(
         # NSE/NFO symbols read Kite (docs/PLAN_ZERODHA.md Z2) when a Kite
         # client can be opened; every other symbol reads Alpaca as before.
@@ -428,12 +505,13 @@ def feature_provider_from_env(
             KiteDailyBarsProvider(kite_client_factory) if kite_client_factory else None,
         ),
         fred_api_key=fred_key,
-        fundamentals=fundamentals,
+        fundamentals=fundamentals if fundamentals is not None else fundamentals_from_env(),
         equity_resolver=equity_resolver,
+        execution_account=execution_account,
         news=news_provider_from_env(),
         quotes=snapshot_provider_from_env(),
         corporate_actions=corporate_actions_provider_from_env(),
-        asset_info=AlpacaAssetInfoProvider(api_key, secret),
+        asset_info=AlpacaAssetInfoProvider(api_key, secret) if api_key and secret else None,
         # Unconditional, like every sibling slot above — the block itself
         # is cheap (no real network call yet, see MinimalOptionsContextProvider)
         # and its always-populated feed-quality fields are meant to be

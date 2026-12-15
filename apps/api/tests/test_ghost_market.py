@@ -80,7 +80,7 @@ def test_default_market_excludes_nse(session: _CapturingSession) -> None:
     anyio.run(lambda: ghost_service.build_veto_ledger(30, user_id=USER_ID))
     anyio.run(lambda: ghost_service.build_veto_exemplar("r", user_id=USER_ID))
     sqls = _sql(session)
-    assert len(sqls) == 4  # summary, veto, trim, exemplar
+    assert len(sqls) == 5  # summary, veto, trim, other decisions, exemplar
     for sql in sqls:
         _assert_us_filter(_where(sql))
 
@@ -90,7 +90,7 @@ def test_in_market_selects_only_nse(session: _CapturingSession) -> None:
     anyio.run(lambda: ghost_service.build_veto_ledger(30, user_id=USER_ID, market="IN"))
     anyio.run(lambda: ghost_service.build_veto_exemplar("r", user_id=USER_ID, market="IN"))
     sqls = _sql(session)
-    assert len(sqls) == 4
+    assert len(sqls) == 5
     for sql in sqls:
         _assert_in_filter(_where(sql))
         assert "agent_decisions.user_id" in sql  # tenant scoping still applies
@@ -190,6 +190,19 @@ def test_http_market_param_threads_through(
         d = client.get(path, params={"market": "IN"}).json()
         assert (d["market"], d["currency"]) == ("IN", "INR")
     assert seen == ["US", "IN", "US", "IN"]
+    assert d["decisionCounts"]["total"] == d["decisionCounts"]["lossAvoided"] == 0
+
+
+def test_exemplar_inherits_ledger_window_and_market(
+    client: TestClient, session: _CapturingSession
+) -> None:
+    path = "/api/v1/risk/vetoes/max_premium_pct/exemplar"
+    assert client.get(path, params={"market": "IN", "windowDays": 7}).status_code == 404
+    where = _where(_sql(session)[0])
+    assert USER_ID in where
+    _assert_in_filter(where)
+    assert "agent_decisions.triggered_at >=" in where
+    assert client.get(path, params={"windowDays": 0}).status_code == 422
 
 
 @pytest.mark.parametrize(

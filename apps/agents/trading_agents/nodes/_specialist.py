@@ -19,8 +19,9 @@ them, which prompt, and which model tier.
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
-from trading_agents.llm import LLM, Model, complete_json
+from trading_agents.llm import LLM, complete_json
 from trading_agents.nodes._guards import clamp_confidence, clamp_score
 from trading_agents.state import CouncilState
 
@@ -94,9 +95,9 @@ async def run_specialist(
     state: CouncilState,
     llm: LLM,
     *,
-    name: str,
+    name: Literal["technical", "fundamental", "macro"],
     system: str,
-    model: Model,
+    model: str,
     header: str,
     body: str,
 ) -> CouncilState:
@@ -122,15 +123,13 @@ async def run_specialist(
     if degraded:
         degraded_nodes.append(name)
 
-    return {
-        **state,
-        name: {
-            "score": clamp_score(data.get("score", 50.0), field=f"{name}.score"),
-            "confidence": clamp_confidence(
-                data.get("confidence", 0.0), field=f"{name}.confidence"
-            ),
-            "thesis": str(data.get("thesis", "")),
-            "citations": list(data.get("citations", [])),
-        },
-        "degraded_nodes": degraded_nodes,
+    result: CouncilState = {**state, "degraded_nodes": degraded_nodes}
+    result[name] = {
+        "score": clamp_score(data.get("score", 50.0), field=f"{name}.score"),
+        "confidence": clamp_confidence(
+            data.get("confidence", 0.0), field=f"{name}.confidence"
+        ),
+        "thesis": str(data.get("thesis", "")),
+        "citations": list(data.get("citations", [])),
     }
+    return result

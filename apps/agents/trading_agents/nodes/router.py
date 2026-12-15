@@ -24,6 +24,13 @@ async def router_node(state: CouncilState, llm: LLM) -> CouncilState:
         f"  earnings_power:     {ctx.get('fundamentals', {}).get('earnings_power_score', 'n/a')}\n"
     )
 
+    facts = ctx.get("fundamentals") or {}
+    if facts.get("source") == "sec_edgar":
+        user += (
+            f"  SEC statement: {facts.get('form')} ending {facts.get('period_end')}\n"
+            f"  net_margin_pct: {facts.get('net_margin_pct', 'n/a')}\n"
+            f"  revenue_growth_yoy_pct: {facts.get('revenue_growth_yoy_pct', 'n/a')}\n"
+        )
     data, degraded = await complete_json(
         llm,
         system=ROUTER, user=user, model=Model.HAIKU, max_tokens=300,

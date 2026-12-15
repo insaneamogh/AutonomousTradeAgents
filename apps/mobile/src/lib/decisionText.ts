@@ -68,7 +68,7 @@ export function decisionEvidence(data: Record<string, unknown>): string {
     : source === 'mock' || source === 'synthetic' ? 'Simulation' : '';
   const review = typeof data.reviewTrigger === 'string' ? strategyLabel(data.reviewTrigger) : '';
   const verdict = data.reviewVerdict ?? data.reviewStatus;
-  return [origin, typeof data.priceDay === 'string' && 'Prices through ' + data.priceDay,
+  return [origin, typeof data.reviewModel === "string" && data.reviewModel, typeof data.priceDay === 'string' && 'Prices through ' + data.priceDay,
     review, typeof verdict === 'string' && strategyLabel(verdict), data.reviewCached === true && 'Cached review']
     .filter(Boolean).join(' · ');
 }

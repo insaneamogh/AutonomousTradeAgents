@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Protocol, runtime_checkable
 
 from app.core.singleton import LazyEnvSingleton
-from app.schemas.account import AccountResponse
+from app.schemas.account import AccountHistoryResponse, AccountResponse
 from app.schemas.activity import ActivityEntryDto
 from app.schemas.approvals import (
     ApprovalProposalDto,
@@ -31,6 +31,9 @@ class Store(Protocol):
     async def get_account(
         self, user_id: str | None = None, broker: str = "alpaca"
     ) -> AccountResponse: ...
+    async def get_account_history(
+        self, user_id: str, broker: str, window_days: int
+    ) -> AccountHistoryResponse: ...
     async def list_activity(
         self, user_id: str | None = None, limit: int = 50
     ) -> list[ActivityEntryDto]: ...

@@ -1,3 +1,4 @@
+import { pickTitle } from '../orderLabels';
 /**
  * Picks — the approval queue, plus the on-demand council launcher.
  *
@@ -111,7 +112,7 @@ function PickCard({ pick, onOpen }: { pick: ApprovalProposalDto; onOpen: () => v
             <Pill tone={pick.side === 'BUY' ? 'bull' : 'bear'}>{pick.side}</Pill>
           </Row>
           <span className="pg-caption">
-            {pick.qty} {pick.isOption ? (pick.contractType || "") + " contracts" : "shares"} · {pick.orderType === 'LIMIT' && pick.limitPrice ? money(pick.limitPrice,currencyOf(pick.symbol),2) : 'market'} ·
+            {pickTitle(pick)} · {pick.orderType === 'LIMIT' && pick.limitPrice ? money(pick.limitPrice,currencyOf(pick.symbol),2) : 'market'} ·
             proposed {ago(pick.proposedAt)}
           </span>
         </Stack>

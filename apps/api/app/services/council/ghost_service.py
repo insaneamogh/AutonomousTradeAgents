@@ -18,11 +18,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.services.orders.positions_service import _DEAD_ORDER_STATUSES
 from engine.db import async_session_factory
-from engine.db.models import AgentDecision, GhostOutcome
+from engine.db.models import AgentDecision, GhostOutcome, Order
 from engine.risk.markets import INDIA_EXCHANGES
 
 # Reusing RiskCaps.from_env()'s own profile-name resolution rather than a
@@ -63,7 +64,7 @@ def _tenant_filters(user_id: str, market: str = "US") -> list[ColumnElement[bool
         return [ledger]
     try:
         return [AgentDecision.user_id == uuid.UUID(user_id), ledger]
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, AttributeError) as exc:
         raise _NoSuchTenant(user_id) from exc
 
 
@@ -172,6 +173,27 @@ class VetoRuleRow:
     only the net survived. Both halves are the interesting part."""
     upside_blocked_usd: float | None = None
     """Sum of the POSITIVE marks — what this rule's refusals would have made."""
+    loss_avoided_count: int = 0
+    gain_missed_count: int = 0
+    flat_count: int = 0
+    unpriced_count: int = 0
+
+
+@dataclass
+class DecisionCounts:
+    """Each decision belongs in exactly one group. Veto marks can still move."""
+
+    total: int = 0
+    executed: int = 0
+    loss_avoided: int = 0
+    gain_missed: int = 0
+    flat: int = 0
+    unpriced: int = 0
+    held: int = 0
+    pending: int = 0
+    declined: int = 0
+    expired: int = 0
+    other: int = 0
 
 
 @dataclass
@@ -190,6 +212,7 @@ class VetoLedger:
     total_blocked_notional: float
     rules: list[VetoRuleRow]
     risk_profile: str
+    decision_counts: DecisionCounts = field(default_factory=DecisionCounts)
     trims: list[TrimRuleRow] = field(default_factory=list)
     """Partial refusals, kept in their own list rather than mixed into
     ``rules``. A trim approved a smaller trade; a veto approved nothing.
@@ -332,7 +355,8 @@ async def build_veto_ledger(
 ) -> VetoLedger:
     """Per-rule veto scorecard for ``user_id`` over the window, one market."""
     _check_market(market)
-    cutoff = datetime.now(UTC) - timedelta(days=window_days)
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(days=window_days)
     # Same env var, same resolution `RiskCaps.from_env()` itself uses —
     # computed once, reused on every return path below.
     risk_profile = _select_risk_profile(os.environ.get("RISK_PROFILE", ""))
@@ -393,7 +417,7 @@ async def build_veto_ledger(
         ghost_marks: list[float] = []
         last_at: datetime | None = None
         for dec, ghost in pairs:
-            p = dec.proposal or {}
+            p = dec.proposal if isinstance(dec.proposal, dict) else {}
             n = p.get("estimatedNotional", p.get("estimated_notional"))
             if isinstance(n, (int, float)):
                 notional += float(n)
@@ -415,6 +439,10 @@ async def build_veto_ledger(
                 last_at=last_at,
                 marked_pnl=round(sum(ghost_marks), 2) if ghost_marks else None,
                 marked_count=len(ghost_marks) or None,
+                loss_avoided_count=sum(v < 0 for v in ghost_marks),
+                gain_missed_count=sum(v > 0 for v in ghost_marks),
+                flat_count=sum(v == 0 for v in ghost_marks),
+                unpriced_count=len(pairs) - len(ghost_marks),
                 loss_avoided_usd=(
                     round(sum(v for v in ghost_marks if v < 0), 2) if ghost_marks else None
                 ),
@@ -426,12 +454,14 @@ async def build_veto_ledger(
         total_notional += notional
 
     out.sort(key=lambda r: r.count, reverse=True)
-    trims = await _trim_rows(window_days=window_days, tenant=tenant)
+    trims = await _trim_rows(cutoff=cutoff, tenant=tenant)
+    counts = await _decision_counts(rules=out, cutoff=cutoff, now=now, tenant=tenant)
     return VetoLedger(
         window_days=window_days,
         total_vetoes=sum(r.count for r in out),
         total_blocked_notional=round(total_notional, 2),
         rules=out,
+        decision_counts=counts,
         risk_profile=risk_profile,
         trims=trims,
         total_trims=sum(t.count for t in trims),
@@ -440,8 +470,78 @@ async def build_veto_ledger(
     )
 
 
+async def _decision_counts(
+    *,
+    rules: list[VetoRuleRow],
+    cutoff: datetime,
+    now: datetime,
+    tenant: list[ColumnElement[bool]],
+) -> DecisionCounts:
+    """Reuse the exact veto marks in the ledger and classify all remaining runs.
+
+    A positive fill, including a partial, is the evidence of execution.
+    Approval alone can mean a rejected order or no order at all. Only look
+    up the latest order on unfilled approvals, so retries cannot add dots.
+    """
+    counts = DecisionCounts(
+        total=sum(r.count for r in rules),
+        loss_avoided=sum(r.loss_avoided_count for r in rules),
+        gain_missed=sum(r.gain_missed_count for r in rules),
+        flat=sum(r.flat_count for r in rules),
+        unpriced=sum(r.unpriced_count for r in rules),
+    )
+    latest_status = (
+        select(Order.status)
+        .where(Order.user_id == AgentDecision.user_id, Order.agent_decision_id == AgentDecision.id)
+        .order_by(Order.submitted_at.desc(), Order.id.desc())
+        .limit(1)
+        .correlate(AgentDecision)
+        .scalar_subquery()
+    )
+    d = AgentDecision
+    stmt = select(
+        d.final_action, d.user_response, d.risk_approved, d.fill_qty, d.proposal["side"].astext,
+        func.coalesce(d.proposal["expiresAt"].astext, d.proposal["expires_at"].astext),
+        case((and_(d.user_response == "approved", func.coalesce(d.fill_qty, 0) <= 0), latest_status)),
+    ).where(
+        or_(d.risk_approved.is_(True), d.risk_veto_rule.is_(None)),
+        d.triggered_at >= cutoff,
+        *tenant,
+    )
+    session_factory = async_session_factory()
+    async with session_factory() as session:
+        rows = (await session.execute(stmt)).all()
+    for action, response, approved, filled, side, expiry, status in rows:
+        counts.total += 1
+        if filled and filled > 0:
+            counts.executed += 1
+        elif response in ("declined", "rejected"):
+            counts.declined += 1
+        elif response == "expired":
+            counts.expired += 1
+        elif response == "executing" or (
+            response == "approved" and status and status not in _DEAD_ORDER_STATUSES
+        ):
+            counts.pending += 1
+        elif response is None and approved and side in ("BUY", "SELL"):
+            try:
+                expired = expiry is not None and datetime.fromisoformat(expiry) < now
+            except (TypeError, ValueError):
+                counts.other += 1  # malformed historical expiry
+            else:
+                if expired:
+                    counts.expired += 1
+                else:
+                    counts.pending += 1
+        elif action == "HOLD" and not side and not response:
+            counts.held += 1
+        else:
+            counts.other += 1
+    return counts
+
+
 async def _trim_rows(
-    *, window_days: int, tenant: list[ColumnElement[bool]]
+    *, cutoff: datetime, tenant: list[ColumnElement[bool]]
 ) -> list[TrimRuleRow]:
     """Rules that shrank a trade instead of blocking it.
 
@@ -456,7 +556,6 @@ async def _trim_rows(
     containment expression here would be one more place for the field name
     to drift out of sync with ``runtime._reasoning_block``.
     """
-    cutoff = datetime.now(UTC) - timedelta(days=window_days)
     session_factory = async_session_factory()
     async with session_factory() as session:
         rows = (
@@ -532,7 +631,7 @@ class VetoExemplar:
 
 
 async def build_veto_exemplar(
-    rule: str, *, user_id: str, market: str = "US"
+    rule: str, *, user_id: str, market: str = "US", window_days: int | None = None
 ) -> VetoExemplar | None:
     """Largest ``abs(ghost_pnl)`` among FINALIZED ghosts for ``rule`` —
     never the most recent. None when nothing under this rule has finalized
@@ -542,6 +641,8 @@ async def build_veto_exemplar(
         tenant = _tenant_filters(user_id, market)
     except _NoSuchTenant:
         return None
+    if window_days is not None:
+        tenant.append(AgentDecision.triggered_at >= datetime.now(UTC) - timedelta(days=window_days))
     session_factory = async_session_factory()
     async with session_factory() as session:
         rows = (
@@ -564,7 +665,7 @@ async def build_veto_exemplar(
         return None
 
     dec, ghost = max(rows, key=lambda pair: abs(float(pair[1].ghost_pnl)))
-    p = dec.proposal or {}
+    p = dec.proposal if isinstance(dec.proposal, dict) else {}
     ghost_pnl = float(ghost.ghost_pnl)
     notional = p.get("estimatedNotional", p.get("estimated_notional"))
     return VetoExemplar(

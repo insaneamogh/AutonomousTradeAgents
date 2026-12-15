@@ -11,8 +11,8 @@ import type { ReactTestRenderer } from 'react-test-renderer';
 import type { ApprovalProposalDto } from '@app/shared-types';
 
 import { Gauge, Money, ScoreBar, ScorePill, ScoreRing, TickerTile } from './primitives';
-import { pickTitle } from './screens/Picks';
-import { rangePct } from './screens/Positions';
+import { pickTitle } from './orderLabels';
+import { rangePct } from './orderLabels';
 
 type Node = { type: string; props: Record<string, unknown>; children: (Node | string)[] | null };
 

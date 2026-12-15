@@ -238,13 +238,13 @@ async def build_daily_report(
 
 
 async def _mark_ghosts(
-    day: date, *, market: str = "US", kite_client_factory: Any = None
+    day: date, *, user_id: str, market: str = "US", kite_client_factory: Any = None
 ) -> dict[str, Any] | None:
     try:
         from trading_agents.jobs.ghost_eval import evaluate_ghosts
 
         return dict(await evaluate_ghosts(
-            today=day, market=market, kite_client_factory=kite_client_factory,
+            today=day, user_id=user_id, market=market, kite_client_factory=kite_client_factory,
         ))
     except Exception:
         logger.exception("eod: ghost marking failed; the report still goes out")
@@ -287,7 +287,9 @@ async def run_eod(
     no snapshot, close or decision that day, so a user with no Zerodha
     account is not sent an empty report every NSE evening."""
     day = day or market_today(market)
-    ghost = await _mark_ghosts(day, market=market, kite_client_factory=kite_client_factory)
+    ghost = await _mark_ghosts(
+        day, user_id=user_id, market=market, kite_client_factory=kite_client_factory,
+    )
     try:
         report = await build_daily_report(
             user_id=user_id, session_factory=session_factory, day=day, market=market,

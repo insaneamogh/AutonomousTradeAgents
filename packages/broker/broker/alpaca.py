@@ -15,9 +15,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from collections.abc import Generator
 from datetime import UTC, date, datetime
 from typing import NamedTuple
 
+import httpx
 from alpaca.data.enums import OptionsFeed
 from alpaca.data.requests import OptionChainRequest
 from alpaca.trading.client import TradingClient
@@ -186,6 +188,21 @@ def _status_from_alpaca(s: _AlpacaStatus) -> OrderStatus:
 # ─────────────────────────────────────────────────────────────────────
 
 
+class _CorporateActionsAuth(httpx.Auth):
+    """Keep the OAuth grant scoped to the fixed, read-only data endpoint."""
+
+    def __init__(self, token: str) -> None:
+        self._token = token
+
+    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response, None]:
+        if request.method != "GET" or request.url.copy_with(query=None) != httpx.URL(
+            "https://data.alpaca.markets/v1/corporate-actions"
+        ):
+            raise ValueError("Unexpected corporate actions endpoint")
+        request.headers["Authorization"] = f"Bearer {self._token}"
+        yield request
+
+
 class AlpacaBroker(BrokerInterface):
     """Alpaca Markets trading client.
 
@@ -221,6 +238,9 @@ class AlpacaBroker(BrokerInterface):
         is purely additive.
         """
         self.is_paper = paper
+        self._stock_data_client = None
+        self.news_client = None
+        self.corporate_actions_auth = None
 
         if oauth_token is not None:
             if api_key or secret_key:
@@ -229,6 +249,12 @@ class AlpacaBroker(BrokerInterface):
                 )
             # alpaca-py's TradingClient accepts an oauth_token kwarg — when
             # set, the client uses Bearer auth instead of the api-key header.
+            from alpaca.data.historical import StockHistoricalDataClient
+            from alpaca.data.historical.news import NewsClient
+
+            self.news_client = NewsClient(oauth_token=oauth_token)
+            self.corporate_actions_auth = _CorporateActionsAuth(oauth_token)
+            self._stock_data_client = StockHistoricalDataClient(oauth_token=oauth_token)
             self._client = TradingClient(oauth_token=oauth_token, paper=paper)
             return
 
@@ -237,6 +263,22 @@ class AlpacaBroker(BrokerInterface):
                 "AlpacaBroker: must pass either api_key+secret_key or oauth_token"
             )
         self._client = TradingClient(api_key=api_key, secret_key=secret_key, paper=paper)
+
+    async def get_asset_info(self, symbol: str) -> AssetInfo | None:
+        """Use this account's trading endpoint for tradability and borrow flags."""
+        from urllib.parse import quote
+
+        sym = symbol.upper()
+        # Raw GET keeps new exchange codes from breaking asset deserialization.
+        raw = await asyncio.to_thread(self._client.get, "/assets/" + quote(sym, safe=""))
+        if not isinstance(raw, dict) or raw.get("symbol") != sym:
+            return None
+        return _asset_info(raw, tradable=raw.get("tradable") is True)
+
+    @property
+    def stock_data_client(self):
+        """Historical data client authenticated with this account's OAuth grant."""
+        return self._stock_data_client
 
     @classmethod
     def from_env(cls) -> AlpacaBroker:

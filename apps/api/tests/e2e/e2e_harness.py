@@ -395,6 +395,8 @@ class SimConnection:
     is_paper: bool = True
     broker: str = "alpaca"
     live_trading_consent: bool = False
+    auto_approve_consent: bool = False
+    account_number: str = "SIM-0001"
 
 
 # Modules that bind ``with_broker_client`` by name at import time; each
@@ -437,12 +439,20 @@ def patch_brokers(monkeypatch: Any, accounts: dict[str, tuple[SimBroker, SimConn
             raise BrokerUnavailableError(f"Stored {conn.broker} access token has expired")
 
     @contextlib.asynccontextmanager
-    async def _client(_user_id: str, *_a: Any, broker: str | None = None, **_kw: Any):
+    async def _client(
+        _user_id: str, *_a: Any, broker: str | None = None,
+        is_paper: bool | None = None, **_kw: Any,
+    ):
         if broker is not None:
             if broker not in accounts:
                 raise RuntimeError(f"scenario has no {broker!r} account")
-            await _check_not_expired(accounts[broker][1])
-            yield accounts[broker]
+            sim, connection = accounts[broker]
+            if is_paper is not None and connection.is_paper is not is_paper:
+                from app.services.broker.broker_use import BrokerUnavailableError
+
+                raise BrokerUnavailableError("Simulated account mode mismatch")
+            await _check_not_expired(connection)
+            yield sim, connection
             return
         for name in ("alpaca", "zerodha"):
             if name in accounts:
@@ -481,11 +491,52 @@ async def seed_account(
         s.add(BrokerConnection(
             id=conn_id, user_id=uuid.UUID(FIXTURE_USER), broker=broker, is_paper=is_paper,
             encrypted_access_token="sim", status="active", auto_approve_consent=auto_approve,
-            live_trading_consent=live_consent,
+            live_trading_consent=live_consent, account_number=SimConnection.account_number,
         ))
         await s.commit()
     return SimConnection(id=str(conn_id), is_paper=is_paper, broker=broker,
-                         live_trading_consent=live_consent)
+                         live_trading_consent=live_consent, auto_approve_consent=auto_approve)
+
+
+
+async def seed_pending_proposal(proposal: Any) -> None:
+    """Persist the verified provenance recorded by a real council run."""
+    from sqlalchemy import select, update
+
+    from app.services.council.store import get_store
+    from engine.db.models import AgentDecision, BrokerConnection
+    from engine.db.session import async_session_factory
+    from engine.risk.markets import broker_for_symbol
+
+    from app.services.orders.kite_paper import zerodha_paper_enabled
+
+    await get_store().append_pending(proposal)
+    user_id = uuid.UUID(FIXTURE_USER)
+    broker = broker_for_symbol(proposal.symbol)
+    async with async_session_factory()() as session:
+        account = (await session.execute(
+            select(BrokerConnection).where(
+                BrokerConnection.user_id == user_id,
+                BrokerConnection.broker == broker,
+                BrokerConnection.status == "active",
+            )
+        )).scalar_one()
+        await session.execute(
+            update(AgentDecision)
+            .where(AgentDecision.user_id == user_id, AgentDecision.proposal["id"].astext == proposal.id)
+            .values(reasoning={
+                "council_mode": "research",
+                "decision_source": "model",
+                "feature_source": "alpaca" if broker == "alpaca" else "kite",
+                "execution_account": {
+                    "connection_id": str(account.id),
+                    "broker": account.broker,
+                    "is_paper": account.is_paper or (broker == "zerodha" and zerodha_paper_enabled()),
+                    "account_number": account.account_number,
+                },
+            })
+        )
+        await session.commit()
 
 
 def option_proposal(*, occ: str, underlying: str, strike: float, expiry: date,

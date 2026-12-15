@@ -308,3 +308,77 @@ async def test_an_nse_run_gates_on_the_nse_calendar_and_drops_us_symbols(
     with pytest.raises(_Stop):
         await daily_cron.main(user, ["NSE:RELIANCE", "AAPL"], force=False, market="IN")
     assert ran == ["past the calendar gate"]
+
+
+async def test_quant_sweep_bypasses_paid_limits_and_reflection(monkeypatch):
+    from trading_agents import cost_ledger, nodes
+    from trading_agents.jobs import daily_cron
+
+    monkeypatch.setenv("MORROW_MODE", "quant")
+    monkeypatch.setenv("MAX_DAILY_LLM_SPEND_USD", "0")
+    monkeypatch.setenv("MAX_LLM_SYMBOLS_PER_SWEEP", "1")
+    monkeypatch.setenv("MIN_LLM_SCORE", "0.9")
+    monkeypatch.setenv("AGENTS_REQUIRE_REAL_LLM", "1")
+    calls = []
+
+    async def scores(*args):
+        return {"AAPL": 0.8, "NVDA": 0.7}, {"AAPL": 0.6, "NVDA": 0.5}
+
+    def no_paid_work(*args, **kwargs):
+        pytest.fail("quant sweeps cannot use the paid ledger or reflection")
+
+    async def run_one(user_id, symbol, llm, **kwargs):
+        assert llm is None
+        calls.append(symbol)
+        return {"symbol": symbol}
+
+    monkeypatch.setattr(daily_cron, "LLM", no_paid_work)
+    monkeypatch.setattr(cost_ledger, "get_cost_ledger", no_paid_work)
+    monkeypatch.setattr(nodes, "reflection_agent_run", no_paid_work)
+    monkeypatch.setattr(daily_cron, "_score_candidates_for_sweep", scores)
+    monkeypatch.setattr(daily_cron, "_run_one", run_one)
+
+    rc = await daily_cron.main(
+        "00000000-0000-0000-0000-000000000001",
+        ["AAPL", "NVDA"],
+        force=True,
+        feature_provider=lambda symbol: {"symbol": symbol},
+    )
+
+    assert rc == 0
+    assert calls == ["AAPL", "NVDA"]
+
+
+async def test_triggered_sweep_prefetches_us_actions_and_fetches_missing_bars_once(monkeypatch):
+    from engine.features import InsufficientBarsError
+    from trading_agents.jobs import daily_cron
+
+    prefetched = []
+    feature_calls = []
+
+    class Actions:
+        async def prefetch(self, symbols):
+            prefetched.append(symbols)
+
+    class Features:
+        corporate_actions = Actions()
+
+        async def __call__(self, symbol, horizon):
+            assert prefetched == [["AAPL"]]
+            feature_calls.append(symbol)
+            raise InsufficientBarsError(f"no daily bars available for {symbol}")
+
+    async def unexpected_council(*args, **kwargs):
+        pytest.fail("the sweep already knows the symbol has insufficient bars")
+
+    monkeypatch.setattr(daily_cron, "_run_one", unexpected_council)
+    result = await daily_cron.main(
+        "00000000-0000-0000-0000-000000000001",
+        ["AAPL", "NSE:RELIANCE"],
+        force=True,
+        feature_provider=Features(),
+        scan_context={"AAPL": daily_cron.SymbolScanContext()},
+    )
+
+    assert result == 1
+    assert feature_calls == ["AAPL"]

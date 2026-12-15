@@ -31,7 +31,11 @@ from __future__ import annotations
 import logging
 import os
 
-from engine.features.bars import AlpacaDailyBarsProvider, intraday_provider_from_env
+from engine.features.bars import (
+    AlpacaDailyBarsProvider,
+    AlpacaIntradayBarsProvider,
+    intraday_provider_from_env,
+)
 from engine.features.clock import resolved_clock_from_env
 from engine.scanner.cooldown import DEFAULT_COOLDOWN_MINUTES, TriggerCooldown
 from engine.scanner.engine import Scanner
@@ -71,20 +75,23 @@ def scanner_config_from_env() -> ScannerConfig:
     )
 
 
-def scanner_from_env() -> Scanner | None:
+def scanner_from_env(*, alpaca_data_client=None, cooldown=None) -> Scanner | None:
     """A wired ``Scanner``, or None when Alpaca data keys are missing."""
     api_key = os.environ.get("ALPACA_API_KEY", "").strip()
     secret = os.environ.get("ALPACA_SECRET_KEY", "").strip()
-    intraday = intraday_provider_from_env()
-    if not api_key or not secret or intraday is None:
+    intraday = (
+        AlpacaIntradayBarsProvider(api_key, secret, client=alpaca_data_client)
+        if alpaca_data_client is not None else intraday_provider_from_env()
+    )
+    if intraday is None:
         logger.info("scanner: ALPACA_API_KEY/SECRET not set — scanner unavailable")
         return None
     return Scanner(
-        daily_bars=AlpacaDailyBarsProvider(api_key, secret),
+        daily_bars=AlpacaDailyBarsProvider(api_key, secret, client=alpaca_data_client),
         intraday=intraday,
         clock=resolved_clock_from_env(),
         config=scanner_config_from_env(),
-        cooldown=TriggerCooldown(
+        cooldown=cooldown or TriggerCooldown(
             _env_int("SCANNER_COOLDOWN_MINUTES", DEFAULT_COOLDOWN_MINUTES)
         ),
     )

@@ -39,7 +39,8 @@ would also require touching ``router.py``/``drafter.py``, the other two
 read-modify-write callers of that key, well outside this change's scope).
 
 Live sequence:
-    strategy_fit → (HOLD, 0 calls) | router → analysts (parallel) → drafter → risk
+    strategy_fit → HOLD | quant draft → optional hybrid review → risk
+                        | router → analysts (parallel) → model draft → risk
 """
 
 from __future__ import annotations
@@ -61,6 +62,7 @@ from trading_agents.nodes import (
     technical_analyst_node,
 )
 from trading_agents.nodes.options_council import options_agent_enabled, options_council_node
+from trading_agents.nodes.quant import hybrid_review_node, quant_drafter_node, quant_hold_reason
 from trading_agents.progress import (
     NodeName,
     ProgressCallback,
@@ -140,6 +142,34 @@ async def _run_analysts_parallel(state: CouncilState, llm: LLM, subset: list[str
     return _merge_analyst_results(state, [name for name, _ in wanted], list(results))
 
 
+def _uses_quant_path(state: CouncilState) -> bool:
+    return state.get("council_mode") in ("quant", "hybrid")
+
+
+def _uses_options_tools(state: CouncilState) -> bool:
+    # Legacy direct graph callers can access the original options tool path.
+    # Runtime council modes send proposals through the approval boundary.
+    return state.get("council_mode") is None and options_agent_enabled(state)
+
+
+def _mark_model_path(state: CouncilState, llm: LLM) -> CouncilState:
+    if state.get("decision_source") != "synthetic":
+        return {**state, "decision_source": "mock" if llm.mock else "model"}
+    return state
+
+
+async def _draft_quant(state: CouncilState, llm: LLM | None) -> CouncilState:
+    state = await quant_drafter_node(state)
+    return await hybrid_review_node(state, llm)
+
+
+async def _evaluate_risk(state: CouncilState, caps: RiskCaps) -> CouncilState:
+    state = await risk_officer_node(state, caps)
+    if state.get("risk_approved"):
+        state["final_action"] = (state.get("proposal") or {}).get("side", "HOLD")
+    return state
+
+
 # ─────────────────────────────────────────────────────────────────────
 # Plain-asyncio fallback
 # ─────────────────────────────────────────────────────────────────────
@@ -147,7 +177,7 @@ async def _run_analysts_parallel(state: CouncilState, llm: LLM, subset: list[str
 
 async def _run_linear(
     state: CouncilState,
-    llm: LLM,
+    llm: LLM | None,
     risk_caps: RiskCaps,
     progress_cb: ProgressCallback | None = None,
     pacing_seconds: float = 0.0,
@@ -179,7 +209,9 @@ async def _run_linear(
     state = await strategy_fit_node(state)
     await _pace()
     await _emit("selector", "completed", with_summary=True)
-    if state.get("selected_strategy") is None:
+    quant_path = _uses_quant_path(state)
+    blocked_quant = quant_path and quant_hold_reason(state) is not None
+    if state.get("selected_strategy") is None and not blocked_quant:
         for skipped in ("router", "technical", "fundamental", "macro", "drafter", "risk_officer"):
             await _emit(skipped, "skipped")  # type: ignore[arg-type]
         return state
@@ -190,7 +222,8 @@ async def _run_linear(
     # here is already risk-cleared and must not be re-evaluated (or
     # re-recorded) downstream — hence risk_officer is skipped and
     # `decision_row_written` tells runtime to stand down.
-    if options_agent_enabled(state):
+    if _uses_options_tools(state):
+        assert llm is not None
         for skipped in ("router", "technical", "fundamental", "macro"):
             await _emit(skipped, "skipped")  # type: ignore[arg-type]
         await _emit("drafter", "started")
@@ -200,39 +233,45 @@ async def _run_linear(
         await _emit("risk_officer", "skipped")
         return state
 
-    await _emit("router", "started")
-    state = await router_node(state, llm)
-    await _pace()
-    await _emit("router", "completed", with_summary=True)
-
-    # Concurrent, not sequential — see the module docstring. All three
-    # (whichever are in ``subset``) fire "started" together, run via
-    # ``asyncio.gather`` inside ``_run_analysts_parallel``, and only then
-    # does anyone see "completed" — the wall-clock saving IS the point, so
-    # there is no honest way to stagger these events across real time
-    # without serializing the calls that produce them back out again.
-    subset = state.get("analyst_subset", ["technical"])
-    wanted = [name for name, _ in _ANALYSTS if name in subset]
-    for analyst in wanted:
-        await _emit(analyst, "started")  # type: ignore[arg-type]
-    for analyst, _ in _ANALYSTS:
-        if analyst not in subset:
-            await _emit(analyst, "skipped")  # type: ignore[arg-type]
-    if wanted:
-        state = await _run_analysts_parallel(state, llm, subset)
+    if quant_path:
+        for skipped in ("router", "technical", "fundamental", "macro"):
+            await _emit(skipped, "skipped")  # type: ignore[arg-type]
+        await _emit("drafter", "started")
+        state = await _draft_quant(state, llm)
+    else:
+        assert llm is not None
+        state = _mark_model_path(state, llm)
+        await _emit("router", "started")
+        state = await router_node(state, llm)
         await _pace()
-        for analyst in wanted:
-            await _emit(analyst, "completed", with_summary=True)  # type: ignore[arg-type]
+        await _emit("router", "completed", with_summary=True)
 
-    await _emit("drafter", "started")
-    state = await drafter_node(state, llm)
+        # Concurrent, not sequential — see the module docstring. All three
+        # (whichever are in ``subset``) fire "started" together, run via
+        # ``asyncio.gather`` inside ``_run_analysts_parallel``, and only then
+        # does anyone see "completed" — the wall-clock saving IS the point, so
+        # there is no honest way to stagger these events across real time
+        # without serializing the calls that produce them back out again.
+        subset = state.get("analyst_subset", ["technical"])
+        wanted = [name for name, _ in _ANALYSTS if name in subset]
+        for analyst in wanted:
+            await _emit(analyst, "started")  # type: ignore[arg-type]
+        for analyst, _ in _ANALYSTS:
+            if analyst not in subset:
+                await _emit(analyst, "skipped")  # type: ignore[arg-type]
+        if wanted:
+            state = await _run_analysts_parallel(state, llm, subset)
+            await _pace()
+            for analyst in wanted:
+                await _emit(analyst, "completed", with_summary=True)  # type: ignore[arg-type]
+
+        await _emit("drafter", "started")
+        state = await drafter_node(state, llm)
     await _pace()
     await _emit("drafter", "completed", with_summary=True)
 
     await _emit("risk_officer", "started")
-    state = await risk_officer_node(state, risk_caps)
-    if state.get("risk_approved"):
-        state["final_action"] = state.get("proposal", {}).get("side", "HOLD")  # type: ignore[union-attr]
+    state = await _evaluate_risk(state, risk_caps)
     await _pace()
     await _emit("risk_officer", "completed", with_summary=True)
     return state
@@ -243,14 +282,15 @@ async def _run_linear(
 # ─────────────────────────────────────────────────────────────────────
 
 
-def _build_langgraph(llm: LLM, risk_caps: RiskCaps) -> Callable[[CouncilState], Awaitable[CouncilState]]:
+def _build_langgraph(llm: LLM | None, risk_caps: RiskCaps) -> Callable[[CouncilState], Awaitable[CouncilState]]:
     if not _HAS_LANGGRAPH:
         raise RuntimeError("langgraph not installed")
 
     g: StateGraph = StateGraph(CouncilState)
 
     async def _router(state: CouncilState) -> CouncilState:
-        return await router_node(state, llm)
+        assert llm is not None
+        return await router_node(_mark_model_path(state, llm), llm)
 
     async def _analysts(state: CouncilState) -> CouncilState:
         # ONE LangGraph node running all of technical/fundamental/macro
@@ -258,6 +298,7 @@ def _build_langgraph(llm: LLM, risk_caps: RiskCaps) -> Callable[[CouncilState], 
         # module docstring for why (the shared ``degraded_nodes`` write
         # would otherwise violate LangGraph's one-writer-per-key-per-step
         # rule). A HOLD-worthy empty subset is a no-op inside the helper.
+        assert llm is not None
         subset = state.get("analyst_subset", ["technical"])
         return await _run_analysts_parallel(state, llm, subset)
 
@@ -265,21 +306,24 @@ def _build_langgraph(llm: LLM, risk_caps: RiskCaps) -> Callable[[CouncilState], 
         return await strategy_fit_node(state)
 
     async def _drafter(state: CouncilState) -> CouncilState:
+        assert llm is not None
         return await drafter_node(state, llm)
 
     async def _options_council(state: CouncilState) -> CouncilState:
+        assert llm is not None
         return await options_council_node(state, llm, risk_caps)
 
+    async def _quant(state: CouncilState) -> CouncilState:
+        return await _draft_quant(state, llm)
+
     async def _risk(state: CouncilState) -> CouncilState:
-        state = await risk_officer_node(state, risk_caps)
-        if state.get("risk_approved"):
-            state["final_action"] = state.get("proposal", {}).get("side", "HOLD")  # type: ignore[union-attr]
-        return state
+        return await _evaluate_risk(state, risk_caps)
 
     g.add_node("strategy_fit", _strategy_fit)
     g.add_node("router", _router)
     g.add_node("analysts", _analysts)
     g.add_node("drafter", _drafter)
+    g.add_node("quant_drafter", _quant)
     g.add_node("risk_officer", _risk)
     g.add_node("options_council", _options_council)
 
@@ -288,17 +332,22 @@ def _build_langgraph(llm: LLM, risk_caps: RiskCaps) -> Callable[[CouncilState], 
     # Deterministic HOLD short-circuit — nothing downstream has run yet, so
     # this is the branch that makes a non-setup symbol free.
     def _after_strategy_fit(state: CouncilState) -> str:
+        if _uses_quant_path(state):
+            if state.get("selected_strategy") or quant_hold_reason(state):
+                return "quant_drafter"
+            return END
         if not state.get("selected_strategy"):
             return END
         # Options fork — see _run_linear's twin branch and
         # nodes/options_council.py for why risk_officer is NOT downstream
         # of this one (the guard already ran the full stack inline).
-        if options_agent_enabled(state):
+        if _uses_options_tools(state):
             return "options_council"
         return "router"
 
     g.add_conditional_edges("strategy_fit", _after_strategy_fit, {
         "router": "router",
+        "quant_drafter": "quant_drafter",
         "options_council": "options_council",
         END: END,
     })
@@ -313,6 +362,7 @@ def _build_langgraph(llm: LLM, risk_caps: RiskCaps) -> Callable[[CouncilState], 
     g.add_edge("analysts", "drafter")
 
     g.add_edge("drafter", "risk_officer")
+    g.add_edge("quant_drafter", "risk_officer")
     g.add_edge("risk_officer", END)
 
     compiled = g.compile()
@@ -326,7 +376,7 @@ def _build_langgraph(llm: LLM, risk_caps: RiskCaps) -> Callable[[CouncilState], 
 async def run_graph(
     state: CouncilState,
     *,
-    llm: LLM,
+    llm: LLM | None,
     risk_caps: RiskCaps | None = None,
     force_fallback: bool = False,
     progress_cb: ProgressCallback | None = None,

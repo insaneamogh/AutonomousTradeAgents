@@ -1,3 +1,4 @@
+import { InputCoverage } from '@/components/daybook/InputCoverage';
 import { decisionEvidence, decisionText, eventTitle, fitReasons, strategyLabel } from '@/lib/decisionText';
 import { ExecutionProgress, RiskExplanation } from '@/components/daybook/DecisionMotion';
 import { riskVerdict } from '@/lib/decisionMotion';
@@ -161,6 +162,7 @@ function EventRow({ e, isLast }: { e: TimelineEventDto; isLast: boolean }) {
         {typeof e.data.decisionSource === 'string' && (
           <Text className="text-[13px] text-text-secondary dark:text-text-secondary-dark">{decisionEvidence(e.data)}</Text>
         )}
+        <InputCoverage data={e.data} />
         {typeof e.data.selectedStrategy === 'string' && (
           <View className="gap-1 py-2">
             <Text className="font-sans font-medium text-text-primary dark:text-text-primary-dark">

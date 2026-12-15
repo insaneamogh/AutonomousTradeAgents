@@ -4,6 +4,10 @@ FRED (https://fred.stlouisfed.org) is free: set ``FRED_API_KEY``. Series:
 
     VIXCLS     CBOE VIX close           → ``vix_level``
     DGS10      10-year Treasury yield   → ``ten_year_yield_pct``
+    DFF        Effective federal funds rate
+    T10Y2Y     10-year minus 2-year Treasury spread
+    UNRATE     Monthly unemployment rate
+    CPIAUCNS   Unadjusted monthly all-items CPI (12-month change)
     DTWEXBGS   Broad dollar index       → ``dxy_index`` / ``dxy_zscore_1y``
 
 Plus two derived fields, from the same one request per series:
@@ -12,14 +16,7 @@ Plus two derived fields, from the same one request per series:
 macro prompt's heuristics ask exactly those two questions, and a single
 level per series could not answer either.
 
-These are the right three for a US-equity swing product: VIX is the
-risk-appetite regime, DGS10 the discount-rate/duration input, DTWEXBGS
-the dollar tailwind/headwind on large-cap earnings. All are FRED daily
-series, so ``fred/series/observations`` is the correct endpoint —
-``fred/release/observations`` returns everything in a *release* (hundreds
-of unrelated series) and is for release-calendar browsing, not for
-reading one series.
-
+The observations endpoint handles both daily and monthly series.
 Values are published with up to a 1-business-day lag — fine for a
 daily-bar swing product. One fetch per (series, UTC day) is cached
 in-process; failures are cached briefly so a FRED outage degrades the
@@ -34,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from datetime import UTC, date, datetime
 from typing import Any
@@ -46,7 +44,7 @@ logger = logging.getLogger("engine.features.macro")
 
 _FRED_URL = "https://api.stlouisfed.org/fred/series/observations"
 
-_FRED_SERIES = ("VIXCLS", "DGS10", "DTWEXBGS")
+_FRED_SERIES = ("VIXCLS", "DGS10", "DTWEXBGS", "DFF", "T10Y2Y", "UNRATE", "CPIAUCNS")
 
 # Per-request ceiling. FRED is normally <1s; anything slower is an outage,
 # and the council must not wait on one.
@@ -111,9 +109,9 @@ async def fred_history(series_id: str, api_key: str) -> tuple[float, ...] | None
     cost a timeout on every symbol in a run.
     """
     cache_key = (series_id, datetime.now(UTC).date())
-    value, live = _cache_get(cache_key)
+    cached, live = _cache_get(cache_key)
     if live:
-        return value
+        return cached
 
     params: dict[str, str | int] = {
         "series_id": series_id,
@@ -142,14 +140,31 @@ async def fred_history(series_id: str, api_key: str) -> tuple[float, ...] | None
         return None
 
     values: list[float] = []
-    for obs in payload.get("observations", []):
+    observations = payload.get("observations") if isinstance(payload, dict) else None
+    month = None
+    for obs in observations if isinstance(observations, list) else []:
+        if not isinstance(obs, dict):
+            continue
+        if series_id == "CPIAUCNS":
+            # Never turn a missing month into a 13-month inflation figure.
+            try:
+                d = date.fromisoformat(obs["date"])
+            except (ValueError, TypeError, KeyError):
+                break
+            current = d.year * 12 + d.month
+            if month is not None and current != month - 1:
+                break
+            month = current
         raw = obs.get("value", ".")
-        if raw in (".", "", None):
-            continue
         try:
-            values.append(float(raw))
+            value = float(raw)
         except (TypeError, ValueError):
+            value = math.nan
+        if not math.isfinite(value):
+            if series_id == "CPIAUCNS":
+                break
             continue
+        values.append(value)
 
     if not values:
         logger.warning("macro: no usable observation for FRED %s", series_id)
@@ -190,7 +205,7 @@ def zscore_latest(
     var = sum((x - mean) ** 2 for x in ref) / (n - 1)
     if var <= 0:
         return None
-    return round((history[0] - mean) / var**0.5, 2)
+    return round((history[0] - mean) / math.sqrt(var), 2)
 
 
 async def _fred_bundle(api_key: str) -> dict[str, tuple[float, ...] | None]:
@@ -256,7 +271,17 @@ async def compute_macro(
     ten_year = _latest("DGS10")
     dxy = _latest("DTWEXBGS")
 
+    extended = {
+        "fed_funds_pct": _latest("DFF"),
+        "yield_curve_10y_2y_pct": _latest("T10Y2Y"),
+        "unemployment_pct": _latest("UNRATE"),
+    }
+    cpi = series.get("CPIAUCNS")
+    if cpi and len(cpi) >= 13 and cpi[12] > 0:
+        extended["cpi_yoy_pct"] = round((cpi[0] / cpi[12] - 1) * 100, 2)
+
     return {
+        **{key: val for key, val in extended.items() if val is not None},
         "vix_level": round(vix, 1) if vix is not None else None,
         "ten_year_yield_pct": round(ten_year, 2) if ten_year is not None else None,
         # The macro prompt asks whether rates are "rising rapidly". A level

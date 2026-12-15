@@ -18,6 +18,7 @@ ExitMode = Literal["agent", "manual"]
 
 class ApprovalProposalDto(CamelCaseModel):
     id: str
+    decision_id: str | None = None
     symbol: str
     side: Side
     # ── Short-side facts (all optional so existing partial-kwarg call

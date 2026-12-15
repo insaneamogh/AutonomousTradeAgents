@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
 
 from engine.db import async_session_factory
 from engine.db.models import AgentDecision, DecisionReview, Order, OrderFill
+from engine.risk.markets import market_of
 from trading_agents.memory.decision_log import ALL_USERS
 
 
@@ -48,13 +49,13 @@ def _analyst_summaries(row: AgentDecision) -> list[dict[str, Any]]:
     ):
         if payload is None and score is None:
             continue
-        p = payload or {}
+        p = payload if isinstance(payload, dict) else {}
         out.append(
             {
                 "role": role,
                 "score": float(score) if score is not None else p.get("score"),
                 "confidence": p.get("confidence"),
-                "thesis": str(p.get("thesis", ""))[:200],
+                "thesis": str(p.get("thesis") or ""),
             }
         )
     return out
@@ -75,7 +76,7 @@ def _proposal_estimated_notional(proposal: dict[str, Any]) -> Any:
 
 
 def _proposed_or_held_summary(
-    row: AgentDecision, proposal: dict[str, Any], side: str | None
+    row: AgentDecision, proposal: dict[str, Any], side: str | None, *, blocked: bool = False
 ) -> tuple[str, str]:
     """The headline event's title + detail — the answer to "why is this a
     HOLD" when it is one.
@@ -102,16 +103,30 @@ def _proposed_or_held_summary(
     if proposal.get("side"):
         return (
             f"Council proposed {side or row.final_action} {row.symbol}",
-            str(proposal.get("rationale", ""))[:300],
+            str(proposal.get("rationale") or "").strip(),
         )
 
-    reasoning = row.reasoning or {}
-    drafter_rationale = str(reasoning.get("drafter_rationale") or "").strip()
-    if row.selected_strategy and drafter_rationale:
+    if blocked:
         return (
-            f"Council held {row.symbol} — {row.selected_strategy} fit, but the drafter said no",
-            drafter_rationale[:300],
+            f"Risk controls stopped the council for {row.symbol}",
+            "The recorded risk refusal came before a proposal.",
         )
+
+    reasoning = row.reasoning if isinstance(row.reasoning, dict) else {}
+    drafter_rationale = str(reasoning.get("drafter_rationale") or "").strip()
+    if drafter_rationale:
+        preflight = _preflight_detail(drafter_rationale)
+        if preflight is not None:
+            return f"Council stopped before drafting for {row.symbol}", preflight
+        if reasoning.get("options_resolution") or reasoning.get("tool_denials"):
+            return f"Options council made no proposal for {row.symbol}", drafter_rationale
+        if row.selected_strategy:
+            strategy = row.selected_strategy.replace("_", " ")
+            return (
+                f"Council held {row.symbol} — {strategy} fit, but the drafter said no",
+                drafter_rationale,
+            )
+        return f"Council made no proposal for {row.symbol}", drafter_rationale
     if row.selected_strategy:
         # A strategy fit and the council ran, but neither drafter_rationale
         # nor a proposal survived — a parse failure on the Drafter call.
@@ -139,14 +154,64 @@ def _owned_by(row: AgentDecision, user_id: str) -> bool:
     return row.user_id is not None and str(row.user_id) == user_id
 
 
+def _approval_deadline(row: AgentDecision) -> datetime | None:
+    proposal = row.proposal
+    if not isinstance(proposal, dict):
+        return None
+    raw = proposal.get("expiresAt", proposal.get("expires_at"))
+    if not isinstance(raw, (str, datetime)):
+        return None
+    try:
+        deadline = datetime.fromisoformat(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        return None
+    return deadline if deadline.tzinfo is not None else deadline.replace(tzinfo=UTC)
+
+
+_PREFLIGHT_PREFIX = "Refused before any model call by the deterministic pre-flight: "
+_PREFLIGHT_DETAILS = {
+    "drawdown_halt_active": "The account's drawdown halt was active.",
+    "drawdown_halt_just_tripped": "The account reached its drawdown halt.",
+    "options_level_insufficient": "The account did not have the required options trading permissions.",
+    "max_total_premium_pct": "The account did not have room for additional options premium.",
+    "auto_trade_disabled": "Automated trading was disabled.",
+    "live_mode_refused": "The options council required a permitted paper trading session.",
+    "market_closed": "The market was closed.",
+}
+
+
+def _preflight_detail(reason: str) -> str | None:
+    if not reason.startswith(_PREFLIGHT_PREFIX):
+        return None
+    code = reason.removeprefix(_PREFLIGHT_PREFIX).rstrip(".").strip()
+    return _PREFLIGHT_DETAILS.get(code, "A preflight check stopped the options council.")
+
+
+def _risk_detail(row: AgentDecision) -> str:
+    reason = (row.risk_reason or "").strip()
+    if reason:
+        return _preflight_detail(reason) or reason
+    if row.risk_approved:
+        return ""
+    reasoning = row.reasoning if isinstance(row.reasoning, dict) else {}
+    preflight = _preflight_detail(str(reasoning.get("drafter_rationale") or "").strip())
+    rule = (row.risk_veto_rule or "").strip()
+    return _PREFLIGHT_DETAILS.get(rule) or preflight or "No additional risk explanation was recorded."
+
+
 def _status_of(row: AgentDecision) -> str:
     if not row.risk_approved:
-        return "vetoed"
+        if (row.risk_veto_rule or "").strip() or row.final_action == "VETOED":
+            return "vetoed"
+        return "held"
     if row.user_response == "approved":
         return "closed" if row.realized_pnl is not None else "approved"
     if row.user_response in ("declined", "rejected"):
         return "declined"
     if row.user_response == "expired":
+        return "expired"
+    deadline = _approval_deadline(row) if row.user_response is None else None
+    if deadline and deadline <= datetime.now(UTC):
         return "expired"
     return "pending"
 
@@ -177,7 +242,7 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
             (
                 await session.execute(
                     select(Order)
-                    .where(Order.agent_decision_id == did)
+                    .where(Order.agent_decision_id == did, Order.user_id == row.user_id)
                     .order_by(Order.submitted_at.asc())
                 )
             )
@@ -200,16 +265,23 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
         review = (
             await session.execute(
                 select(DecisionReview)
-                .where(DecisionReview.decision_id == did)
+                .where(
+                    DecisionReview.decision_id == did,
+                    DecisionReview.operator_user_id == row.user_id,
+                )
                 .limit(1)
             )
         ).scalar_one_or_none()
 
-    proposal = row.proposal or {}
+    proposal = row.proposal if isinstance(row.proposal, dict) else {}
+    currency_symbol = "₹" if market_of(row.symbol) == "IN" else "$"
+    status = _status_of(row)
+    reasoning = getattr(row, "reasoning", None) or {}
+    review = reasoning.get("hybrid_review") or {}
     side = proposal.get("side") or (row.final_action if row.final_action in ("BUY", "SELL") else None)
     events: list[TimelineEvent] = []
 
-    title, detail = _proposed_or_held_summary(row, proposal, side)
+    title, detail = _proposed_or_held_summary(row, proposal, side, blocked=status == "vetoed")
 
     events.append(
         TimelineEvent(
@@ -219,6 +291,16 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
             detail=detail,
             data={
                 "regime": row.regime,
+                "decisionSource": reasoning.get("decision_source"),
+                "strategyVersion": reasoning.get("strategy_version"),
+                "priceDay": reasoning.get("price_day"),
+                "reviewTrigger": review.get("trigger"),
+                "reviewStatus": review.get("status"),
+                "reviewProvider": review.get("provider"),
+                "reviewModel": review.get("model"),
+                "evidence": reasoning.get("evidence"),
+                "reviewVerdict": review.get("verdict"),
+                "reviewCached": review.get("cached", False),
                 "selectedStrategy": row.selected_strategy,
                 "selectorConfidence": float(row.selector_confidence)
                 if row.selector_confidence is not None
@@ -226,24 +308,32 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
                 "selectorRationale": row.selector_rationale or None,
                 "analysts": _analyst_summaries(row),
                 "qty": proposal.get("qty"),
+                "side": side,
+                "isOption": bool(proposal.get("isOption", proposal.get("is_option"))),
                 "estimatedNotional": _proposal_estimated_notional(proposal),
             },
         )
     )
 
-    events.append(
-        TimelineEvent(
-            kind="risk_verdict",
-            at=row.triggered_at,
-            title="Risk engine cleared the trade" if row.risk_approved else "Risk engine vetoed",
-            detail=(row.risk_reason or "")[:300],
-            data={"approved": bool(row.risk_approved), "vetoRule": row.risk_veto_rule},
+    # Strategy and drafting holds stop before the risk engine runs.
+    if row.risk_approved or status == "vetoed":
+        events.append(
+            TimelineEvent(
+                kind="risk_verdict",
+                at=row.triggered_at,
+                title="Risk checks cleared the trade" if row.risk_approved else "Risk controls blocked the trade",
+                detail=_risk_detail(row),
+                data={
+                    "approved": bool(row.risk_approved),
+                    "vetoRule": (row.risk_veto_rule or "").strip() or None,
+                },
+            )
         )
-    )
 
     if row.user_response is not None:
         verb = {
-            "approved": "You approved the trade",
+            "approved": "Trade approved automatically" if row.approval_mode == "auto" else "Trade approved",
+            "executing": "Submitting the order",
             "declined": "You passed on the trade",
             "rejected": "You passed on the trade",
             "expired": "The proposal expired unanswered",
@@ -253,8 +343,17 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
                 kind="user_decision",
                 at=row.user_responded_at,
                 title=verb,
-                detail=(review.notes or "") if review is not None else "",
                 data={"response": row.user_response},
+            )
+        )
+
+    if status == "expired" and row.user_response is None:
+        events.append(
+            TimelineEvent(
+                kind="user_decision",
+                at=_approval_deadline(row),
+                title="The proposal expired unanswered",
+                data={"response": "expired"},
             )
         )
 
@@ -266,7 +365,13 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
                     at=o.submitted_at,
                     title=f"Order submitted · {o.side} {o.qty} {o.symbol}",
                     detail=f"{o.order_type} · {o.status}",
-                    data={"orderId": str(o.id), "isPaper": bool(o.is_paper)},
+                    data={
+                        "orderId": str(o.id),
+                        "isPaper": bool(o.is_paper),
+                        "qty": o.qty,
+                        "side": o.side,
+                        "status": o.status,
+                    },
                 )
             )
         for f in fills:
@@ -274,22 +379,28 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
                 TimelineEvent(
                     kind="filled",
                     at=f.fill_time,
-                    title=f"Filled {f.fill_qty} @ ${float(f.fill_price):.2f}",
-                    data={"qty": f.fill_qty, "price": float(f.fill_price), "source": "broker"},
+                    title=f"Filled {f.fill_qty} @ {currency_symbol}{float(f.fill_price):.2f}",
+                    data={
+                        "fillId": str(f.id),
+                        "orderId": str(f.order_id),
+                        "qty": f.fill_qty,
+                        "price": float(f.fill_price),
+                        "source": "broker",
+                    },
                 )
             )
-    elif row.fill_qty is not None and row.fill_avg_price is not None:
+    if not fills and row.fill_qty and row.fill_qty > 0 and row.fill_avg_price is not None:
         # Paper-mode fallback: the executor recorded fills on the decision
         # row only — synthesize one fill event from those columns.
         events.append(
             TimelineEvent(
                 kind="filled",
                 at=row.user_responded_at or row.completed_at,
-                title=f"Filled {row.fill_qty} @ ${float(row.fill_avg_price):.2f}",
+                title=f"Filled {row.fill_qty} @ {currency_symbol}{float(row.fill_avg_price):.2f}",
                 data={
                     "qty": row.fill_qty,
                     "price": float(row.fill_avg_price),
-                    "source": "paper",
+                    "source": "decision" if orders else "paper",
                 },
             )
         )
@@ -299,8 +410,8 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
         events.append(
             TimelineEvent(
                 kind="closed",
-                at=row.completed_at,
-                title=f"Closed · {'+' if pnl >= 0 else '-'}${abs(pnl):,.2f}",
+                at=row.closed_at or row.completed_at,
+                title=f"Closed · {'+' if pnl >= 0 else '-'}{currency_symbol}{abs(pnl):,.2f}",
                 data={"realizedPnl": pnl},
             )
         )
@@ -334,6 +445,6 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
         decision_id=str(row.id),
         symbol=row.symbol,
         side=side,
-        status=_status_of(row),
+        status=status,
         events=events,
     )

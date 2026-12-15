@@ -27,6 +27,10 @@ from trading_agents.state import CouncilState
 
 FEATURES = (
     "vix_level",
+    "fed_funds_pct",
+    "yield_curve_10y_2y_pct",
+    "unemployment_pct",
+    "cpi_yoy_pct",
     "ten_year_yield_pct",
     "ten_year_change_63d_bp",
     "dxy_zscore_1y",

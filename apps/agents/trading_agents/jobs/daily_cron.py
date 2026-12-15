@@ -44,9 +44,12 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
+from functools import wraps
 from typing import Any
 
 from engine.env import env_flag
+from engine.features import InsufficientBarsError
+from engine.risk.markets import market_of
 from engine.scanner import ScanSignal
 from trading_agents.features import resolve_feature_provider
 from trading_agents.llm import LLM
@@ -121,6 +124,7 @@ def _with_scan_context(
     feature dict and still never fetch anything themselves.
     """
 
+    @wraps(provider, updated=())
     async def _provider(symbol: str, horizon: str = "short") -> dict[str, Any]:
         features = provider(symbol, horizon)
         if inspect.isawaitable(features):
@@ -266,7 +270,7 @@ def _max_daily_llm_spend_usd() -> float:
             raw, _DEFAULT_MAX_DAILY_LLM_SPEND_USD,
         )
         return _DEFAULT_MAX_DAILY_LLM_SPEND_USD
-    return value if value > 0 else _DEFAULT_MAX_DAILY_LLM_SPEND_USD
+    return value if value >= 0 else _DEFAULT_MAX_DAILY_LLM_SPEND_USD
 
 
 _DEFAULT_MAX_LLM_SYMBOLS_PER_DAY = 20
@@ -440,11 +444,24 @@ async def _prefetch_bars_for(feature_provider: Any, watchlist: list[str]) -> Non
         )
 
 
+async def _prefetch_corporate_actions_for(feature_provider: Any, watchlist: list[str]) -> None:
+    provider = getattr(feature_provider, "corporate_actions", None)
+    prefetch = getattr(provider, "prefetch", None)
+    symbols = [symbol for symbol in watchlist if market_of(symbol) == "US"]
+    if prefetch is None or not symbols:
+        return
+    try:
+        await prefetch(symbols)
+    except Exception:
+        log.warning("corporate actions prefetch failed for %d symbols", len(symbols), exc_info=True)
+
+
 async def _score_candidates_for_sweep(
     watchlist: list[str],
     instrument_by_symbol: Mapping[str, str],
     feature_provider: Any,
     priors: Mapping[str, float],
+    insufficient_bars: dict[str, str] | None = None,
 ) -> tuple[dict[str, float | None], dict[str, float]]:
     """Score every symbol's deterministic strategy fit, spending ZERO LLM
     calls, so the real (paid) pass in ``main`` can ration a limited
@@ -456,11 +473,9 @@ async def _score_candidates_for_sweep(
     ``best_strategy`` call this repo already uses for the real gate), a
     float for one that WOULD reach a real LLM call.
 
-    A per-symbol feature-fetch or scoring failure scores as ``None``
-    (treated as free) rather than aborting the whole sweep — the real run
-    below hits the identical failure and is already handled there (see
-    ``main``'s per-symbol try/except), so nothing is silently swallowed,
-    just deferred to the path that already logs it.
+    A per-symbol feature-fetch or scoring failure scores as ``None``.
+    The real pass can retry ordinary failures. It records insufficient
+    daily bars as a per-symbol failure using the result of this pass.
 
     Costs one extra feature fetch (Alpaca/FRED, not Anthropic) per
     watchlist symbol versus today — a deliberate trade of deterministic
@@ -479,7 +494,11 @@ async def _score_candidates_for_sweep(
     # the per-symbol path reads, so a failure just means the loop below
     # fetches individually — slower, identical result. Never let an
     # optimisation be able to break the scan it optimises.
-    await _prefetch_bars_for(feature_provider, watchlist)
+    base_provider = inspect.unwrap(feature_provider)
+    await asyncio.gather(
+        _prefetch_bars_for(base_provider, watchlist),
+        _prefetch_corporate_actions_for(base_provider, watchlist),
+    )
 
     allow_shorts_env = env_flag("ALLOW_SHORTS")
     options_flag = env_flag("ALLOW_OPTIONS")
@@ -495,6 +514,10 @@ async def _score_candidates_for_sweep(
             winner, _ranked = best_strategy(
                 features, priors=priors, allow_shorts=allow_shorts_env or options_eligible
             )
+        except InsufficientBarsError as exc:
+            if insufficient_bars is not None:
+                insufficient_bars[symbol] = str(exc)
+            winner = None
         except Exception:
             log.warning(
                 "pre-pass scoring failed for %s — treating as free (real run will "
@@ -620,7 +643,7 @@ def _notify_proposal(user_id: str, proposal: dict, push_tasks: list) -> None:
 async def _run_one(
     user_id: str,
     symbol: str,
-    llm: LLM,
+    llm: LLM | None,
     *,
     force: bool,
     feature_provider,
@@ -639,7 +662,6 @@ async def _run_one(
         return {"symbol": symbol, "skipped": True}
 
     from engine.options.kite_chain import kite_client_factory
-    from engine.risk.markets import market_of
 
     # An NSE option draft reads its chain through this user's Kite client;
     # scoped to this one run so no other user's pass can see it.
@@ -689,6 +711,8 @@ async def main(
     instrument_by_symbol: Mapping[str, str] | None = None,
     on_sweep_scored: Callable[[SweepTally], None] | None = None,
     market: str = "US",
+    feature_provider: Any = None,
+    equity_prices: Any = None,
 ) -> int:
     """Run the council across ``watchlist``. Returns a process exit code.
 
@@ -776,9 +800,12 @@ async def main(
 
     # Both constructors hard-fail under the REQUIRE flags — a misconfigured
     # production cron must crash loudly, never degrade to mock/synthetic.
+    from trading_agents.mode import council_mode
+
+    quant = council_mode() == "quant"
     try:
-        llm = LLM()
-        feature_provider = resolve_feature_provider(
+        llm = None if quant else LLM()
+        feature_provider = feature_provider or resolve_feature_provider(
             equity_resolver=_equity_resolver(user_id),
             kite_client_factory=_kite_client_factory(user_id),
         )
@@ -791,7 +818,7 @@ async def main(
             body=f"The scheduled pass refused to start: {str(exc)[:160]}",
         )
         return 2
-    log.info("LLM mode: %s", "MOCK" if llm.mock else "REAL")
+    log.info("Council mode: %s", council_mode())
 
     if scan_context:
         feature_provider = _with_scan_context(feature_provider, scan_context)
@@ -808,9 +835,13 @@ async def main(
     except Exception:
         log.warning("could not load strategy priors for pre-pass scoring", exc_info=True)
 
-    scores, convictions = await _score_candidates_for_sweep(
-        watchlist, instrument_by_symbol or {}, feature_provider, priors
-    )
+    insufficient_bars: dict[str, str] = {}
+    from engine.features.fundamentals import skip_filings
+
+    with skip_filings():
+        scores, convictions = await _score_candidates_for_sweep(
+            watchlist, instrument_by_symbol or {}, feature_provider, priors, insufficient_bars
+        )
     # Ranked by CONVICTION first, then score, then symbol.
     #
     # `score` is a weighted MEAN of ~9 bounded components and therefore a
@@ -853,7 +884,7 @@ async def main(
     # cannot occupy a slot that the caps then deny to a better one later
     # in the session. A filtered symbol is treated exactly like a
     # never-scored one: a free, uncosted HOLD.
-    min_score = _min_llm_score()
+    min_score = 0.0 if quant else _min_llm_score()
     below_floor: set[str] = set()
     if min_score > 0.0:
         below_floor = {s_ for s_ in candidates if (scores[s_] or 0.0) < min_score}
@@ -865,7 +896,7 @@ async def main(
             )
         candidates = [s_ for s_ in candidates if s_ not in below_floor]
 
-    max_symbols = _max_llm_symbols_per_sweep()
+    max_symbols = len(candidates) if quant else _max_llm_symbols_per_sweep()
     admitted = set(candidates[:max_symbols])
     # Score order for the paid loop below, best first. `admitted` is
     # already the top-N BY SCORE, but the loop used to walk `watchlist`
@@ -900,7 +931,7 @@ async def main(
     max_runs_per_hour = _max_llm_symbols_per_hour()
     from trading_agents.cost_ledger import get_cost_ledger
 
-    ledger = get_cost_ledger()
+    ledger = None if quant else get_cost_ledger()
     budget_tripped = False
     day_cap_tripped = False
     hour_cap_tripped = False
@@ -911,7 +942,7 @@ async def main(
     # under-count. Re-read fresh on the NEXT call to main(), which is what
     # makes this a real cross-invocation daily cap and not a per-sweep one.
     try:
-        runs_today = await ledger.count_runs_since(_seconds_since_midnight_utc())
+        runs_today = await ledger.count_runs_since(_seconds_since_midnight_utc()) if ledger else 0
     except Exception:
         # Start from zero rather than bail. The local increment below still
         # applies, so a ledger outage DEGRADES this from a per-day cap to a
@@ -925,7 +956,7 @@ async def main(
         )
         runs_today = 0
     try:
-        runs_this_hour = await ledger.count_runs_since(timedelta(hours=1))
+        runs_this_hour = await ledger.count_runs_since(timedelta(hours=1)) if ledger else 0
     except Exception:
         log.exception(
             "count_runs_since(1h) failed — hourly pacing degrades to "
@@ -956,6 +987,15 @@ async def main(
                     "skip_reason": "recently_decided",
                 })
                 continue
+            if symbol in insufficient_bars:
+                instrument = (instrument_by_symbol or {}).get(symbol, "equity")
+                if not force and await _should_skip(user_id, symbol, instrument):
+                    rolled_up.append({"symbol": symbol, "skipped": True})
+                    continue
+                reason = insufficient_bars[symbol]
+                log.warning("council failed for %s due to insufficient bars (%s)", symbol, reason)
+                rolled_up.append({"symbol": symbol, "skipped": False, "error": reason})
+                continue
             if symbol in below_floor:
                 # Its own reason, not the cap's. "We ran out of budget" and
                 # "this setup was not good enough to pay for" are different
@@ -973,7 +1013,7 @@ async def main(
                     "skip_reason": "llm_symbol_cap_reached",
                 })
                 continue
-            if score is not None:
+            if score is not None and ledger is not None:
                 # Only an admitted, LLM-eligible symbol needs a live budget
                 # check — a free HOLD never reaches this branch at all.
                 if not day_cap_tripped and runs_today >= max_runs_per_day:
@@ -1020,7 +1060,7 @@ async def main(
                         "skip_reason": "llm_daily_budget_exhausted",
                     })
                     continue
-            if score is not None:
+            if score is not None and not quant:
                 # Counts the pass we are ABOUT to spend. Incremented before
                 # the await, not after, so a pass that raises still counts —
                 # it consumed real model calls either way.
@@ -1101,6 +1141,8 @@ async def main(
             # This run's market only; an NSE refusal is priced from Kite.
             await evaluate_ghosts(
                 market=market,
+                user_id=user_id,
+                equity_prices=equity_prices,
                 kite_client_factory=_kite_client_factory(user_id) if market == "IN" else None,
             )
         except Exception:
@@ -1120,7 +1162,7 @@ async def main(
     # actually prevents re-grading, not this window — see that function's
     # own docstring in memory/postgres.py for the live numbers that proved
     # it.
-    if not skip_reflect:
+    if not skip_reflect and llm is not None and council_mode() != "quant":
         try:
             from trading_agents.nodes import reflection_agent_run
 

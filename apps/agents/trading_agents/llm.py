@@ -1,14 +1,4 @@
-"""Thin Anthropic SDK wrapper + deterministic mock fallback.
-
-When ``ANTHROPIC_API_KEY`` is unset, the client returns canned JSON for every
-call. The mock is keyed on the SYSTEM PROMPT keywords so each node still gets
-a structurally appropriate response. This keeps the council runnable in CI,
-on a fresh laptop, and during the 5-month paper-trading phase without
-burning cents per smoke test.
-
-When the key is set, calls go to the real Anthropic Messages API with prompt
-caching enabled (5-min TTL — matches PLAN.md §9 model-cost strategy).
-"""
+"""Council transport, metering and local demo responses."""
 
 from __future__ import annotations
 
@@ -22,7 +12,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from engine.env import env_flag
-from trading_agents import jev
+from trading_agents import budget, jev, routing
+from trading_agents.mode import council_mode
 
 logger = logging.getLogger("agents.llm")
 
@@ -93,6 +84,8 @@ _GLM_TIER_ENV = {
 _KEY_ENV = {
     "anthropic": "ANTHROPIC_API_KEY",
     "glm": "GLM_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "gemini": "GEMINI_API_KEY",
     "jev": "TYPESAFE_API_KEY",
 }
 """Each provider reads its OWN key. Two reasons, both load-bearing:
@@ -112,17 +105,10 @@ def _key_for_provider(provider: str) -> str:
 
 
 def active_provider() -> str:
-    """`"glm"`, `"jev"`, or `"anthropic"` (the default). Anything
-    unrecognised falls back to anthropic rather than erroring — a typo in
-    an env var must not take the desk down."""
     raw = os.environ.get("LLM_PROVIDER", "").strip().lower()
     if raw in ("glm", "jev"):
         return raw
-    if raw and raw != "anthropic":
-        logger.warning(
-            "ignoring unknown LLM_PROVIDER=%r — using anthropic", raw
-        )
-    return "anthropic"
+    return (routing.candidates() or routing.order())[0]
 
 
 def resolve_model(model: str, *, provider: str | None = None) -> str:
@@ -134,6 +120,8 @@ def resolve_model(model: str, *, provider: str | None = None) -> str:
     if p == "jev":
         # Jev has one model and one shape; tiers are meaningless to it.
         return _JEV_MODEL
+    if p in ("openai", "gemini"):
+        return routing.MODELS[p]
     if p != "glm":
         return model
     override = os.environ.get(_GLM_TIER_ENV.get(model, ""), "").strip()
@@ -437,6 +425,7 @@ class ToolCall:
     id: str
     name: str
     input: dict[str, Any]
+    extra_content: dict[str, Any] | None = None
 
 
 @dataclass
@@ -472,15 +461,15 @@ def _extract_blocks(msg: Any) -> tuple[str, tuple[ToolCall, ...]]:
         if btype == "text":
             texts.append(block.text)
         elif btype == "tool_use":
-            calls.append(ToolCall(id=block.id, name=block.name, input=dict(block.input or {})))
+            calls.append(ToolCall(id=block.id, name=block.name, input=dict(block.input or {}),
+                                  extra_content=getattr(block, "extra_content", None)))
     return "\n".join(texts), tuple(calls)
 
 
 class LLM:
     """Single entry point for every LLM call in the council.
 
-    Real mode requires ``anthropic>=0.40`` installed AND ``ANTHROPIC_API_KEY``
-    set. Anything else triggers mock mode.
+    Provider health and key availability determine the route.
     """
 
     # Values ops teams leave as stand-ins. A non-empty placeholder must mean
@@ -488,7 +477,10 @@ class LLM:
     _PLACEHOLDER_KEYS = frozenset({"replace_me", "changeme", "change_me", "placeholder", "todo", "xxx"})
 
     def __init__(self, api_key: str | None = None) -> None:
+        self._explicit = bool(api_key)
         self._provider = active_provider()
+        if self._explicit and self._provider in routing.MODELS:
+            self._provider = routing.order()[0]
         # GLM reads its own key, so pointing LLM_PROVIDER at it cannot
         # accidentally spend an Anthropic key, and removing the Anthropic
         # key does not disable GLM. The two are independent on purpose:
@@ -507,7 +499,7 @@ class LLM:
             )
             self._api_key = None
         self._mock = not self._api_key
-        if not self._mock:
+        if not self._mock and self._provider in ("glm", "anthropic"):
             try:
                 import anthropic  # noqa: F401
             except ImportError:
@@ -516,7 +508,7 @@ class LLM:
         if self._mock:
             # Production guard: a misconfigured box must FAIL, not silently
             # emit canned MOCK theses into a real user's approval inbox.
-            if env_flag("AGENTS_REQUIRE_REAL_LLM"):
+            if council_mode() != "quant" and (env_flag("AGENTS_REQUIRE_REAL_LLM") or council_mode() != "demo"):
                 raise RuntimeError(
                     "AGENTS_REQUIRE_REAL_LLM=1 but the LLM resolved to MOCK mode "
                     f"({self._key_env_name} missing/blank or SDK not installed). "
@@ -610,6 +602,7 @@ class LLM:
         model: str,
         max_tokens: int,
         system_blocks: list[dict[str, Any]],
+        task: str = "",
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
         tool_choice: dict[str, Any] | None = None,
@@ -634,11 +627,72 @@ class LLM:
             kwargs.update(request_shape(wire_model, tool_choice=tool_choice))
             return kwargs
 
+        if self._provider in routing.MODELS:
+            from trading_agents.chat_transport import send_chat
+            from trading_agents.cost_ledger import infer_role_from_system_prompt
+
+            role = task or infer_role_from_system_prompt(system_blocks[0]["text"] if system_blocks else "")
+            routes = [self._provider] if self._explicit else routing.for_task(role)
+            failed_routes = []
+            for provider in routes:
+                key = self._api_key if self._explicit else _key_for_provider(provider)
+                if not key:
+                    continue
+                wire = resolve_model(model, provider=provider)
+                payload = build(wire)
+                if provider == "anthropic" and any(
+                    "extra_content" in b for m in messages if isinstance(m["content"], list)
+                    for b in m["content"]
+                ):
+                    # Gemini signatures are private to Gemini.
+                    payload["messages"] = [
+                        {**m, "content": [{k: v for k, v in b.items() if k != "extra_content"}
+                                         for b in m["content"]]}
+                        if isinstance(m["content"], list) else m for m in messages
+                    ]
+                if provider != "anthropic":
+                    await budget.reserve(wire, payload, max_tokens)
+                try:
+                    if provider == "anthropic":
+                        if self._provider == provider and key == self._api_key:
+                            client = self._get_client()
+                        else:
+                            from anthropic import AsyncAnthropic
+
+                            client = AsyncAnthropic(api_key=key, max_retries=0,
+                                                    timeout=float(os.getenv("LLM_TIMEOUT_SECONDS", "60")))
+                        msg = await budget.send(client, **payload)
+                    else:
+                        msg = await send_chat(provider, key, wire, payload)
+                except Exception as exc:
+                    code = getattr(exc, "status_code", None)
+                    if code is None and type(exc).__name__ in ("APIConnectionError", "APITimeoutError"):
+                        code = 503
+                    if code is None:
+                        raise
+                    if code in (400, 401, 403, 404, 422, 429):
+                        await budget.rejected()
+                    if code not in (401, 403, 404, 408, 429) and code < 500:
+                        raise RuntimeError(f"{provider} rejected request ({code})") from None
+                    headers = getattr(getattr(exc, "response", None), "headers", {})
+                    try:
+                        delay = float(headers.get("retry-after") or getattr(exc, "retry_after", 0) or 0)
+                    except (ValueError, TypeError):
+                        delay = 0
+                    failed_routes.append(f"{provider} ({code})")
+                    routing.failure(provider, key, code, delay)
+                    logger.warning("%s unavailable (%s), skipping route", provider, code)
+                    continue
+                routing.success(provider, key)
+                return msg, wire, provider
+            detail = ", ".join(failed_routes) or "check model diagnostics"
+            raise RuntimeError(f"No model provider available — {detail}")
+
         # The wire model is provider-specific; the caller records the
         # RESOLVED id so the cost ledger prices what was actually billed.
         primary_model = resolve_model(model, provider=self._provider)
         if not self.has_fallback:
-            msg = await self._get_client().messages.create(**build(primary_model))
+            msg = await budget.send(self._get_client(), **build(primary_model))
             return msg, primary_model, self._provider
 
         if _breaker.is_open():
@@ -650,7 +704,7 @@ class LLM:
             # still down costs one timeout per cooldown rather than three.
             client = client.with_options(max_retries=0)
         try:
-            msg = await client.messages.create(**build(primary_model))
+            msg = await budget.send(client, **build(primary_model))
         except Exception as exc:
             reason = unreachable_reason(exc)
             if reason is None:
@@ -665,7 +719,7 @@ class LLM:
     ) -> tuple[Any, str, str]:
         wire_model = fallback_model()
         try:
-            msg = await self._get_fallback_client().messages.create(**build(wire_model))
+            msg = await budget.send(self._get_fallback_client(), **build(wire_model))
         except Exception as fb_exc:
             # Both providers failed. Raise the fallback's error with the
             # primary's as its cause, so the log shows the pair and the
@@ -710,6 +764,7 @@ class LLM:
             fallback=served_by != self._provider,
         )
 
+    @budget.metered
     async def complete(
         self,
         *,
@@ -717,6 +772,7 @@ class LLM:
         user: str,
         model: str = Model.SONNET,
         max_tokens: int = 800,
+        task: str = "",
         cache_system: bool = True,
         council_run_id: str | None = None,
         agent_decision_id: str | None = None,
@@ -754,6 +810,7 @@ class LLM:
             model=model,
             max_tokens=max_tokens,
             system_blocks=system_blocks,
+            task=task,
             messages=[{"role": "user", "content": user}],
         )
         resp = self._response_from(msg, wire_model=wire_model, served_by=served_by)
@@ -767,6 +824,7 @@ class LLM:
         )
         return resp
 
+    @budget.metered
     async def complete_tools(
         self,
         *,
@@ -829,6 +887,7 @@ class LLM:
         )
         return resp
 
+    @budget.metered
     async def decide(
         self,
         *,
@@ -914,6 +973,7 @@ class LLM:
                 model=resolve_model(model, provider=self._provider), abstained=True,
             )
 
+    @budget.metered
     async def _decide_jev(
         self, *, system: str, user: str,
         council_run_id: str | None, agent_decision_id: str | None,
@@ -931,6 +991,7 @@ class LLM:
             output_tokens=0,
         )
         try:
+            await budget.reserve(_JEV_MODEL, request, 0)
             body = await jev.call(
                 request,
                 api_key=self._api_key or "",
@@ -994,7 +1055,10 @@ class LLM:
             cleaned = re.sub(r"\n?```$", "", cleaned)
         cleaned = cleaned.strip()
         try:
-            return json.loads(cleaned)
+            parsed = json.loads(cleaned)
+            if not isinstance(parsed, dict):
+                raise ValueError("expected a JSON object from the model")
+            return parsed
         except json.JSONDecodeError:
             pass
 
@@ -1180,6 +1244,7 @@ def _mock_response(*, system: str, user: str, model: str) -> LLMResponse:
     # Look only at the role declaration. Anchored, case-insensitive.
     role_line = system[:120].lower()
 
+    body: dict[str, Any]
     if "you are the router" in role_line:
         body = {
             "regime": "bull",
@@ -1356,6 +1421,8 @@ async def _record_to_ledger(
             cache_read_tokens=resp.cache_read_tokens,
             cache_creation_tokens=resp.cache_creation_tokens,
         )
+        if await budget.settle(resp, cost):
+            return
         await get_cost_ledger().record(
             LedgerEntry(
                 agent_decision_id=agent_decision_id,

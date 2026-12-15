@@ -7,7 +7,7 @@ council pass discover the problem at 09:30 with real money on the line:
         python -m trading_agents.provider_check --live
 
 Without `--live` it is pure configuration inspection — no network, no
-spend, safe anywhere. With `--live` it makes exactly ONE call and reports
+spend, safe anywhere. With `--live` it tests direction and, for chat providers, tool calls and reports
 what came back, what it cost, and how long it took.
 
 It never prints an API key, only whether one is present and how long it is.
@@ -73,7 +73,7 @@ async def main() -> int:
     ap.add_argument(
         "--live",
         action="store_true",
-        help="make one real call (costs money; without this, nothing leaves the box)",
+        help="make real calls (costs money; without this, nothing leaves the box)",
     )
     ap.add_argument("--provider", help="override LLM_PROVIDER for this check only")
     ap.add_argument(
@@ -90,6 +90,12 @@ async def main() -> int:
         os.environ["LLM_PROVIDER"] = args.provider
 
     provider = active_provider()
+    if os.getenv("LLM_PROVIDER", "").strip().lower() in ("anthropic", "openai", "gemini"):
+        os.environ["LLM_FALLBACK_ENABLED"] = "0"
+        provider = active_provider()
+    elif provider in ("anthropic", "openai", "gemini"):
+        os.environ["LLM_PROVIDER"] = provider
+        os.environ["LLM_FALLBACK_ENABLED"] = "0"
     key = _key_for_provider(provider)
 
     print(f"provider          {provider}")
@@ -104,7 +110,7 @@ async def main() -> int:
         print(f"  endpoint        {ep or jev.ENDPOINT + ' (default)'}")
         print("  key env         TYPESAFE_API_KEY")
     else:
-        print("  key env         ANTHROPIC_API_KEY")
+        print(f"  key env         {provider.upper()}_API_KEY")
 
     print("\nresolved models")
     for tier, name in (("opus", Model.OPUS), ("sonnet", Model.SONNET), ("haiku", Model.HAIKU)):
@@ -112,6 +118,9 @@ async def main() -> int:
         priced = "priced" if wire in _PRICES else "UNPRICED -> billed at Sonnet rates"
         print(f"  {tier:<8} {name:<28} -> {wire:<18} [{priced}]")
 
+    if not key or key.lower() in LLM._PLACEHOLDER_KEYS:
+        print("No usable key for this provider.")
+        return int(args.live)
     llm = LLM()
     print(f"\nmode              {'MOCK (no usable key)' if llm.mock else 'LIVE'}")
     if provider == "glm":
@@ -133,7 +142,7 @@ async def main() -> int:
         print("      The key for this provider is missing, blank, or a placeholder.")
         return 1
     if not args.live:
-        print("\nKey looks usable. Re-run with --live to make one real call.")
+        print("\nKey looks usable. Re-run with --live to make real calls.")
         return 0
 
     if args.fallback:

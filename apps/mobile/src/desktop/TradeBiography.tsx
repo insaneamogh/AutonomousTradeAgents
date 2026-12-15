@@ -1,3 +1,4 @@
+import { InputCoverage } from '@/components/daybook/InputCoverage';
 /**
  * Trade biography — the timeline for one decision, shared by Positions
  * (a filled/pending position) and Decisions (any decision, including a
@@ -131,6 +132,7 @@ export function TimelineCard({ decisionId, onClose }: { decisionId: string; onCl
                 {e.data?.decisionSource && typeof e.data.decisionSource === 'string' ? (
                   <span className="pg-caption" style={{ marginLeft: 16 }}>{decisionEvidence(e.data)}</span>
                 ) : null}
+        <InputCoverage data={e.data} />
                 {selectedStrategy ? (
                   <div className="pg-inset" style={{ marginTop: 8, marginLeft: 16 }}>
                     <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>

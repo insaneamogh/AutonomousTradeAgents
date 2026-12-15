@@ -37,6 +37,7 @@ from engine.db import async_session_factory
 from engine.db.models import AgentDecision, GhostOutcome
 from engine.prices import get_option_price_provider, get_price_provider
 from engine.risk.markets import market_of
+from trading_agents.mode import council_mode, hosted
 
 logger = logging.getLogger("agents.ghost_eval")
 
@@ -207,6 +208,8 @@ def trading_day_offset(start: date, day: date) -> int:
 async def evaluate_ghosts(
     *,
     today: date | None = None,
+    user_id: str | None = None,
+    equity_prices: Any = None,
     market: str | None = None,
     kite_client_factory: Any = None,
 ) -> dict[str, int | dict[str, int]]:
@@ -250,6 +253,8 @@ async def evaluate_ghosts(
             )
             .order_by(AgentDecision.triggered_at.asc())
         )
+        if user_id is not None:
+            stmt = stmt.where(AgentDecision.user_id == uuid.UUID(user_id))
         decisions = (await session.execute(stmt)).scalars().all()
 
         kite_prices = None
@@ -292,6 +297,25 @@ async def evaluate_ghosts(
             horizon = _grading_horizon(proposal, row.horizon)
             start_day = row.triggered_at.date()
 
+            # An option is marked on its OWN contract's bars. Marking the
+            # underlying's stock bars would answer a different question
+            # (and, before this branch existed, returned [] for every OCC
+            # symbol — so options never appeared in the ledger at all).
+            if row_market == "IN":
+                assert kite_prices is not None  # checked before the ghost row
+                provider = kite_prices
+            else:
+                provider = (
+                    get_option_price_provider(anchor_price=entry_price, anchor_day=start_day)
+                    if is_option
+                    else equity_prices or get_price_provider(
+                        anchor_price=entry_price, anchor_day=start_day
+                    )
+                )
+            if getattr(provider, "name", None) == "synthetic" and (hosted() or council_mode() != "demo"):
+                _skip("no_price_source")
+                continue
+
             ghost = (
                 await session.execute(
                     select(GhostOutcome).where(GhostOutcome.decision_id == row.id)
@@ -316,19 +340,6 @@ async def evaluate_ghosts(
             elif ghost.status == "final":
                 continue  # idempotent: nothing to do
 
-            # An option is marked on its OWN contract's bars. Marking the
-            # underlying's stock bars would answer a different question
-            # (and, before this branch existed, returned [] for every OCC
-            # symbol — so options never appeared in the ledger at all).
-            if row_market == "IN":
-                assert kite_prices is not None  # checked before the ghost row
-                provider = kite_prices
-            else:
-                provider = (
-                    get_option_price_provider(anchor_price=entry_price, anchor_day=start_day)
-                    if is_option
-                    else get_price_provider(anchor_price=entry_price, anchor_day=start_day)
-                )
             try:
                 closes = await provider.daily_closes(mark_symbol, start_day, today)
             except Exception as exc:

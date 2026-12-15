@@ -7,9 +7,8 @@ to/from the ``agent_decisions`` table:
     matter (symbol, side via proposal JSONB, risk_approved, user_response)
   - the full DTO is stored as the ``proposal`` JSONB column for round-trip
 
-Account snapshot: Phase 0 returns a fixture, same as MockStore. Phase 1's
-reconciler will cache the real Alpaca response in a positions/snapshots
-table and this method will read from there.
+Account snapshot and equity history come from the reconciler for the
+active broker connection. No balances are invented before its first tick.
 
 User: Phase 0 ensures a single default user exists at init time. Phase 3
 plugs in real auth and the per-user row.
@@ -19,22 +18,26 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Any, cast
+from datetime import UTC, timedelta
+from typing import Any
 
-from sqlalchemy import desc, select, update
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.ids import to_uuid
 from app.core.time import utc_now
-from app.schemas.account import AccountResponse
+from app.schemas.account import AccountHistoryPoint, AccountHistoryResponse, AccountResponse
 from app.schemas.activity import ActivityEntryDto
 from app.schemas.approvals import (
     ApprovalProposalDto,
     DecisionOutcome,
     DecisionResponse,
 )
+from app.services.broker.broker_store import BrokerConnectionRecord
 from engine.db import async_session_factory
-from engine.db.models import AgentDecision, User
+from engine.db.models import AgentDecision, PositionsSnapshot, User
 
 logger = logging.getLogger("api.store.postgres")
 
@@ -55,6 +58,32 @@ def _uid(user_id: str | None) -> uuid.UUID:
         return uuid.UUID(user_id)
     except (ValueError, TypeError):
         return DEFAULT_USER_ID
+
+
+async def _active_connection(uid: uuid.UUID | None, broker: str) -> BrokerConnectionRecord | None:
+    from app.services.broker.broker_store import get_broker_store
+    from app.services.broker.broker_use import get_active_broker_connection
+
+    if uid is None:
+        return None
+    conn = await get_active_broker_connection(str(uid), broker=broker, store=get_broker_store())
+    expires = conn.access_token_expires_at if conn else None
+    if expires is not None and (expires if expires.tzinfo else expires.replace(tzinfo=UTC)) <= utc_now():
+        return None
+    return conn
+
+
+def _snapshot_filters(
+    uid: uuid.UUID, conn: BrokerConnectionRecord
+) -> tuple[ColumnElement[bool], ...]:
+    # The reconciler stamps both fields on every tick. Never fill a gap with
+    # another connection, paper/live environment, or the legacy mock source.
+    return (
+        PositionsSnapshot.user_id == uid,
+        PositionsSnapshot.source == conn.broker,
+        PositionsSnapshot.raw["connection_id"].astext == str(conn.id),
+        PositionsSnapshot.raw["is_paper"].astext == ("true" if conn.is_paper else "false"),
+    )
 
 
 class PostgresStore:
@@ -83,91 +112,72 @@ class PostgresStore:
     async def get_account(
         self, user_id: str | None = None, broker: str = "alpaca"
     ) -> AccountResponse:
-        """Most-recent reconciler snapshot for the user, a cold-boot fixture
-        if a connection exists but the reconciler hasn't ticked yet, or an
-        honest "disconnected" response with no connection at all.
-
-        Per docs/PLAN_MULTI_TENANT.md §3: a user with NO broker connection
-        used to get the SAME hardcoded fixture as a genuine cold boot —
-        equity=$100,000, status="connected" — which is a plausible-looking
-        LIE, not an error. The tell was buying_power=$200,000 (real Alpaca
-        paper reports $400,000), but nothing in the UI ever pointed at it.
-        A judge who signs up (now correctly given no connection, per the
-        allowlist fix in env_bootstrap.py) must see an honest empty state,
-        not a confident fake portfolio.
-        """
-        from app.services.broker.broker_store import get_broker_store
-        from engine.db.models import PositionsSnapshot
-        from engine.risk.markets import MARKET_FOR_BROKER
-
-        uid = _uid(user_id)
-        broker = broker if broker in MARKET_FOR_BROKER else "alpaca"
+        """Most recent observation from the active connection, if any."""
+        uid = DEFAULT_USER_ID if user_id is None else to_uuid(user_id)
         label = {"alpaca": "Alpaca", "zerodha": "Zerodha"}[broker]
-        currency = "INR" if MARKET_FOR_BROKER[broker] == "IN" else "USD"
-
-        broker_store = get_broker_store()
-        connections = await broker_store.list_connections(str(uid))
-        conn = next(
-            (c for c in connections if c.broker == broker and c.status == "active"), None
-        )
-
-        if conn is None:
-            return AccountResponse(
-                equity=0.0,
-                cash=0.0,
-                buying_power=0.0,
-                today_pnl=0.0,
-                today_pnl_pct=0.0,
-                open_positions=0,
-                status="disconnected",
-                broker_name=label,
-                is_paper=broker == "alpaca",
-                currency=currency,
-            )
-
-        # This broker's book only. A user with Alpaca and Zerodha has a USD
-        # and an INR snapshot series, and the fleet writes Zerodha's last
-        # each tick: the newest snapshot of either showed the rupee book in
-        # the dollar tiles. A dev fixture's "mock" snapshot still counts.
-        others = [b for b in MARKET_FOR_BROKER if b != broker]
-        async with self._session_factory() as session:
-            await self._ensure_seed(session)
-            stmt = (
-                select(PositionsSnapshot)
-                .where(PositionsSnapshot.user_id == uid)
-                .where(PositionsSnapshot.source.notin_(others))
-                .order_by(desc(PositionsSnapshot.captured_at))
-                .limit(1)
-            )
-            row = (await session.execute(stmt)).scalar_one_or_none()
-
-        if row is None:
-            # Genuine cold boot: a connection exists, the reconciler simply
-            # hasn't ticked yet. Keep the fixture ONLY for this case.
-            return AccountResponse(
-                equity=100_000.00,
-                cash=100_000.00,
-                buying_power=200_000.00,
-                today_pnl=0.0,
-                today_pnl_pct=0.0,
-                open_positions=0,
-                status="connected",
-                broker_name=label,
-                is_paper=True,
-                currency=currency,
-            )
+        conn = await _active_connection(uid, broker)
+        row = None
+        if uid is not None and conn is not None:
+            async with self._session_factory() as session:
+                stmt = (
+                    select(PositionsSnapshot)
+                    .where(*_snapshot_filters(uid, conn))
+                    .order_by(PositionsSnapshot.captured_at.desc(), PositionsSnapshot.id.desc())
+                    .limit(1)
+                )
+                row = (await session.execute(stmt)).scalar_one_or_none()
 
         return AccountResponse(
-            equity=float(row.account_equity),
-            cash=float(row.cash),
-            buying_power=float(row.buying_power),
-            today_pnl=float(row.daily_pnl or 0),
-            today_pnl_pct=float(row.daily_pnl_pct or 0),
-            open_positions=len(row.open_positions or []),
-            status="connected",
+            equity=float(row.account_equity) if row else 0,
+            cash=float(row.cash) if row else 0,
+            buying_power=float(row.buying_power) if row else 0,
+            today_pnl=float(row.daily_pnl or 0) if row else 0,
+            today_pnl_pct=float(row.daily_pnl_pct or 0) if row else 0,
+            open_positions=len(row.open_positions or []) if row else 0,
+            status="connected" if conn else "disconnected",
+            snapshot_pending=conn is not None and row is None,
+            captured_at=row.captured_at if row else None,
+            connection_id=str(conn.id) if conn else None,
             broker_name=label,
-            is_paper=bool(conn.is_paper) or broker == "alpaca",
-            currency=currency,
+            is_paper=conn.is_paper if conn else broker == "alpaca",
+            currency="INR" if broker == "zerodha" else "USD",
+        )
+
+    async def get_account_history(
+        self, user_id: str, broker: str, window_days: int
+    ) -> AccountHistoryResponse:
+        """Keep the latest real observation in each 10 min, 1 h or 6 h bucket.
+
+        PostgreSQL DISTINCT ON reduces up to 86,400 reconciler ticks to at
+        most 169 rows. Missing buckets stay empty, with no synthesized prices.
+        """
+        uid = to_uuid(user_id)
+        conn = await _active_connection(uid, broker)
+        if uid is None or conn is None:
+            return AccountHistoryResponse(points=[])
+
+        seconds = {1: 600, 7: 3600, 30: 21600}[window_days]
+        now = utc_now()
+        captured = PositionsSnapshot.captured_at
+        bucket = func.floor(func.extract("epoch", captured) / seconds)
+        stmt = (
+            select(captured, PositionsSnapshot.account_equity)
+            .where(
+                *_snapshot_filters(uid, conn),
+                captured >= now - timedelta(days=window_days),
+                captured <= now,
+            )
+            .distinct(bucket)
+            .order_by(bucket.desc(), captured.desc(), PositionsSnapshot.id.desc())
+            .limit(170)
+        )
+        async with self._session_factory() as session:
+            rows = (await session.execute(stmt)).all()
+        return AccountHistoryResponse(
+            points=[
+                AccountHistoryPoint(captured_at=at, equity=float(equity))
+                for at, equity in reversed(rows)
+            ]
         )
 
     # ── Activity ─────────────────────────────────────────────────────
@@ -175,15 +185,7 @@ class PostgresStore:
     async def list_activity(
         self, user_id: str | None = None, limit: int = 50
     ) -> list[ActivityEntryDto]:
-        """Derive activity from agent_decisions, newest first.
-
-        Mapping per decision:
-            user_response='approved'  → kind='approved'
-            user_response='declined'  → kind='declined'
-            user_response='expired'   → kind='declined' (treated as user-skip)
-            risk_approved=False       → kind='vetoed'
-            otherwise                 → kind='proposal'
-        """
+        """Derive the latest known state per decision, newest decision first."""
         uid = _uid(user_id)
         async with self._session_factory() as session:
             await self._ensure_seed(session)
@@ -317,7 +319,9 @@ def _row_to_proposal_dto(row: AgentDecision) -> ApprovalProposalDto | None:
     if not row.proposal:
         return None
     try:
-        return ApprovalProposalDto.model_validate(row.proposal)
+        return ApprovalProposalDto.model_validate(row.proposal).model_copy(
+            update={"decision_id": str(row.id)}
+        )
     except Exception as exc:
         logger.warning("Could not parse proposal JSONB for row %s: %s", row.id, exc)
         return None
@@ -331,22 +335,37 @@ def _decision_to_activity(row: AgentDecision) -> ActivityEntryDto:
     # old one — see memory/postgres.py). Defaulting side to "BUY" for a
     # HOLD that never proposed anything was its own bug: every HOLD in
     # this feed read as an unnamed BUY that got vetoed.
-    has_proposal = bool((row.proposal or {}).get("side"))
-    side_val = cast(str, (row.proposal or {}).get("side")) if has_proposal else None
-    qty_val = (row.proposal or {}).get("qty") if has_proposal else None
+    proposal = row.proposal if isinstance(row.proposal, dict) else {}
+    side = proposal.get("side")
+    side_val = side if side in ("BUY", "SELL") else None
+    raw_qty = proposal.get("qty") if side_val else None
+    try:
+        qty_val = int(raw_qty) if raw_qty is not None else None
+    except (TypeError, ValueError, OverflowError):
+        qty_val = None
+    label = " ".join(str(s) for s in (side_val, qty_val, row.symbol) if s)
+    price = None
 
-    if row.user_response == "approved":
+    if row.fill_qty and row.fill_qty > 0:
+        kind = "filled"
+        qty_val = row.fill_qty
+        price = row.fill_avg_price
+        headline = f"Filled {qty_val} {row.symbol}" + (f" ({side_val})." if side_val else ".")
+    elif row.user_response == "approved":
         kind = "approved"
-        headline = f"You approved the agent's {side_val} {qty_val or ''} {row.symbol} proposal."
-    elif row.user_response in ("declined", "expired"):
+        headline = f"Approved {label}."
+    elif row.user_response == "executing":
+        kind = "approved"
+        headline = f"Submitting {label}."
+    elif row.user_response in ("declined", "rejected", "expired"):
         kind = "declined"
-        headline = f"You {row.user_response} the {side_val} {row.symbol} proposal."
+        headline = f"{label} proposal {row.user_response}."
     elif row.risk_veto_rule:
         # The risk officer actually ran and actually refused — the only
         # case that is really a veto.
         kind = "vetoed"
         headline = f"Vetoed — {row.risk_veto_rule}."
-    elif not has_proposal:
+    elif not side_val:
         # HOLD without a risk-officer refusal: either no strategy cleared
         # the fit floor, or the Drafter itself declined — neither ever
         # reached the risk officer, so calling it "vetoed" is false. Open
@@ -360,15 +379,15 @@ def _decision_to_activity(row: AgentDecision) -> ActivityEntryDto:
         )
     else:
         kind = "proposal"
-        headline = f"Agent proposed {side_val} {qty_val or ''} {row.symbol}."
+        headline = f"Agent proposed {label}."
 
     return ActivityEntryDto.model_validate({
         "id": f"act-{row.id}",
         "kind": kind,
         "symbol": row.symbol,
         "side": side_val,
-        "qty": int(qty_val) if qty_val is not None else None,
-        "price": None,
+        "qty": qty_val,
+        "price": price,
         "verdict": None,
         "headline": headline.strip(),
         "timestamp": row.user_responded_at or row.completed_at or row.triggered_at,

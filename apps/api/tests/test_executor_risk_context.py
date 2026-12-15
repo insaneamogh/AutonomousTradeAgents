@@ -21,6 +21,7 @@ import os
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -139,6 +140,23 @@ def _patch_broker(monkeypatch: pytest.MonkeyPatch, broker: _FakeBroker) -> None:
         yield broker, _paper_conn()
 
     monkeypatch.setattr(executor_mod, "with_broker_client", fake_cm)
+
+    async def fake_decision(**_kwargs):
+        connection = _paper_conn()
+        return SimpleNamespace(reasoning={
+            "council_mode": "quant",
+            "decision_source": "quant",
+            "feature_source": "alpaca" if connection.broker == "alpaca" else "kite",
+            "execution_account": {
+                "connection_id": connection.id,
+                "broker": connection.broker,
+                "is_paper": connection.is_paper,
+                "account_number": connection.account_number,
+            },
+        })
+
+    monkeypatch.setattr(executor_mod, "load_decision_risk_row", fake_decision)
+
 
 
 async def _seed(store: MockStore, dto: ApprovalProposalDto) -> None:

@@ -23,6 +23,7 @@ from e2e_harness import (
     order_rows,
     patch_broker,
     seed_account,
+    seed_pending_proposal,
 )
 
 pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("e2e_db")]
@@ -40,14 +41,12 @@ async def _open_call(
 ) -> tuple[str, str]:
     """Approve one NVDA call over HTTP, let it fill, run one fleet tick.
     Returns (decision_id, occ)."""
-    from app.services.council.store import get_store
-
     expiry = (datetime.now(UTC) + timedelta(days=30)).date()
     occ = occ_for("NVDA", expiry, "call", 250.0)
     sim.set_price("NVDA", 248.0)
     sim.set_price(occ, 2.50)
     patch_broker(monkeypatch, sim, await seed_account())
-    await get_store().append_pending(option_proposal(
+    await seed_pending_proposal(option_proposal(
         occ=occ, underlying="NVDA", strike=250.0, expiry=expiry, limit=2.55,
     ))
 

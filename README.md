@@ -1,3 +1,9 @@
+# Morrow
+
+[Alpaca paper setup, model budgets and evaluation guide](docs/MORROW.md)
+
+The original Refusal Ledger project background follows. Use the Morrow guide for current operating modes.
+
 # The Refusal Ledger
 
 **An autonomous paper-trading agent — US equities and options — that can now place

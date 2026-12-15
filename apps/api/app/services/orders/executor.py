@@ -51,6 +51,7 @@ from app.services.broker.broker_use import (
     with_broker_client,
 )
 from app.services.council.store import Store, get_store
+from app.services.orders.decision_risk import load_decision_risk_row
 from app.services.orders.execute_response import build_execute_response
 from app.services.orders.execution_claim import (
     claim_decision_for_execution,
@@ -60,6 +61,8 @@ from app.services.orders.execution_claim import (
 from app.services.orders.live_trading_gate import check_live_trading_gate
 from app.services.orders.order_store import persist_order_result, persist_order_submit
 from app.services.orders.paper_broker import get_paper_store, trading_mode
+from app.services.orders.provenance import ExecutionAccount, execution_account, refusal
+from app.services.platform.trading_mode import live_trading_state
 
 # ``broker.types`` is pure-stdlib + dataclasses — safe to import at module
 # load. ``broker.alpaca`` pulls in alpaca-py which may not be uv-sync'd
@@ -85,6 +88,7 @@ from engine.risk import (
     Side as RiskSide,
 )
 from engine.risk.markets import broker_for_symbol
+from trading_agents.mode import council_mode, hosted
 
 if TYPE_CHECKING:
     from broker.base import BrokerInterface
@@ -116,6 +120,7 @@ async def execute_proposal(
     store: Store | None = None,
     risk_caps: RiskCaps | None = None,
     exit_mode: str = "agent",
+    auto_approval_connection_id: str | None = None,
 ) -> ExecuteResponse:
     """Resolve → re-risk → place → persist. Idempotent on ``proposal_id``.
 
@@ -125,10 +130,8 @@ async def execute_proposal(
       - 'manual' → no protective legs, no agent exits; the user owns the
         close entirely.
 
-    Routing: paper mode prefers the user's REAL Alpaca paper account (real
-    market fills, working brackets — the whole reason v1 is Alpaca-only).
-    The in-memory simulator only remains as the no-broker-connected dev
-    fallback. Live mode requires a connection, full stop.
+    Broker execution requires a persisted decision tied to the same account.
+    Local demo equity orders can be simulated entirely in memory.
     """
     s = store or get_store()
 
@@ -140,48 +143,55 @@ async def execute_proposal(
     if exit_mode not in ("agent", "manual"):
         raise ExecutorError(f"exit_mode must be 'agent' or 'manual', got {exit_mode!r}")
 
-    if trading_mode() == "paper":
-        try:
-            return await _execute_via_broker(
-                s, user_id=user_id, proposal=proposal,
-                risk_caps=risk_caps, exit_mode=exit_mode,
-            )
-        except BrokerUnavailableError as exc:
+    row = await load_decision_risk_row(proposal_id=proposal_id, user_id=user_id)
+    account = execution_account(
+        row.reasoning if row is not None else {},
+        broker=broker_for_symbol(proposal.symbol),
+    )
+    if account is None:
+        if (
+            auto_approval_connection_id is None
+            and row is None
+            and not env_flag("USE_POSTGRES")
+            and not hosted()
+            and council_mode() == "demo"
+            and trading_mode() == "paper"
+            and not (await live_trading_state()).enabled
+        ):
             if proposal.is_option:
-                # The in-memory simulator has no concept of contracts,
-                # multiplier, or expiry — it books equity-shaped fills
-                # only. Falling back to it for an option would silently
-                # trade the wrong instrument shape, so options proposals
-                # never fall back: refuse with a named, risk-blocked
-                # response instead.
-                logger.info(
-                    "executor[paper]: no usable broker connection (%s) — "
-                    "refusing the options order rather than falling back "
-                    "to the equity-only in-memory simulator", exc,
+                return refusal(
+                    proposal.id, "options_requires_broker_connection",
+                    "The local simulator supports equity orders only.",
                 )
-                return ExecuteResponse(
-                    order=None,
-                    risk_blocked=True,
-                    risk_reason=(
-                        "Options orders require a connected Alpaca account — "
-                        "the in-memory paper simulator cannot model contracts, "
-                        "multiplier, or expiry. Connect a broker to trade options."
-                    ),
-                    risk_veto_rule="options_requires_broker_connection",
-                    informational_flags=[],
-                )
-            logger.info(
-                "executor[paper]: no usable broker connection (%s) — "
-                "falling back to the in-memory simulator", exc,
-            )
             return await _execute_paper(
                 store=s, user_id=user_id, proposal=proposal,
                 risk_caps=risk_caps, exit_mode=exit_mode,
             )
+        return refusal(
+            proposal.id, "unverified_proposal_provenance",
+            "Run a fresh council decision with verified market data and a connected account.",
+        )
 
-    return await _execute_via_broker(
-        s, user_id=user_id, proposal=proposal, risk_caps=risk_caps, exit_mode=exit_mode
-    )
+    if auto_approval_connection_id is not None and (
+        account.connection_id != auto_approval_connection_id
+        or account.broker != "alpaca"
+        or not account.is_paper
+    ):
+        return refusal(
+            proposal.id, "auto_approval_account_mismatch",
+            "The proposal was sized for a different account than the consenting Alpaca paper account.",
+        )
+
+    try:
+        return await _execute_via_broker(
+            s, user_id=user_id, proposal=proposal, risk_caps=risk_caps, exit_mode=exit_mode,
+            account=account, auto_approval=auto_approval_connection_id is not None,
+        )
+    except BrokerUnavailableError:
+        return refusal(
+            proposal.id, "proposal_account_unavailable",
+            "The account used to size this proposal is unavailable. Reconnect it and rerun the council.",
+        )
 
 
 async def _execute_via_broker(
@@ -191,15 +201,29 @@ async def _execute_via_broker(
     proposal: ApprovalProposalDto,
     risk_caps: RiskCaps | None,
     exit_mode: str,
+    account: ExecutionAccount,
+    auto_approval: bool,
 ) -> ExecuteResponse:
     proposal_id = proposal.id
-    # The symbol's exchange picks the broker (NSE:/NFO: -> Zerodha, a bare
-    # symbol -> Alpaca), not BROKER_PREFERENCE: a user with both accounts
-    # must never have an NSE proposal sent to Alpaca, or the reverse.
-    async with with_broker_client(user_id, broker=broker_for_symbol(proposal.symbol)) as (
-        broker,
-        conn,
-    ):
+    async with with_broker_client(
+        user_id, broker=account.broker, is_paper=account.is_paper,
+    ) as (broker, conn):
+        if not await account.matches(conn, broker):
+            return refusal(
+                proposal_id, "proposal_account_mismatch",
+                "The active broker account differs from the account used to size this proposal.",
+            )
+
+        if auto_approval and (
+            not env_flag("AUTO_APPROVE_ENABLED") or trading_mode() != "paper"
+            or not conn.is_paper or not conn.auto_approve_consent
+            or (await live_trading_state()).enabled
+        ):
+            return refusal(
+                proposal_id, "auto_approval_disabled",
+                "Auto-approval requires paper mode, a consenting paper account, and live trading switched off.",
+            )
+
         # 0. Live-trading gate — see live_trading_gate.py for the two-key
         # rule (platform switch + per-connection consent). Either missing →
         # refuse, named for audit.
@@ -349,9 +373,9 @@ async def _execute_via_broker(
         # 2b. Margin, where the broker can quote it (Zerodha). Kite refuses
         # an order the account cannot fund with a raw "insufficient funds";
         # this refuses it by name first, before the proposal is claimed.
-        refusal = await _margin_refusal(broker, order_request, risk_decision)
-        if refusal is not None:
-            return refusal
+        margin_block = await _margin_refusal(broker, order_request, risk_decision)
+        if margin_block is not None:
+            return margin_block
 
         # 3. Claim the proposal BEFORE touching the broker. Two concurrent
         # approvals both found it pending; exactly one may place an order.

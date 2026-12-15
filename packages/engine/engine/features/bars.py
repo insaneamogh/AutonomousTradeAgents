@@ -1,4 +1,4 @@
-"""OHLCV bar providers — Alpaca (IEX feed) + protocols.
+"""OHLCV bar providers — Alpaca (IEX or SIP) + protocols.
 
 Mirrors ``engine.prices``'s provider pattern: lazy alpaca-py import, sync
 SDK wrapped in ``asyncio.to_thread``. Bars come back oldest → newest, ready
@@ -27,7 +27,7 @@ import os
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from time import monotonic
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from engine.features.technicals import DailyBar
 
@@ -50,6 +50,11 @@ prefetch and the SPY benchmark, so the cache key `(symbol, day, lookback)`
 cannot split between them."""
 
 
+def stock_feed() -> str:
+    """SIP is opt-in. Never silently substitute venues after an entitlement error."""
+    return "sip" if os.getenv("ALPACA_STOCK_FEED", "").strip().lower() == "sip" else "iex"
+
+
 @runtime_checkable
 class BarsProvider(Protocol):
     name: str
@@ -58,19 +63,20 @@ class BarsProvider(Protocol):
 
 
 class AlpacaDailyBarsProvider:
-    """Free-tier IEX daily bars. Data-only API keys work."""
+    """Split-adjusted daily bars. Data-only API keys work."""
 
     name = "alpaca"
 
-    def __init__(self, api_key: str, secret_key: str) -> None:
+    def __init__(self, api_key: str, secret_key: str, *, client: Any = None) -> None:
+        self.feed = stock_feed()
         self._api_key = api_key
         self._secret_key = secret_key
-        self._client = None
+        self._client = client
         # (symbol, utc_date, lookback) → bars. Cleared naturally by process
         # lifecycle; the daily cron is a fresh process per run.
         self._cache: dict[tuple[str, date, int], list[DailyBar]] = {}
 
-    def _get_client(self):
+    def _get_client(self) -> Any:
         if self._client is None:
             from alpaca.data.historical import StockHistoricalDataClient
 
@@ -85,28 +91,20 @@ class AlpacaDailyBarsProvider:
         if cached is not None:
             return cached
 
-        from alpaca.data.enums import DataFeed
+        from alpaca.data.enums import Adjustment, DataFeed
         from alpaca.data.requests import StockBarsRequest
         from alpaca.data.timeframe import TimeFrame
 
         start = today - timedelta(days=lookback_days)
-        # ``feed=IEX`` is required, not cosmetic: without it alpaca-py asks
-        # for the SIP consolidated tape, which a free/paper data plan
-        # rejects outright ("subscription does not permit querying recent
-        # SIP data") — the whole council then 500s. IEX is the free tier's
-        # entitled feed and is more than adequate for daily bars.
-        #
-        # ``end`` is yesterday for the same reason: SIP-vs-IEX aside,
-        # free plans embargo the most recent 15 minutes, and asking for
-        # today's partial (still-forming) daily bar is both restricted and
-        # wrong for swing signals — a half-day candle would skew every
-        # moving average and ATR the analysts read.
+        # Always use complete sessions. Split-adjust both price and volume
+        # so mechanical changes do not become fictitious strategy signals.
         req = StockBarsRequest(
             symbol_or_symbols=sym,
             timeframe=TimeFrame.Day,
+            adjustment=Adjustment.SPLIT,
             start=datetime.combine(start, time.min, tzinfo=UTC),
             end=datetime.combine(today - timedelta(days=1), time.max, tzinfo=UTC),
-            feed=DataFeed.IEX,
+            feed=DataFeed(self.feed),
         )
         raw = await asyncio.to_thread(self._get_client().get_stock_bars, req)
         data = raw.data.get(sym, [])
@@ -158,7 +156,7 @@ class AlpacaDailyBarsProvider:
         NOT been measured against the bars endpoint specifically, which
         may permit more; 100 is the conservative choice, not the maximum.
         """
-        from alpaca.data.enums import DataFeed
+        from alpaca.data.enums import Adjustment, DataFeed
         from alpaca.data.requests import StockBarsRequest
         from alpaca.data.timeframe import TimeFrame
 
@@ -178,9 +176,10 @@ class AlpacaDailyBarsProvider:
                 req = StockBarsRequest(
                     symbol_or_symbols=batch,
                     timeframe=TimeFrame.Day,
+                    adjustment=Adjustment.SPLIT,
                     start=datetime.combine(start, time.min, tzinfo=UTC),
                     end=datetime.combine(today - timedelta(days=1), time.max, tzinfo=UTC),
-                    feed=DataFeed.IEX,
+                    feed=DataFeed(self.feed),
                 )
                 raw = await asyncio.to_thread(self._get_client().get_stock_bars, req)
             except Exception:
@@ -244,43 +243,23 @@ class IntradayBarsProvider(Protocol):
 
 
 class AlpacaIntradayBarsProvider:
-    """Free-tier IEX intraday bars for a whole watchlist in ONE request.
+    """Scan the watchlist in one batch using the same venue as daily bars.
 
-    Why batched: the scanner polls every few minutes across the full
-    watchlist. Alpaca's ``symbol_or_symbols`` accepts a list, so 15 symbols
-    cost one HTTP round-trip, not fifteen. At a 5-minute cadence over a
-    6.5-hour session that is ~78 requests/day total — trivially inside the
-    free tier's 200 req/min, and it does not scale with watchlist size.
-
-    Two feed constraints that are load-bearing, not cosmetic:
-
-      - ``feed=DataFeed.IEX``. The alpaca-py default asks for the SIP
-        consolidated tape, which a free/paper data plan rejects outright,
-        500-ing the entire call. IEX is what this plan is entitled to.
-      - The free plan embargoes the most recent ~15 minutes, so ``end`` is
-        pinned to ``now − DATA_DELAY_MINUTES``. Asking for fresher data
-        returns an error, not an empty list. The practical consequence:
-        the scanner's "live" price is up to ~20 minutes stale. For a swing
-        product on 1-10 day holds that is immaterial; for anything
-        intraday it would not be, and this is the line where a paid feed
-        becomes necessary.
-
-    IEX is also a single venue (~2-3% of consolidated volume), so intraday
-    VOLUME here is a fraction of true tape volume. Volume triggers compare
-    IEX-to-IEX (today's IEX volume vs a 20-day IEX average from the same
-    feed), which keeps the ratio meaningful even though the absolute
-    number is not.
+    Retain the existing conservative 16-minute lag on IEX. Operators
+    with real-time consolidated data can opt into SIP for both series.
     """
-
     name = "alpaca-intraday"
 
-    #: Free-plan embargo on recent data, plus a minute of slack.
+    #: Conservative IEX scanner lag, retained for backward compatibility.
     DATA_DELAY_MINUTES = 16
 
-    def __init__(self, api_key: str, secret_key: str, *, cache_ttl_seconds: float = 60.0) -> None:
+    def __init__(
+        self, api_key: str, secret_key: str, *, cache_ttl_seconds: float = 60.0, client: Any = None
+    ) -> None:
+        self.feed = stock_feed()
         self._api_key = api_key
         self._secret_key = secret_key
-        self._client: object | None = None
+        self._client: object | None = client
         self._cache_ttl = cache_ttl_seconds
         # (symbols, bar_minutes, session_start) → (fetched_at_monotonic, bars).
         # Short-lived: two scans inside the TTL must not double-charge the
@@ -313,9 +292,7 @@ class AlpacaIntradayBarsProvider:
             return {}
 
         now = datetime.now(UTC)
-        # The free feed embargoes the most recent 15 minutes, so the window
-        # can only ever end in the past.
-        end = now - timedelta(minutes=self.DATA_DELAY_MINUTES)
+        end = now if self.feed == "sip" else now - timedelta(minutes=self.DATA_DELAY_MINUTES)
         start = session_start or datetime.combine(now.date(), time.min, tzinfo=UTC)
         # Midnight-UTC as the anchor inverts the window whenever the clock
         # is inside the embargo (i.e. the first 15 minutes of a UTC day),
@@ -339,7 +316,7 @@ class AlpacaIntradayBarsProvider:
             timeframe=TimeFrame(bar_minutes, TimeFrameUnit.Minute),
             start=start,
             end=end,
-            feed=DataFeed.IEX,
+            feed=DataFeed(self.feed),
         )
         raw = await asyncio.to_thread(self._get_client().get_stock_bars, req)  # type: ignore[attr-defined]
 
@@ -361,7 +338,7 @@ class AlpacaIntradayBarsProvider:
 
         empty = [s for s, b in out.items() if not b]
         if empty:
-            logger.info("bars: no intraday IEX prints yet for %s", ",".join(empty))
+            logger.info("bars: no intraday %s prints yet for %s", self.feed, ",".join(empty))
         self._cache[cache_key] = (monotonic(), out)
         return out
 

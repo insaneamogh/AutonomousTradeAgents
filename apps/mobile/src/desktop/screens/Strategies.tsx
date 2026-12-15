@@ -1,6 +1,7 @@
 import {MarketScan} from '@/components/daybook/AgentProgress';
 /** Strategies — per-strategy performance from the Reflection ledger. */
 
+import { PaperComparison } from '@/components/daybook/PaperComparison';
 import { StrategyLab } from '@/components/daybook';
 import { useStrategiesPerformance } from '@/hooks/useStrategiesPerformance';
 
@@ -31,6 +32,7 @@ export function StrategiesScreen() {
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 360px),1fr))',alignItems:'start',gap:24}}>
       <MarketScan />
       <StrategyLab />
+        <PaperComparison />
     </div>
   );
 

@@ -14,15 +14,28 @@ reported as present or absent, nothing more.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 from app.schemas.autonomy import AutonomyCheck, AutonomyReport
+from trading_agents.mode import council_mode
 
 logger = logging.getLogger("api.autonomy")
 
 _LLM_FIX = "Set GLM_API_KEY and LLM_PROVIDER=glm (or ANTHROPIC_API_KEY) on the API"
+_ROUTING_FIX = "Configure an OpenAI, Gemini, or Anthropic API key on the API"
 _UNREADABLE = "could not be read"
+_PROVIDER_NAMES = {"openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"}
+_PROVIDER_STATUS = {
+    "missing": "No API key configured.",
+    "configured": "Key configured. No model response observed yet.",
+    "healthy": "Latest model call succeeded.",
+    "auth_failed": "Latest model call failed authentication.",
+    "rate_limited": "Latest model call was rate limited.",
+    "unavailable": "Latest model call could not reach a usable model.",
+}
+_PROVIDER_ERRORS = {"auth_failed", "rate_limited", "unavailable"}
 
 
 def _llm_key_present(provider: str) -> bool:
@@ -35,9 +48,36 @@ def _llm_key_present(provider: str) -> bool:
 
 
 async def _check_llm(user_id: str) -> AutonomyCheck:
+    mode = council_mode()
+    if mode in {"quant", "demo"}:
+        return AutonomyCheck(
+            id="llm", label="Model routing", ok=True, severity="info",
+            detail="Quant mode uses deterministic signals without an API key."
+            if mode == "quant" else "Local demo mode is isolated from broker execution.",
+        )
     from trading_agents.llm import active_provider
 
     provider = active_provider()
+    if provider not in {"glm", "jev"}:
+        from trading_agents.routing import candidates
+
+        configured = candidates()
+        if configured:
+            chain = " → ".join(_PROVIDER_NAMES[route] for route in configured)
+            if len(configured) > 1 and os.getenv("LLM_PROVIDER", "").lower().strip() in ("auto", ""):
+                return AutonomyCheck(
+                    id="llm", label="Model routing", ok=True, severity="info",
+                    detail=f"{mode.title()} selects by task. Available providers: {', '.join(_PROVIDER_NAMES[p] for p in configured)}.",
+                )
+            return AutonomyCheck(
+                id="llm", label="Model routing", ok=True, severity="info",
+                detail=f"{mode.title()} model order: {chain}.",
+            )
+        return AutonomyCheck(
+            id="llm", label="Model routing", ok=False, severity="blocker",
+            detail="No model provider has a usable API key.",
+            fix=_ROUTING_FIX,
+        )
     if _llm_key_present(provider):
         return AutonomyCheck(
             id="llm", label="LLM available", ok=True, severity="blocker",
@@ -45,16 +85,36 @@ async def _check_llm(user_id: str) -> AutonomyCheck:
         )
     return AutonomyCheck(
         id="llm", label="LLM available", ok=False, severity="blocker",
-        detail=f"Provider {provider} has no usable API key, so the council would run on canned MOCK output.",
+        detail=f"Provider {provider} has no usable API key.",
         fix=_LLM_FIX,
     )
 
 
 async def _check_llm_fallback(user_id: str) -> AutonomyCheck:
+    mode = council_mode()
+    if mode in {"quant", "demo"}:
+        return AutonomyCheck(
+            id="llm_fallback", label="LLM fallback", ok=True, severity="info",
+            detail="This mode does not require a model fallback.",
+        )
     from trading_agents.llm import active_provider, fallback_status
 
     provider = active_provider()
     if provider != "glm":
+        if provider != "jev":
+            from trading_agents.routing import candidates
+
+            configured_count = len(candidates())
+            fallback = (
+                "The next configured provider can take over when the preferred model is unavailable."
+                if configured_count > 1 else "No alternate model provider is available."
+            )
+            return AutonomyCheck(
+                id="llm_fallback", label="Model fallback", ok=True, severity="info",
+                detail=fallback
+                + (" A failed required review holds the trade." if mode == "hybrid"
+                   else " Research requires a model response."),
+            )
         return AutonomyCheck(
             id="llm_fallback", label="LLM fallback", ok=True, severity="info",
             detail=f"Not applicable: provider is {provider}; the fallback only backs GLM.",
@@ -73,9 +133,31 @@ async def _check_llm_fallback(user_id: str) -> AutonomyCheck:
         )
     return AutonomyCheck(
         id="llm_fallback", label="LLM fallback", ok=False, severity="info",
-        detail="Not armed: no Anthropic key, so a GLM outage stops the council.",
+        detail="No Anthropic fallback. GLM failures use the configured council mode’s failure path.",
         fix="Set ANTHROPIC_API_KEY on the API to arm the fallback (optional)",
     )
+
+
+def _check_model_providers() -> list[AutonomyCheck]:
+    from trading_agents.llm import active_provider
+    from trading_agents.routing import diagnostics
+
+    if active_provider() in {"glm", "jev"}:
+        return []
+    checks = []
+    for route in diagnostics():
+        provider = route["provider"]
+        status = route["status"]
+        failed = status in _PROVIDER_ERRORS
+        checks.append(AutonomyCheck(
+            id=f"model_{provider}",
+            label=_PROVIDER_NAMES[provider],
+            ok=not failed,
+            severity="warning" if failed else "info",
+            detail=f"{route['model']}. {_PROVIDER_STATUS[status]}"
+            + (" First choice." if route["preferred"] and os.getenv("LLM_PROVIDER", "").strip().lower() not in ("auto", "") and council_mode() in {"hybrid", "research"} else ""),
+        ))
+    return checks
 
 
 async def _check_scheduler(user_id: str) -> AutonomyCheck:
@@ -93,6 +175,11 @@ async def _check_scheduler(user_id: str) -> AutonomyCheck:
             detail="Enabled in config but not running in this process.",
             fix="Restart the API",
         )
+    if council_mode() == "demo":
+        return AutonomyCheck(
+            id="scheduler", label="Scheduler armed", ok=False, severity="blocker",
+            detail="Broker-connected sweeps are unavailable in local demo mode.",
+        )
     return AutonomyCheck(
         id="scheduler", label="Scheduler armed", ok=True, severity="blocker",
         detail="The council scheduler is running.",
@@ -101,13 +188,15 @@ async def _check_scheduler(user_id: str) -> AutonomyCheck:
 
 async def _check_broker(user_id: str) -> AutonomyCheck:
     from app.services.broker.broker_use import get_active_broker_connection
+    from app.services.orders.paper_broker import trading_mode
 
-    conn = await get_active_broker_connection(user_id)
+    mode = trading_mode()
+    conn = await get_active_broker_connection(user_id, broker="alpaca", is_paper=mode == "paper")
     if conn is None:
         return AutonomyCheck(
             id="broker", label="Broker connected", ok=False, severity="blocker",
-            detail="No active broker connection.",
-            fix="Connect a broker in Settings",
+            detail=f"No active Alpaca {mode} connection for the US scheduler.",
+            fix=f"Connect an Alpaca {mode} account in Settings",
         )
     from app.routers.broker import _needs_reconnect
 
@@ -141,11 +230,24 @@ async def _check_breaker(user_id: str) -> AutonomyCheck:
 
 
 async def _check_auto_approve(user_id: str) -> AutonomyCheck:
-    from app.services.broker.broker_use import get_active_broker_connection
+    from app.services.orders.auto_approver import _resolve_paper_connection
+    from app.services.orders.paper_broker import trading_mode
+    from app.services.platform.trading_mode import live_trading_state
     from engine.env import env_flag
 
+    if trading_mode() != "paper" or (await live_trading_state()).enabled:
+        return AutonomyCheck(
+            id="auto_approve", label="Auto-approve", ok=False, severity="warning",
+            detail="Auto-approval requires paper mode with live trading switched off.",
+        )
+    if council_mode() == "demo":
+        return AutonomyCheck(
+            id="auto_approve", label="Auto-approve", ok=False, severity="warning",
+            detail="Local demo decisions cannot execute automatically.",
+        )
+
     env_on = env_flag("AUTO_APPROVE_ENABLED")
-    conn = await get_active_broker_connection(user_id)
+    conn = await _resolve_paper_connection(user_id)
     consent = bool(conn and conn.auto_approve_consent)
     if env_on and consent:
         return AutonomyCheck(
@@ -166,13 +268,20 @@ async def _check_auto_approve(user_id: str) -> AutonomyCheck:
 
 
 async def _check_trading_mode(user_id: str) -> AutonomyCheck:
+    from app.services.orders.paper_broker import trading_mode
     from app.services.platform.trading_mode import live_trading_state
 
     st = await live_trading_state()
+    mode = trading_mode()
     if st.enabled:
         return AutonomyCheck(
             id="trading_mode", label="Trading mode", ok=True, severity="info",
-            detail="Live trading is ON. Auto-approve is off by design: every live entry waits for your tap.",
+            detail=f"Configured account mode is {mode}. The live switch is on, so every entry requires approval.",
+        )
+    if mode == "live":
+        return AutonomyCheck(
+            id="trading_mode", label="Trading mode", ok=False, severity="blocker",
+            detail="Live account mode is selected and the live trading switch is off.",
         )
     return AutonomyCheck(
         id="trading_mode", label="Trading mode", ok=True, severity="info",
@@ -199,6 +308,12 @@ async def _check_market(user_id: str) -> AutonomyCheck:
 
 
 async def _check_spend(user_id: str) -> AutonomyCheck:
+    mode = council_mode()
+    if mode in {"quant", "demo"}:
+        return AutonomyCheck(
+            id="spend", label="Daily LLM spend", ok=True, severity="info",
+            detail="This mode requires no model spend.",
+        )
     from trading_agents.cost_ledger import get_cost_ledger
     from trading_agents.jobs.daily_cron import (
         _max_daily_llm_spend_usd,
@@ -209,8 +324,11 @@ async def _check_spend(user_id: str) -> AutonomyCheck:
     spent, _calls = await get_cost_ledger().sum_cost_since(_seconds_since_midnight_utc())
     if spent >= cap:
         return AutonomyCheck(
-            id="spend", label="Daily LLM spend", ok=False, severity="blocker",
-            detail=f"${spent:.2f} spent today against a ${cap:.2f} cap; every candidate HOLDs until UTC midnight.",
+            id="spend", label="Daily LLM spend", ok=False,
+            severity="warning" if mode == "hybrid" else "blocker",
+            detail=f"${spent:.2f} spent today against a ${cap:.2f} cap. "
+            + ("Quant signals remain available." if mode == "hybrid"
+               else "Model-backed decisions pause until UTC midnight."),
             fix="Raise MAX_DAILY_LLM_SPEND_USD or wait for UTC midnight",
         )
     return AutonomyCheck(
@@ -242,14 +360,18 @@ async def _run(cid: str, label: str, fn: Callable[[str], Awaitable[AutonomyCheck
         )
 
 
-def _sweep_times(now: datetime) -> tuple[datetime | None, datetime | None]:
+def _sweep_times(now: datetime, user_id: str) -> tuple[datetime | None, datetime | None]:
     """(last, next) baseline sweep. Last is what the running scheduler
     recorded; next is derived with the scheduler's own scan-time helpers,
     and only when the scheduler is armed."""
     from app.services.council import scheduler as sch
 
     s = sch.get_council_scheduler()
-    last = s.last_run_at if s is not None else None
+    if s is not None and sch._flag("USE_POSTGRES"):
+        status = s.account_status.get(user_id)
+        last = getattr(status, "last_sweep_tally_at", None)
+    else:
+        last = s.last_run_at if s is not None else None
     nxt = None
     if s is not None and sch._flag("COUNCIL_BASELINE_ENABLED", default=True):
         nxt = now + timedelta(seconds=sch._seconds_until_next(now, sch._scan_times()))
@@ -272,13 +394,22 @@ def _headline(state: str, checks: list[AutonomyCheck]) -> str:
 async def build_report(user_id: str) -> AutonomyReport:
     now = datetime.now(UTC)
     checks = [await _run(cid, label, fn, user_id) for cid, label, _sev, fn in _CHECKS]
+    try:
+        checks.extend(_check_model_providers())
+    except Exception:
+        logger.exception("autonomy: model diagnostics unreadable")
+        checks.append(AutonomyCheck(
+            id="model_providers", label="Model providers", ok=False,
+            severity="warning", detail=_UNREADABLE,
+        ))
+    checks.append(await _run("data", "Alpaca data", _check_data, user_id))
     by_id = {c.id: c for c in checks}
     blocked = any(c.severity == "blocker" and not c.ok for c in checks)
     armed = by_id["scheduler"].ok
     market = by_id["market"].ok
     state = "blocked" if blocked else ("running" if armed and market else "idle")
     try:
-        last, nxt = _sweep_times(now)
+        last, nxt = _sweep_times(now, user_id)
     except Exception:
         logger.exception("autonomy: sweep times unreadable")
         last, nxt = None, None
@@ -286,3 +417,48 @@ async def build_report(user_id: str) -> AutonomyReport:
         state=state, headline=_headline(state, checks), checks=checks,
         last_sweep_at=last, next_sweep_at=nxt, as_of=now,
     )
+
+
+async def _check_data(user_id: str) -> AutonomyCheck:
+    """Account-specific observed evidence and server configuration, without probes."""
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from app.services.broker.broker_use import get_active_broker_connection
+    from app.services.orders.paper_broker import trading_mode
+    from engine.db import async_session_factory
+    from engine.db.models import AgentDecision
+    from engine.env import env_flag
+    from engine.features.bars import stock_feed
+    from engine.features.fundamentals import fundamentals_from_env
+
+    shared = all(os.getenv(k, "").strip() for k in ("ALPACA_API_KEY", "ALPACA_SECRET_KEY"))
+    sources = {
+        "SEC": fundamentals_from_env() is not None,
+        "FRED": bool(os.getenv("FRED_API_KEY", "").strip()),
+        "Finnhub": bool(os.getenv("FINNHUB_API_KEY", "").strip()),
+    }
+    conn = await get_active_broker_connection(user_id, broker="alpaca", is_paper=trading_mode() == "paper")
+    path = "shared credentials" if shared else ("account connection" if conn else "no connection")
+    details = [f"{stock_feed().upper()} requested via {path}."]
+    missing = [k for k, enabled in sources.items() if not enabled]
+    details.append("Optional sources off: " + ", ".join(missing) + "." if missing else "SEC, FRED and Finnhub configured.")
+    if conn and env_flag("USE_POSTGRES"):
+        query = select(AgentDecision.symbol, AgentDecision.triggered_at, AgentDecision.reasoning["evidence"]).where(
+            AgentDecision.user_id == UUID(user_id),
+            AgentDecision.reasoning["execution_account"]["connection_id"].astext == str(conn.id),
+            AgentDecision.reasoning["evidence"]["available"].is_not(None),
+        ).order_by(AgentDecision.triggered_at.desc()).limit(1)
+        async with async_session_factory()() as session:
+            row = (await session.execute(query)).first()
+        if row:
+            symbol, observed, snapshot = row
+            count = len(snapshot["available"])
+            details.append(f"{symbol} · {observed:%d %b %H:%M UTC} · {count}/{count + len(snapshot['missing'])} inputs observed.")
+            if snapshot["missing"]:
+                details.append("Missing: " + ", ".join(snapshot["missing"]) + ".")
+        else:
+            details.append("No recent input snapshot for this connection.")
+    return AutonomyCheck(id="data", label="Alpaca data", ok=bool(shared or conn),
+                         severity="info", detail=" ".join(details))

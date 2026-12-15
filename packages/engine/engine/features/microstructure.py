@@ -135,14 +135,17 @@ class QuoteProvider(Protocol):
 
 
 class AlpacaSnapshotProvider:
-    """``/v2/stocks/{symbol}/snapshot`` (IEX feed) → LiquidityFeatures."""
+    """``/v2/stocks/{symbol}/snapshot`` (IEX or SIP feed) → LiquidityFeatures."""
 
     name = "alpaca-snapshot"
 
-    def __init__(self, api_key: str, secret_key: str) -> None:
+    def __init__(self, api_key: str, secret_key: str, *, client: Any = None) -> None:
+        from engine.features.bars import stock_feed
+
+        self.feed = stock_feed()
         self._api_key = api_key
         self._secret_key = secret_key
-        self._client: Any = None
+        self._client: Any = client
 
     def _get_client(self) -> Any:
         if self._client is None:
@@ -156,11 +159,11 @@ class AlpacaSnapshotProvider:
         from alpaca.data.enums import DataFeed
         from alpaca.data.requests import StockSnapshotRequest
 
-        req = StockSnapshotRequest(symbol_or_symbols=[sym], feed=DataFeed.IEX)
+        req = StockSnapshotRequest(symbol_or_symbols=[sym], feed=DataFeed(self.feed))
         try:
             snaps = await asyncio.to_thread(self._get_client().get_stock_snapshot, req)
         except Exception:
-            logger.exception("microstructure: snapshot fetch failed for %s", sym)
+            logger.warning("microstructure: snapshot fetch failed for %s", sym)
             return LiquidityFeatures(reject_reason="no_quote")
 
         snap = snaps.get(sym) if hasattr(snaps, "get") else None

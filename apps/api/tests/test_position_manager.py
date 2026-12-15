@@ -590,13 +590,22 @@ async def test_manage_positions_swallows_an_escalation_failure(
         position_manager_mod, "maybe_escalate_option_position", _raising_maybe_escalate
     )
 
+    close = AsyncMock(return_value=True)
+    monkeypatch.setattr(position_manager_mod, "_close_position", close)
+    triggered = _decision(days_held=6)
+    session.execute.side_effect = [
+        _ScalarsResult([d, triggered]), _ScalarOneResult(None), _ScalarOneResult(None),
+    ]
+
     count = await manage_positions_for_user(
         user_id="00000000-0000-0000-0000-000000000001",
         session_factory=lambda: session_cm,
         caps=RiskCaps(),
+        llm=object(), guard=object(),
     )
 
-    assert count == 0  # the tick completed despite the escalation bug
+    assert count == 1
+    assert close.await_args.kwargs["reason"] == "agent_time"
 
 
 # ── close_reason length — String(20) in the DB ───────────────────────────

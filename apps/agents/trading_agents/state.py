@@ -18,6 +18,9 @@ class CouncilState(TypedDict, total=False):
     triggered_at: datetime
     context: dict[str, Any]
     user_id: str | None
+    council_mode: Literal["quant", "hybrid", "research", "demo"]
+    decision_source: Literal["quant", "model", "mock", "synthetic"]
+    hybrid_review: dict[str, Any]
     council_run_id: str
     """Generated once per pass, before any LLM call (``runtime.run_council``).
     Correlates every ``llm_calls`` row this pass writes so cost can be

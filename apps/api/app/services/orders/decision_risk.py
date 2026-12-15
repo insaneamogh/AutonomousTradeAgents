@@ -16,7 +16,7 @@ decision row at all" apart from "another approval holds the claim."
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -66,6 +66,7 @@ class DecisionRiskRow:
     specialists: tuple[tuple[str, float, float], ...]
     """(name, score, confidence) triples — plain tuples so this module stays
     free of an ``engine.risk`` import."""
+    reasoning: dict[str, Any] = field(default_factory=dict)
 
 
 def _coerce_float(value: Any) -> float | None:
@@ -143,6 +144,7 @@ async def load_decision_risk_row(
             ),
             judge_confidence=_coerce_float(row.judge_confidence),
             specialists=_specialists_from_row(row),
+            reasoning=row.reasoning if isinstance(getattr(row, "reasoning", None), dict) else {},
         )
 
 

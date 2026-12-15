@@ -175,7 +175,7 @@ def compute_news(
 class NewsProvider(Protocol):
     name: str
 
-    async def fetch(self, symbol: str) -> list[NewsItem]: ...
+    async def fetch(self, symbol: str) -> list[NewsItem] | None: ...
 
 
 class AlpacaNewsProvider:
@@ -188,10 +188,10 @@ class AlpacaNewsProvider:
 
     name = "alpaca-news"
 
-    def __init__(self, api_key: str, secret_key: str) -> None:
+    def __init__(self, api_key: str, secret_key: str, *, client: Any = None) -> None:
         self._api_key = api_key
         self._secret_key = secret_key
-        self._client: Any = None
+        self._client: Any = client
         self._cache: dict[tuple[str, str], list[NewsItem]] = {}
 
     def _get_client(self) -> Any:
@@ -201,7 +201,7 @@ class AlpacaNewsProvider:
             self._client = NewsClient(self._api_key, self._secret_key)
         return self._client
 
-    async def fetch(self, symbol: str) -> list[NewsItem]:
+    async def fetch(self, symbol: str) -> list[NewsItem] | None:
         sym = symbol.upper()
         now = datetime.now(UTC)
         key = (sym, now.strftime("%Y-%m-%dT%H"))
@@ -221,10 +221,12 @@ class AlpacaNewsProvider:
         try:
             raw = await asyncio.to_thread(self._get_client().get_news, req)
         except Exception:
-            logger.exception("news: Alpaca fetch failed for %s", sym)
-            return []
+            logger.warning("news: Alpaca fetch failed for %s", sym)
+            return None
 
-        rows = raw.data.get("news", []) if hasattr(raw, "data") else []
+        rows = raw.data.get("news") if hasattr(raw, "data") else None
+        if not isinstance(rows, list):
+            return None
         items: list[NewsItem] = []
         for r in rows:
             created = getattr(r, "created_at", None)

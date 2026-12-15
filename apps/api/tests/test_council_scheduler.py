@@ -566,9 +566,11 @@ async def test_eod_runs_on_a_trading_day_without_the_council(
 ) -> None:
     """The EOD job must not depend on the LLM: it calls run_eod directly,
     never daily_cron.main (which exits 2 when the LLM key is missing)."""
+    from types import SimpleNamespace
+
     import engine.db
     import engine.features
-    from app.services.council import eod_report
+    from app.services.council import eod_report, scheduler
     from app.services.council.scheduler import CouncilScheduler
     from trading_agents.jobs import daily_cron
 
@@ -584,14 +586,19 @@ async def test_eod_runs_on_a_trading_day_without_the_council(
 
     async def fake_run_eod(**kw):
         calls.append(kw)
-        return object()
+        return SimpleNamespace(delivered=True)
 
+    async def eligible():
+        return [SimpleNamespace(user_id="connected-user")]
+
+    monkeypatch.setattr(scheduler, "_eligible_alpaca_accounts", eligible)
     monkeypatch.setattr(eod_report, "run_eod", fake_run_eod)
 
     s = CouncilScheduler()
     await s._run_eod_once()
     assert s.last_eod_result == "sent"
     assert calls and calls[0]["session_factory"] == "factory"
+    assert calls[0]["user_id"] == "connected-user"
 
 
 async def test_the_nse_eod_report_runs_on_the_nse_calendar_in_its_own_market(
@@ -721,3 +728,87 @@ def test_the_nse_sweep_is_off_until_turned_on(monkeypatch: pytest.MonkeyPatch) -
     assert _flag("IN_SWEEP_ENABLED") is False
     monkeypatch.delenv("IN_SCAN_TIMES_UTC", raising=False)
     assert _scan_times("IN_SCAN_TIMES_UTC", IN_DEFAULT_SCAN_TIMES) == [(4, 30)]  # 10:00 IST
+
+
+async def test_postgres_sweep_isolates_active_account_watchlists(monkeypatch):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    import engine.features
+    from app.services.council import scheduler as sched
+    from trading_agents.jobs import daily_cron
+
+    users = [
+        SimpleNamespace(user_id="first", id="paper-first"),
+        SimpleNamespace(user_id="empty", id="paper-empty"),
+        SimpleNamespace(user_id="failed", id="paper-failed"),
+        SimpleNamespace(user_id="second", id="paper-second"),
+    ]
+    calls = []
+    monkeypatch.setenv("USE_POSTGRES", "1")
+    monkeypatch.setenv("AGENT_CRON_USER_ID", "fixture")
+    monkeypatch.setenv("AGENT_CRON_WATCHLIST", "FIXTURE")
+    monkeypatch.setattr(engine.features, "is_us_trading_day", lambda _day: True)
+
+    async def eligible():
+        return users
+
+    async def watchlist(user_id):
+        return {
+            "first": (["AAPL", "NSE:INFY"], {"AAPL": "option", "NSE:INFY": "equity"}),
+            "empty": ([], {}),
+            "failed": (["META"], {"META": "equity"}),
+            "second": (["MSFT"], {"MSFT": "equity"}),
+        }[user_id]
+
+    @asynccontextmanager
+    async def account(user_id, *, broker, expected_connection_id):
+        assert broker == "alpaca"
+        assert expected_connection_id == f"paper-{user_id}"
+        if user_id == "failed":
+            raise RuntimeError("account unavailable")
+        yield f"provider-{user_id}", None
+
+    async def cron(user_id, symbols, **kwargs):
+        calls.append((user_id, symbols, kwargs["feature_provider"]))
+        return 0
+
+    monkeypatch.setattr(sched, "_eligible_alpaca_accounts", eligible)
+    monkeypatch.setattr(sched, "_account_watchlist", watchlist)
+    monkeypatch.setattr(sched, "council_account", account)
+    monkeypatch.setattr(daily_cron, "main", cron)
+
+    await sched.CouncilScheduler()._run_once()
+
+    assert calls == [
+        ("first", ["AAPL"], "provider-first"),
+        ("second", ["MSFT"], "provider-second"),
+    ]
+
+
+async def test_scheduled_account_selection_includes_ask_first(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services.council import scheduler as sched
+
+    rows = [
+        SimpleNamespace(user_id="ask-first", is_paper=True, access_token_expires_at=None,
+                        auto_approve_consent=False),
+        SimpleNamespace(user_id="live", is_paper=False, access_token_expires_at=None,
+                        auto_approve_consent=True),
+        SimpleNamespace(user_id="expired", is_paper=True,
+                        access_token_expires_at=datetime(2020, 1, 1, tzinfo=UTC),
+                        auto_approve_consent=True),
+    ]
+
+    class Store:
+        async def list_active_connections_by_broker(self, broker):
+            assert broker == "alpaca"
+            return rows
+
+    monkeypatch.setenv("MORROW_MODE", "quant")
+    monkeypatch.setenv("TRADING_MODE", "paper")
+    monkeypatch.setenv("AUTO_APPROVE_ENABLED", "0")
+    monkeypatch.setattr(sched, "get_broker_store", Store)
+
+    assert [row.user_id for row in await sched._eligible_alpaca_accounts()] == ["ask-first"]

@@ -18,6 +18,8 @@ def _row(**overrides: object) -> SimpleNamespace:
         user_response=None,
         risk_approved=False,
         risk_veto_rule=None,
+        fill_qty=None,
+        fill_avg_price=None,
         selected_strategy=None,
         symbol="NVDA",
         user_responded_at=None,
@@ -60,3 +62,22 @@ def test_approved_proposal_is_unchanged() -> None:
     assert entry.kind == "approved"
     assert entry.side == "BUY"
     assert entry.qty == 10
+
+
+def test_fill_uses_executed_quantity_and_real_price() -> None:
+    entry = _decision_to_activity(
+        _row(
+            proposal={"side": "BUY", "qty": 10},
+            user_response="approved",
+            fill_qty=3,
+            fill_avg_price=146.25,
+        )
+    )
+    assert (entry.kind, entry.qty, entry.price) == ("filled", 3, 146.25)
+    assert "10" not in entry.headline
+
+
+def test_stale_proposal_does_not_claim_user_declined_it() -> None:
+    entry = _decision_to_activity(_row(user_response="expired", proposal={"qty": "bad"}))
+    assert entry.kind == "declined"
+    assert entry.headline == "NVDA proposal expired."

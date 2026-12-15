@@ -410,6 +410,12 @@ export const DAYBOOK_CSS = `
 
 /* ── Bars ─────────────────────────────────────────────────────────── */
 .pg-bar { height: 6px; border-radius: 9999px; background-color: var(--pg-track); overflow: hidden; }
+.pg-money { display: inline-flex; align-items: baseline; }
+.pg-money > s { text-decoration: none; font-size: 0.5em; color: var(--pg-outline); margin-left: 1px; }
+.pg-range { position: relative; height: 4px; border-radius: 2px; background-color: var(--pg-track); margin: 8px 0 6px; }
+.pg-range > u { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background-color: var(--pg-on-surface); opacity: 0.7; text-decoration: none; }
+.pg-range > i { position: absolute; top: -5px; width: 14px; height: 14px; margin-left: -7px; border-radius: 9999px; background-color: var(--pg-on-surface); box-shadow: 0 0 0 3px var(--pg-surface); }
+.pg-range-labels { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; line-height: 16px; color: var(--pg-outline); }
 .pg-serif { font-family: var(--pg-font-serif); }
 .pg-bar > i { background-color: var(--pg-primary); display: block; height: 100%; border-radius: 9999px; transition: width 700ms ease; }
 

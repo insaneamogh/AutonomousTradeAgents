@@ -271,6 +271,7 @@ class ReconcilerFleet:
         from trading_agents.options.escalation import EscalationBudget
 
         escalation_budget = EscalationBudget()
+        deferred_escalations = []
         # The exit ladder only SUBMITS while the US market is open. Outside
         # it, option marks are stale and absurdly wide (Saturday spreads of
         # ~30% were ~$720 of the -$2.3k "loss" on Sep 6), so a stop evaluated
@@ -388,6 +389,7 @@ class ReconcilerFleet:
                         user_id=uid,
                         session_factory=self.session_factory,
                         escalation_budget=escalation_budget,
+                        deferred_escalations=deferred_escalations,
                         broker=broker_name,
                     )
                     if exits_open[market]
@@ -436,6 +438,12 @@ class ReconcilerFleet:
             except Exception:
                 logger.exception("fleet: auto-approve sweep failed for user=%s", uid)
 
+        try:
+            async with asyncio.timeout(10):
+                for review_holds in deferred_escalations:
+                    await review_holds()
+        except TimeoutError:
+            logger.warning("fleet: optional model escalation timed out")
         return reconciled
 
     async def _note_expired_session(

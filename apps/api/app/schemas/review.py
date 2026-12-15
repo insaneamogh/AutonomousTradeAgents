@@ -109,6 +109,7 @@ class ScorecardMonth(_Base):
 
     month: str
     total_reviewed: int
+    total_scored: int
     agreement_pct: float
 
 
@@ -123,6 +124,7 @@ class OverrideStats(_Base):
 
 class ScorecardResponse(_Base):
     window_days: int
+    total_scored: int
     agreement_pct: float
     months: list[ScorecardMonth]
     overrides: OverrideStats

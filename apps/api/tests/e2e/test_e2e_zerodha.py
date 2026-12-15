@@ -23,6 +23,7 @@ from e2e_harness import (
     option_proposal,
     patch_brokers,
     seed_account,
+    seed_pending_proposal,
 )
 
 pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("e2e_db")]
@@ -48,9 +49,7 @@ async def _both_accounts(monkeypatch: pytest.MonkeyPatch) -> tuple[SimBroker, Si
 
 
 async def _approve(proposal, exit_mode: str) -> str:
-    from app.services.council.store import get_store
-
-    await get_store().append_pending(proposal)
+    await seed_pending_proposal(proposal)
     async with api_client() as api:
         pending = (await api.get("/api/v1/approvals/pending")).json()
         pid = next(p["id"] for p in pending if p["symbol"] == proposal.symbol)
@@ -293,9 +292,7 @@ async def test_a_nifty_call_goes_to_zerodha_in_lots_and_its_premium_stop_closes_
 
 
 async def _refused(proposal) -> dict:
-    from app.services.council.store import get_store
-
-    await get_store().append_pending(proposal)
+    await seed_pending_proposal(proposal)
     async with api_client() as api:
         pending = (await api.get("/api/v1/approvals/pending")).json()
         pid = next(p["id"] for p in pending if p["symbol"] == proposal.symbol)
@@ -786,6 +783,9 @@ class _KiteQuotes:
         self.last: dict[str, float] = {}
         self.orders_sent = 0
 
+    async def get_account_number(self):
+        return "SIM-0001"
+
     async def quotes(self, symbols):
         return {
             s.upper(): {"last_price": self.last[s],
@@ -828,6 +828,7 @@ async def _paper_account(monkeypatch: pytest.MonkeyPatch, **kw):
     from app.services.orders.kite_paper import KitePaperBroker
     from engine.db.session import async_session_factory
 
+    monkeypatch.setenv("ZERODHA_PAPER", "1")
     md = _KiteQuotes()
     conn = await seed_account(broker="zerodha")
     kw.setdefault("clock", _in_session)

@@ -118,18 +118,12 @@ def test_garbage_mode_falls_back_to_paper(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_paper_execute_via_route_without_broker_connection(client: TestClient) -> None:
-    """The full mobile flow: run council → approve → simulated fill.
-    No broker connected, no cryptography required, nothing leaves the app.
-    """
+    """A pending offline demo proposal fills against the simulator."""
     access = _login(client)
-    r = client.post("/api/v1/agent/run", headers=_bearer(access), json={"symbol": "NVDA"})
-    assert r.status_code == 200, r.text
-    proposal = r.json().get("proposal")
-    if proposal is None:
-        pytest.skip("mock council HOLD'd")
-
+    proposal = _proposal()
+    anyio.run(_seed_pending, proposal)
     r = client.post(
-        f"/api/v1/orders/execute/{proposal['id']}", headers=_bearer(access)
+        f"/api/v1/orders/execute/{proposal.id}", headers=_bearer(access)
     )
     assert r.status_code == 200, r.text
     body = r.json()

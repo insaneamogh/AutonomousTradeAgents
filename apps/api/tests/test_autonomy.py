@@ -25,8 +25,9 @@ SECRET = "sk-super-secret-value-123"
 def _env(monkeypatch: pytest.MonkeyPatch) -> None:
     for k in (
         "USE_POSTGRES", "LLM_PROVIDER", "ANTHROPIC_API_KEY", "GLM_API_KEY",
+        "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
         "ZAI_API_KEY", "TYPESAFE_API_KEY", "COUNCIL_SCHEDULER_ENABLED",
-        "AUTO_APPROVE_ENABLED", "LIVE_TRADING_ENABLED",
+        "AUTO_APPROVE_ENABLED", "LIVE_TRADING_ENABLED", "MORROW_MODE",
     ):
         monkeypatch.delenv(k, raising=False)
     reset_auth_store_for_tests()
@@ -43,6 +44,7 @@ def _checks(body: dict) -> dict[str, dict]:
 
 
 def _healthy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MORROW_MODE", "hybrid")
     monkeypatch.setenv("LLM_PROVIDER", "glm")
     monkeypatch.setenv("GLM_API_KEY", SECRET)
     monkeypatch.setenv("COUNCIL_SCHEDULER_ENABLED", "1")
@@ -58,15 +60,23 @@ def _healthy(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(broker_use, "get_active_broker_connection", _conn)
 
 
-def test_no_llm_key_is_blocked_with_the_fix(client: TestClient) -> None:
-    r = client.get("/api/v1/agent/autonomy")
-    assert r.status_code == 200
-    body = r.json()
-    assert body["state"] == "blocked"
-    llm = _checks(body)["llm"]
-    assert llm["ok"] is False and llm["severity"] == "blocker"
-    assert llm["fix"] == "Set GLM_API_KEY and LLM_PROVIDER=glm (or ANTHROPIC_API_KEY) on the API"
-    assert body["headline"].startswith("Blocked")
+def test_quant_without_llm_key_is_ready(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _healthy(monkeypatch)
+    monkeypatch.setenv("MORROW_MODE", "quant")
+    monkeypatch.delenv("LLM_PROVIDER")
+    monkeypatch.delenv("GLM_API_KEY")
+    response = client.get("/api/v1/agent/autonomy")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["state"] == "running"
+    checks = _checks(body)
+    assert checks["llm"]["ok"] and checks["llm"]["severity"] == "info"
+    assert "Quant mode" in checks["llm"]["detail"]
+    assert all(
+        "No API key configured" in checks[f"model_{provider}"]["detail"]
+        for provider in ("openai", "gemini", "anthropic")
+    )
+    assert checks["spend"]["ok"] and checks["spend"]["severity"] == "info"
     assert "asOf" in body and "lastSweepAt" in body and "nextSweepAt" in body
 
 
@@ -120,3 +130,47 @@ def test_no_key_value_in_the_json(client: TestClient, monkeypatch: pytest.Monkey
     monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET + "-anthropic")
     text = client.get("/api/v1/agent/autonomy").text
     assert SECRET not in text
+
+
+def test_model_order_and_latest_failure_in_autonomy(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from trading_agents import routing
+
+    _healthy(monkeypatch)
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", SECRET + "-openai")
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET + "-gemini")
+    monkeypatch.setattr(routing, "diagnostics", lambda: [
+        {"provider": "openai", "model": "gpt-test", "status": "rate_limited",
+         "configured": True, "preferred": True},
+        {"provider": "gemini", "model": "gemini-test", "status": "healthy",
+         "configured": True, "preferred": False},
+        {"provider": "anthropic", "model": "claude-test", "status": "missing",
+         "configured": False, "preferred": False},
+    ])
+
+    response = client.get("/api/v1/agent/autonomy")
+    assert response.status_code == 200
+    assert SECRET not in response.text
+    body = response.json()
+    assert body["state"] == "running"
+    checks = _checks(body)
+    assert "OpenAI → Gemini" in checks["llm"]["detail"]
+    assert "next configured provider" in checks["llm_fallback"]["detail"]
+    assert checks["model_openai"]["severity"] == "warning"
+    assert "rate limited" in checks["model_openai"]["detail"]
+    assert "Latest model call succeeded" in checks["model_gemini"]["detail"]
+    assert "No API key configured" in checks["model_anthropic"]["detail"]
+
+
+def test_data_configuration_is_redacted(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _healthy(monkeypatch)
+    monkeypatch.setenv("ALPACA_STOCK_FEED", "sip")
+    monkeypatch.setenv("FRED_API_KEY", "private-fred")
+    monkeypatch.setenv("SEC_USER_AGENT", "Morrow ops@example.com")
+    monkeypatch.delenv("FINNHUB_API_KEY", raising=False)
+    response = client.get("/api/v1/agent/autonomy")
+    data = _checks(response.json())["data"]
+    assert "SIP requested" in data["detail"] and "Finnhub" in data["detail"]
+    assert "private-fred" not in response.text and "ops@example.com" not in response.text

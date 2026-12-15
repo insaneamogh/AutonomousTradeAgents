@@ -25,6 +25,7 @@ short with no verified borrow is not a trade.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import date
 from typing import Any, Literal, cast
 
@@ -69,8 +70,6 @@ async def risk_officer_node(
     # from_env, not RiskCaps(): this is the call site that decides whether
     # ALLOW_SHORTS is honored at all. Defaults to long-only when unset.
     caps = caps or RiskCaps.from_env()
-    provider = context_provider or _default_provider(state)
-
     proposal = state.get("proposal")
     if proposal is None:
         return {
@@ -80,6 +79,7 @@ async def risk_officer_node(
             "risk_veto_rule": None,
         }
 
+    provider = context_provider or _default_provider(state)
     asset = (state.get("context", {}) or {}).get("asset") or {}
     is_option = bool(proposal.get("is_option", False))
     # ``last_price`` means "the price one unit of the thing being risked
@@ -123,9 +123,32 @@ async def risk_officer_node(
 
     # The book of the broker this symbol trades at: a US proposal must not
     # be judged against the INR account, nor an NSE one against the USD one.
-    context = await provider.fetch(
-        user_id=state.get("user_id"), source=broker_for_symbol(str(state["symbol"]))
-    )
+    broker_source = broker_for_symbol(str(state["symbol"]))
+    feature_context = state.get("context", {})
+    account = feature_context.get("execution_account") or {}
+    connection_id = account.get("connection_id")
+    if connection_id and context_provider is None and env_flag("USE_POSTGRES"):
+        from engine.risk.postgres_context import (
+            AccountRiskSnapshotUnavailable,
+            PostgresRiskContextProvider,
+        )
+
+        try:
+            context = await cast(PostgresRiskContextProvider, provider).fetch(
+                user_id=state.get("user_id"), source=broker_source, connection_id=connection_id
+            )
+        except AccountRiskSnapshotUnavailable:
+            return {
+                **state,
+                "final_action": "VETOED",
+                "risk_approved": False,
+                "risk_reason": "The connected account is waiting for its first portfolio snapshot.",
+                "risk_veto_rule": "account_snapshot_unavailable",
+            }
+        if feature_context.get("portfolio_equity_source") == "account":
+            context = replace(context, account_equity=float(feature_context["portfolio_equity"]))
+    else:
+        context = await provider.fetch(user_id=state.get("user_id"), source=broker_source)
     decision = evaluate(risk_proposal, context, caps, specialists=_specialists_from_state(state))
 
     out: CouncilState = {

@@ -23,13 +23,45 @@ FEATURES = (
 )
 
 
+SEC_FEATURES = (
+    "source",
+    "form",
+    "filed",
+    "period_start",
+    "period_end",
+    "statement_days",
+    "revenue_usd",
+    "net_income_usd",
+    "operating_cash_flow_usd",
+    "free_cash_flow_usd",
+    "net_margin_pct",
+    "revenue_growth_yoy_pct",
+    "net_income_growth_yoy_pct",
+    "equity_usd",
+    "return_on_equity_pct",
+    "debt_to_equity",
+    "shares_outstanding",
+    "share_count_change_yoy_pct",
+    "form4_filings_30d",
+    "latest_form4_filed",
+)
+
+
 async def fundamental_analyst_node(state: CouncilState, llm: LLM) -> CouncilState:
     """Score the symbol's fundamentals 0-100 from ``context["fundamentals"]``."""
+    facts = state.get("context", {}).get("fundamentals", {})
+    sec = facts.get("source") == "sec_edgar"
     return await run_specialist(
         state,
         llm,
         name="fundamental",
-        system=FUNDAMENTAL_ANALYST,
+        system=FUNDAMENTAL_ANALYST
+        + (
+            "\nSEC metrics cover the stated period. ROE is not annualized. "
+            "Form 4 counts show filings only. Never infer buying or selling from counts."
+            if sec
+            else ""
+        ),
         model=Model.SONNET,
         header=(
             f"Ticker: {state['symbol']}\n"
@@ -37,6 +69,6 @@ async def fundamental_analyst_node(state: CouncilState, llm: LLM) -> CouncilStat
             "Fundamental features:\n"
         ),
         body=render_features(
-            state.get("context", {}).get("fundamentals", {}), FEATURES, label_width=25
+            facts, SEC_FEATURES if sec else FEATURES, label_width=30 if sec else 25
         ),
     )

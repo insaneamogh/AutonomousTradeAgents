@@ -35,13 +35,16 @@ from app.schemas.agent import (
 )
 from app.schemas.approvals import ApprovalProposalDto
 from app.schemas.autonomy import AutonomyReport
+from app.services.broker.broker_use import BrokerUnavailableError
 from app.services.broker.symbol_search import assert_tradable
+from app.services.council.account import council_account
 from app.services.council.agent_runs import get_run_registry
 from app.services.council.store import get_store
 from app.services.notifications.notifications import schedule_proposal_pending_notification
 from app.services.platform.autonomy import build_report
 from engine.env import env_flag
-from trading_agents.features import resolve_feature_provider
+from engine.risk.markets import broker_for_symbol
+from trading_agents.features import FeatureDataUnavailableError
 from trading_agents.memory import get_confidence_store, get_decision_log
 from trading_agents.progress import ProgressEvent
 from trading_agents.runtime import run_council
@@ -55,38 +58,6 @@ router = APIRouter(prefix="/agent", tags=["agent"])
 async def autonomy(user: AuthedUser = Depends(get_current_user)) -> AutonomyReport:
     """Why the desk is or is not trading on its own. Read-only, no LLM."""
     return await build_report(user.id)
-
-
-def _equity_resolver(user_id: str):
-    """Latest reconciler-snapshot equity for the caller (Postgres only).
-
-    Mirrors daily_cron._equity_resolver: the ATR sizer must size against
-    REAL account equity, never the synthetic 100k fixture, when a broker
-    is connected. None → the provider falls back with a loud log.
-    """
-
-    async def _resolve() -> float | None:
-        if not env_flag("USE_POSTGRES"):
-            return None
-        import uuid as _uuid
-
-        from sqlalchemy import desc, select
-
-        from engine.db.models import PositionsSnapshot
-        from engine.db.session import async_session_factory
-
-        factory = async_session_factory()
-        async with factory() as session:
-            stmt = (
-                select(PositionsSnapshot.account_equity)
-                .where(PositionsSnapshot.user_id == _uuid.UUID(user_id))
-                .order_by(desc(PositionsSnapshot.captured_at))
-                .limit(1)
-            )
-            row = (await session.execute(stmt)).scalar_one_or_none()
-        return float(row) if row is not None else None
-
-    return _resolve
 
 
 async def _execute_council(
@@ -110,24 +81,25 @@ async def _execute_council(
     """
     await assert_tradable(body.symbol)
 
-    # Same provider resolution as the daily cron: real Alpaca bars + FRED
-    # macro when data keys exist, synthetic otherwise (dev/CI). Without
-    # this, every app-triggered run analyzed hash-generated prices — and
-    # the AGENTS_REQUIRE_REAL_DATA production guard was silently bypassed.
-    feature_provider = resolve_feature_provider(
-        equity_resolver=_equity_resolver(user.id)
-    )
-    result = await run_council(
-        symbol=body.symbol,
-        horizon=body.horizon,
-        user_id=user.id,
-        feature_provider=feature_provider,
-        decision_log=get_decision_log(),
-        confidence_store=get_confidence_store(),
-        progress_cb=progress_cb,
-        pacing_seconds=get_settings().theater_mock_pacing_seconds,
-        instrument_preference=body.instrument_preference,
-    )
+    try:
+        async with council_account(user.id, broker=broker_for_symbol(body.symbol)) as (
+            feature_provider, _data_client,
+        ):
+            result = await run_council(
+                symbol=body.symbol,
+                horizon=body.horizon,
+                user_id=user.id,
+                feature_provider=feature_provider,
+                decision_log=get_decision_log(),
+                confidence_store=get_confidence_store(),
+                progress_cb=progress_cb,
+                pacing_seconds=get_settings().theater_mock_pacing_seconds,
+                instrument_preference=body.instrument_preference,
+            )
+    except BrokerUnavailableError as exc:
+        raise HTTPException(status_code=412, detail=str(exc)) from exc
+    except FeatureDataUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     proposal_dto: ApprovalProposalDto | None = None
     if result["proposal"] is not None:

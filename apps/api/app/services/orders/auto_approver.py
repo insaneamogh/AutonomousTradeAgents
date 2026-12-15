@@ -74,10 +74,12 @@ from app.services.broker.broker_store import get_broker_store
 from app.services.council.store import get_store
 from app.services.orders.executor import execute_proposal
 from app.services.orders.paper_broker import trading_mode
+from app.services.orders.provenance import execution_account
 from app.services.platform.trading_mode import live_trading_state
 from engine.env import env_flag
 from engine.features.market_calendar import is_us_market_open
 from engine.risk import RiskCaps, load_db_risk_state
+from engine.risk.markets import broker_for_symbol
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -169,6 +171,39 @@ async def _auto_approvals_today(session_factory: async_sessionmaker, user_id: st
             )
         )
         return int((await session.execute(stmt)).scalar_one())
+
+
+async def _verified_proposal_ids(
+    session_factory: async_sessionmaker,
+    user_id: str,
+    conn: BrokerConnectionRecord,
+    proposal_ids: list[str],
+) -> set[str]:
+    uid = _to_uuid(user_id)
+    if uid is None:
+        return set()
+
+    from sqlalchemy import select
+
+    from engine.db.models import AgentDecision
+
+    proposal_id = AgentDecision.proposal["id"].astext
+    async with session_factory() as session:
+        rows = await session.execute(
+            select(proposal_id, AgentDecision.reasoning)
+            .where(AgentDecision.user_id == uid, proposal_id.in_(proposal_ids))
+        )
+        verified = set()
+        for pid, reasoning in rows:
+            if isinstance(reasoning, dict):
+                account = execution_account(reasoning, broker="alpaca")
+                if (
+                    account is not None and account.is_paper
+                    and account.connection_id == str(conn.id)
+                    and (conn.account_number is None or account.account_number == conn.account_number)
+                ):
+                    verified.add(pid)
+        return verified
 
 
 async def _stamp_auto_approval(
@@ -272,7 +307,16 @@ async def auto_approve_for_user(
         max_age = timedelta(
             minutes=_env_int("AUTO_APPROVE_MAX_AGE_MIN", _DEFAULT_MAX_AGE_MIN)
         )
-        eligible = [p for p in pending if now - _aware(p.proposed_at) <= max_age]
+        eligible = [
+            p for p in pending
+            if broker_for_symbol(p.symbol) == "alpaca" and now - _aware(p.proposed_at) <= max_age
+        ]
+        if not eligible:
+            return 0
+        verified = await _verified_proposal_ids(
+            session_factory, user_id, conn, [p.id for p in eligible]
+        )
+        eligible = [p for p in eligible if p.id in verified]
         if not eligible:
             return 0
 
@@ -308,6 +352,7 @@ async def auto_approve_for_user(
             proposal_id=proposal.id,
             risk_caps=caps,
             exit_mode="agent",
+            auto_approval_connection_id=str(conn.id),
         )
     except Exception:
         # A broker or DB hiccup mid-sweep must not kill the fleet tick for
@@ -328,7 +373,10 @@ async def auto_approve_for_user(
         )
         return 0
 
-    await _stamp_auto_approval(session_factory, user_id=user_id, proposal_id=proposal.id)
+    try:
+        await _stamp_auto_approval(session_factory, user_id=user_id, proposal_id=proposal.id)
+    except Exception:
+        logger.exception("auto_approver: could not record approval mode for %s", proposal.id)
     logger.info(
         "auto_approver: AUTO-APPROVED proposal=%s user=%s symbol=%s",
         proposal.id, user_id, proposal.symbol,

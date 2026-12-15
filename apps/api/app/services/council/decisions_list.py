@@ -12,20 +12,31 @@ them.
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import Case, case, func, or_, select
 
 from app.core.ids import to_uuid as _to_uuid
 from app.schemas.decisions import DecisionSummaryDto
 from engine.db.models import AgentDecision
 from engine.db.session import async_session_factory
 
-_VALID_ACTIONS = frozenset({"BUY", "SELL", "HOLD"})
+_VALID_ACTIONS = frozenset({"BUY", "SELL", "HOLD", "VETOED"})
+
+
+def _ledger_action() -> Case[str]:
+    # A named options preflight refusal stores HOLD on the audit row
+    # because no trade was drafted. The ledger outcome is still a block.
+    vetoed = AgentDecision.risk_approved.is_not(True) & (
+        (AgentDecision.final_action == "VETOED")
+        | (func.nullif(func.trim(AgentDecision.risk_veto_rule), "").is_not(None))
+    )
+    return case((vetoed, "VETOED"), else_=AgentDecision.final_action)
 
 
 async def list_decisions(
     *,
     user_id: str,
     symbol: str | None = None,
+    q: str | None = None,
     action: str | None = None,
     limit: int = 50,
     offset: int = 0,
@@ -37,11 +48,27 @@ async def list_decisions(
     if uid is None:
         return [], 0
 
+    final_action = _ledger_action()
     filters = [AgentDecision.user_id == uid]
     if symbol:
         filters.append(AgentDecision.symbol == symbol)
     if action and action in _VALID_ACTIONS:
-        filters.append(AgentDecision.final_action == action)
+        filters.append(final_action == action)
+    if q and (term := q.strip()):
+        # Users can type the human-readable version of a snake_case rule.
+        # Literal "%" and "_" in a query must never turn into wildcards.
+        filters.append(
+            or_(
+                AgentDecision.symbol.icontains(term, autoescape=True),
+                final_action.icontains(term, autoescape=True),
+                AgentDecision.user_response.icontains(term, autoescape=True),
+                AgentDecision.risk_veto_rule.icontains(term.replace(" ", "_"), autoescape=True),
+                AgentDecision.selected_strategy.icontains(term.replace(" ", "_"), autoescape=True),
+                AgentDecision.selector_rationale.icontains(term, autoescape=True),
+                AgentDecision.judge_rationale.icontains(term, autoescape=True),
+                AgentDecision.risk_reason.icontains(term, autoescape=True),
+            )
+        )
 
     session_factory = async_session_factory()
     async with session_factory() as session:
@@ -50,23 +77,23 @@ async def list_decisions(
         ).scalar_one()
 
         stmt = (
-            select(AgentDecision)
+            select(AgentDecision, final_action.label("ledger_action"))
             .where(*filters)
-            .order_by(AgentDecision.triggered_at.desc())
+            .order_by(AgentDecision.triggered_at.desc(), AgentDecision.id.desc())
             .limit(limit)
             .offset(offset)
         )
-        rows = (await session.execute(stmt)).scalars().all()
+        rows = (await session.execute(stmt)).all()
 
     return (
         [
             DecisionSummaryDto(
                 id=str(r.id),
                 symbol=r.symbol,
-                final_action=r.final_action,
+                final_action=ledger_action,
                 triggered_at=r.triggered_at,
                 risk_approved=bool(r.risk_approved),
-                risk_veto_rule=r.risk_veto_rule,
+                risk_veto_rule=None if r.risk_approved else (r.risk_veto_rule or "").strip() or None,
                 selected_strategy=r.selected_strategy,
                 selector_confidence=float(r.selector_confidence or 0),
                 selector_rationale=r.selector_rationale or "",
@@ -75,7 +102,7 @@ async def list_decisions(
                 user_response=r.user_response,
                 approval_mode=r.approval_mode,
             )
-            for r in rows
+            for r, ledger_action in rows
         ],
         int(total),
     )

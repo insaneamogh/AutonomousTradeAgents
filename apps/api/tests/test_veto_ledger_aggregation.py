@@ -231,12 +231,17 @@ def test_null_prevented_loss_renders_pending_not_zero(monkeypatch: pytest.Monkey
     dto = VetoRuleDto(
         rule=row.rule,
         count=row.count,
+        loss_avoided_count=row.loss_avoided_count,
+        gain_missed_count=row.gain_missed_count,
+        unpriced_count=row.unpriced_count,
+        flat_count=row.flat_count,
         blocked_notional=row.blocked_notional,
         ghost_pnl=row.ghost_pnl,
         prevented_loss_usd=row.prevented_loss_usd,
         last_at=None,
     )
     dumped = dto.model_dump(by_alias=True)
+    assert dumped["unpricedCount"] == 1
     assert dumped["preventedLossUsd"] is None, "must serialize as null, not 0"
     assert dumped["preventedLossUsd"] != "0"
 
@@ -544,3 +549,41 @@ def test_a_rule_with_no_marks_at_all_stays_null_not_zero(
     assert row.marked_count is None
     assert row.loss_avoided_usd is None
     assert row.upside_blocked_usd is None
+
+
+def test_dot_counts_count_decisions_once_including_unpriced_and_partial(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # One big loss and two small winners must produce 1:2 dots, never 500:1.
+    vetoes = [
+        (_decision(), _ghost(status="partial", ghost_pnl=-1000.0)),
+        (_decision(), _ghost(ghost_pnl=1)),
+        (_decision(), _ghost(ghost_pnl=1)),
+        (_decision(rule="cap"), _ghost(ghost_pnl=0)),
+        (_decision(rule="cap"), None),
+    ]
+    decisions = [
+        ("BUY", "approved", True, 1, "BUY", None, None),
+        ("SELL", "approved", True, 0, "SELL", None, "new"),
+        ("BUY", "approved", True, None, "BUY", None, "rejected"),
+        ("BUY", "approved", True, None, "BUY", None, None),
+        ("HOLD", None, False, None, None, None, None),
+        ("BUY", None, True, None, "BUY", "2020-01-01T00:00:00Z", None),
+        ("BUY", None, True, None, "BUY", None, None),
+        ("BUY", "declined", True, None, "BUY", None, None),
+        ("BUY", "executing", True, None, "BUY", None, None),
+        ("BUY", "expired", True, None, "BUY", None, None),
+        ("BUY", None, True, None, "BUY", "invalid", None),
+    ]
+    session = _QueueSession([vetoes, [{"risk_trim_rules": ["qty"]}], decisions])
+    _patch(monkeypatch, session)
+    ledger = anyio.run(lambda: ghost_service.build_veto_ledger(30, user_id=USER_ID))
+    assert ledger.decision_counts == ghost_service.DecisionCounts(
+        total=len(decisions) + len(vetoes),
+        executed=1, loss_avoided=1, gain_missed=2, unpriced=1, flat=1,
+        pending=3, declined=1, expired=2, held=1, other=3,
+    )
+    assert ledger.rules[0].gain_missed_count == 2
+    assert ledger.rules[0].loss_avoided_count == 1
+    assert ledger.rules[1].flat_count == 1
+    assert ledger.rules[1].unpriced_count == 1

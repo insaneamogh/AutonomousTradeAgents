@@ -27,6 +27,8 @@ def _assistant_blocks(resp: LLMResponse) -> list[dict[str, Any]]:
         blocks.append({"type": "text", "text": resp.text})
     for call in resp.tool_calls:
         blocks.append({"type": "tool_use", "id": call.id, "name": call.name, "input": call.input})
+        if call.extra_content:
+            blocks[-1]["extra_content"] = call.extra_content
     return blocks
 
 

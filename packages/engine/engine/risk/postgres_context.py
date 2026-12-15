@@ -198,6 +198,10 @@ async def load_db_risk_state(
     )
 
 
+class AccountRiskSnapshotUnavailable(RuntimeError):
+    """The selected broker account does not have a reconciled snapshot yet."""
+
+
 @dataclass
 class PostgresRiskContextProvider:
     """Async ``RiskContextProvider`` reading from the engine.db schema."""
@@ -205,7 +209,8 @@ class PostgresRiskContextProvider:
     session_factory: async_sessionmaker
 
     async def fetch(
-        self, *, user_id: str | uuid.UUID | None = None, source: str | None = None
+        self, *, user_id: str | uuid.UUID | None = None, source: str | None = None,
+        connection_id: str | None = None,
     ) -> RiskContext:
         """``source`` is the broker whose book is being risked ("alpaca",
         "zerodha"). A user with both has a USD and an INR snapshot series,
@@ -215,6 +220,8 @@ class PostgresRiskContextProvider:
         a dev fixture's "mock" snapshot still counts."""
         uid = _to_uuid(user_id)
         if uid is None:
+            if connection_id is not None:
+                raise AccountRiskSnapshotUnavailable
             return self._cold_boot_fallback()
 
         from engine.risk.markets import MARKET_FOR_BROKER
@@ -227,7 +234,13 @@ class PostgresRiskContextProvider:
                 .order_by(desc(PositionsSnapshot.captured_at))
                 .limit(1)
             )
-            if source:
+            if connection_id is not None:
+                snap_stmt = snap_stmt.where(
+                    PositionsSnapshot.raw["connection_id"].astext == connection_id
+                )
+                if source is not None:
+                    snap_stmt = snap_stmt.where(PositionsSnapshot.source == source)
+            elif source:
                 others = [b for b in MARKET_FOR_BROKER if b != source]
                 snap_stmt = snap_stmt.where(PositionsSnapshot.source.notin_(others))
             snapshot = (await session.execute(snap_stmt)).scalar_one_or_none()
@@ -237,6 +250,8 @@ class PostgresRiskContextProvider:
             recent_losing_closes = await _recent_losing_closes(session, uid)
 
         if snapshot is None:
+            if connection_id is not None:
+                raise AccountRiskSnapshotUnavailable
             logger.info("no snapshot for user %s — returning cold-boot context", uid)
             return self._cold_boot_fallback(drawdown_halted=bool(breaker and breaker.status == "halted"))
 

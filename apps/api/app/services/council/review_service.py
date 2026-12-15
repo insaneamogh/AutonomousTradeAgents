@@ -317,6 +317,7 @@ async def build_scorecard(
         ScorecardMonth(
             month=mkey,
             total_reviewed=v["total"],
+            total_scored=v["counted"],
             agreement_pct=(v["agree"] / v["counted"] * 100) if v["counted"] else 0.0,
         )
         for mkey, v in sorted(months.items())
@@ -327,6 +328,7 @@ async def build_scorecard(
 
     return ScorecardResponse(
         window_days=window_days,
+        total_scored=counted_total,
         agreement_pct=(agree_total / counted_total * 100) if counted_total else 0.0,
         months=month_buckets,
         overrides=OverrideStats(

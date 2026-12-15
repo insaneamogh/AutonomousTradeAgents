@@ -15,17 +15,16 @@ from e2e_harness import (
     fleet_tick,
     patch_broker,
     seed_account,
+    seed_pending_proposal,
 )
 
 pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("e2e_db")]
 
 
 async def _buy_aapl(monkeypatch: pytest.MonkeyPatch, sim: SimBroker) -> str:
-    from app.services.council.store import get_store
-
     sim.set_price("AAPL", 200.0)
     patch_broker(monkeypatch, sim, await seed_account())
-    await get_store().append_pending(
+    await seed_pending_proposal(
         equity_proposal(symbol="AAPL", qty=10, last=200.0, stop=190.0, target=220.0)
     )
     async with api_client() as api:
@@ -83,3 +82,47 @@ async def test_stock_sold_by_hand_at_the_broker_is_an_external_close(
     assert d.close_reason == "external_broker"
     assert d.realized_pnl == Decimal("40.00")  # (204 - 200) x 10 shares
     assert any(p["title"] == "Position closed at broker" for p in outbox)
+
+
+async def test_quant_council_to_paper_approval_without_model(monkeypatch):
+    """Do not pre-seed the decision. Run sizing, risk, persistence and the API."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from e2e_harness import FIXTURE_USER
+
+    from trading_agents.memory import get_decision_log
+    from trading_agents.runtime import run_council
+
+    monkeypatch.setenv("MORROW_MODE", "quant")
+    monkeypatch.setenv("MAX_DAILY_LLM_SPEND_USD", "0")
+    monkeypatch.setattr("trading_agents.runtime.LLM", lambda: pytest.fail("Unexpected model"))
+    sim = SimBroker()
+    sim.set_price("NVDA", 100.0)
+    conn = await seed_account()
+    patch_broker(monkeypatch, sim, conn)
+    await fleet_tick(monkeypatch)
+    inputs = {
+        "execution_account": {"connection_id": conn.id, "broker": "alpaca",
+                              "is_paper": True, "account_number": conn.account_number},
+        "feature_source": "alpaca", "portfolio_equity_source": "account",
+        "portfolio_equity": await sim.get_account_equity(), "last_price": 100.0,
+        "price_day": datetime.now(ZoneInfo("America/New_York")).date().isoformat(),
+        "technicals": {"trend_regime": "uptrend", "dma20_pct": 2, "dma50_pct": 4,
+                       "atr_14": 2, "rsi_14": 55, "volume_ratio_20d": 1.6},
+        "quant": {"ret_252d_pct": 20, "ret_63d_pct": 10, "ret_21d_pct": 6,
+                  "sharpe": 1, "atr_zscore": 0.5, "realized_vol_pct": 25,
+                  "corr_benchmark": 0.5, "price_zscore_20": 0.5, "donchian_pct": 90},
+    }
+    result = await run_council(symbol="NVDA", user_id=FIXTURE_USER,
+                               decision_log=get_decision_log(), feature_provider=lambda *_: inputs)
+    assert result["risk_approved"], result["risk_reason"]
+    pid = result["proposal"]["id"]
+    async with api_client() as api:
+        response = await api.post(f"/api/v1/approvals/{pid}/decision",
+                                  json={"outcome": "approved", "exitMode": "agent"})
+        assert response.json().get("executed"), response.text
+    await fleet_tick(monkeypatch)
+    row = await decision_row(pid)
+    assert row.reasoning["decision_source"] == "quant"
+    assert row.fill_qty > 0

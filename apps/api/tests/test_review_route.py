@@ -308,3 +308,26 @@ def test_review_routes_use_dev_bypass(client: TestClient) -> None:
     """
     r = client.get("/api/v1/review/queue")
     assert r.status_code == 200
+
+
+def test_scorecard_identifies_a_month_with_only_skips(client: TestClient) -> None:
+    token, user_id = _login(client, "skip-scorecard@example.com")
+    headers = _bearer(token)
+    skipped = _seed_completed("MSFT", "momentum", 20.0, user_id=user_id)
+    assert client.post(
+        f"/api/v1/review/{skipped.id}", json={"grade": "skip"}, headers=headers,
+    ).status_code == 200
+
+    body = client.get("/api/v1/review/scorecard", headers=headers).json()
+    assert body["totalScored"] == 0
+    assert body["months"][0]["totalReviewed"] == 1
+    assert body["months"][0]["totalScored"] == 0
+
+    scored = _seed_completed("NVDA", "momentum", -40.0, user_id=user_id)
+    assert client.post(
+        f"/api/v1/review/{scored.id}", json={"grade": "bad"}, headers=headers,
+    ).status_code == 200
+    body = client.get("/api/v1/review/scorecard", headers=headers).json()
+    assert body["totalScored"] == 1
+    assert body["months"][0]["totalReviewed"] == 2
+    assert body["months"][0]["totalScored"] == 1

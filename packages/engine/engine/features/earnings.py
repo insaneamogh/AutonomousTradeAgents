@@ -23,10 +23,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import time
 from datetime import date, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 
@@ -50,18 +51,25 @@ class FinnhubEarningsCalendar:
 
     def __init__(self, api_key: str) -> None:
         self._api_key = api_key
-        # (symbol, today) -> (next date or None, monotonic expiry)
-        self._cache: dict[tuple[str, date], tuple[date | None, float]] = {}
+        self._cache: dict[tuple[str, date], tuple[dict[str, Any], float]] = {}
+        self._retry_at = 0.0
 
     async def next_earnings(self, symbol: str, today: date) -> date | None:
+        details = await self.details(symbol, today)
+        when = details.get("next_earnings_date")
+        return date.fromisoformat(when) if when else None
+
+    async def details(self, symbol: str, today: date) -> dict[str, Any]:
         sym = symbol.upper()
         key = (sym, today)
         hit = self._cache.get(key)
         if hit is not None and hit[1] > time.monotonic():
-            return hit[0]
+            return dict(hit[0])
+        if time.monotonic() < self._retry_at:
+            return {}
 
         params = {
-            "from": today.isoformat(),
+            "from": (today - timedelta(days=100)).isoformat(),
             "to": (today + timedelta(days=_LOOKAHEAD_DAYS)).isoformat(),
             "symbol": sym,
         }
@@ -79,14 +87,45 @@ class FinnhubEarningsCalendar:
             if isinstance(exc, httpx.HTTPStatusError):
                 detail = f"HTTP {exc.response.status_code}"
             logger.warning("earnings: Finnhub fetch failed for %s — %s", sym, detail)
-            self._cache[key] = (None, time.monotonic() + _FAILURE_TTL_S)
-            return None
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (401, 403, 429):
+                self._retry_at = time.monotonic() + _FAILURE_TTL_S
+            self._cache[key] = ({}, time.monotonic() + _FAILURE_TTL_S)
+            return {}
 
-        nxt = next_on_or_after(payload, sym, today)
-        # A found date is good for the UTC day. So is a confirmed "none in
-        # the window": it will not change intraday.
-        self._cache[key] = (nxt, time.monotonic() + 86_400.0)
-        return nxt
+        result = earnings_evidence(payload, sym, today)
+        self._cache[key] = (result, time.monotonic() + 3600)
+        return dict(result)
+
+
+def earnings_evidence(payload: object, symbol: str, today: date) -> dict[str, Any]:
+    """Only closed dates contribute EPS surprises. Today's event stays a risk."""
+    out: dict[str, Any] = {}
+    nxt = next_on_or_after(payload, symbol, today)
+    if nxt is not None:
+        out["next_earnings_date"] = nxt.isoformat()
+        out["days_to_earnings"] = (nxt - today).days
+    rows = payload.get("earningsCalendar") if isinstance(payload, dict) else None
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or str(row.get("symbol", "")).upper() != symbol.upper():
+            continue
+        try:
+            d = date.fromisoformat(row["date"])
+        except (TypeError, KeyError, ValueError):
+            continue
+        if d == nxt and row.get("hour") in ("amc", "bmo", "dmh"):
+            out["earnings_hour"] = row["hour"]
+        if d >= today or d.isoformat() <= out.get("last_earnings_date", ""):
+            continue
+        try:
+            actual, estimate = float(row["epsActual"]), float(row["epsEstimate"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (math.isfinite(actual) and math.isfinite(estimate)):
+            continue
+        out.update(last_earnings_date=d.isoformat(), eps_actual=actual, eps_estimate=estimate)
+        surprise = 100 * (actual - estimate) / abs(estimate) if estimate else None
+        out["eps_surprise_pct"] = round(surprise, 2) if surprise is not None and math.isfinite(surprise) else None
+    return out
 
 
 def next_on_or_after(payload: object, symbol: str, today: date) -> date | None:

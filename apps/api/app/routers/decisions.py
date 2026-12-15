@@ -33,15 +33,17 @@ router = APIRouter(prefix="/decisions", tags=["decisions"])
 @router.get("", response_model=DecisionListResponse, response_model_by_alias=True)
 async def list_all(
     user: AuthedUser = Depends(get_current_user),
-    symbol: str | None = Query(default=None, max_length=10),
+    symbol: str | None = Query(default=None, max_length=40),
+    q: str | None = Query(default=None, max_length=120),
     action: str | None = Query(default=None, max_length=10),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> DecisionListResponse:
     """Every council decision for the caller, newest first.
 
-    ``action`` filters on ``final_action`` (BUY/SELL/HOLD); ``symbol`` is
-    an exact-match ticker filter. Mock-store dev mode has no decision
+    ``action`` filters on the ledger outcome (BUY/SELL/HOLD/VETOED).
+    ``symbol`` is an exact-match ticker filter. ``q`` searches the caller's ledger
+    before counting and paginating. Mock-store dev mode has no decision
     ledger and returns an honest empty page rather than 404ing.
     """
     if not env_flag("USE_POSTGRES"):
@@ -49,6 +51,7 @@ async def list_all(
     rows, total = await list_decisions(
         user_id=user.id,
         symbol=symbol.upper() if symbol else None,
+        q=q,
         action=action.upper() if action else None,
         limit=limit,
         offset=offset,
