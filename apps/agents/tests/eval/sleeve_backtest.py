@@ -1,4 +1,4 @@
-"""Portfolio backtest of the two equity sleeves, judged against a fair control.
+"""Portfolio backtest of three equity sleeves, judged against a fair control.
 
 `signal_backtest` scores one absolute forward return per call. For a long-only
 rule on 50 large caps that all still matter in 2026 that is mostly a measure of
@@ -19,26 +19,34 @@ Registered before the first run:
   * A limit that fills is a stock that just dipped, so on the entry day the
     control is the basket bought with the SAME limit rule. Without this, the
     fill condition alone reads as skill.
-  * n_tests = 6: these two sleeves plus the four loose versions of the same
-    ideas in `us_equities`, run on the same bars before these.
+  * n_tests = 7: these three sleeves plus the four loose versions of the first
+    two ideas in `us_equities`, run on the same bars before these. It was 6
+    until earnings drift was added; no verdict turns on the difference.
   * Costs: 5 bps a side on every dollar traded.
   * Signals use completed closes. Orders go in at the next open. Exits too: the
     closing print cannot be both the signal and the fill.
   * Momentum is also run from all 20 possible rebalance days. Only day 0
     counts; the spread shows how much of any result is the calendar.
 
-RESULT, first and only run of these rules (2026-12-15, 50 stocks, 2021-07 to
-2026-09). Absolute return per call passes; excess over the basket does not:
+RESULT, first and only run of each rule (2026-12-15, 50 stocks, 2021-07 to
+2026-09). Nothing beats the basket:
 
                      absolute            excess over the basket      account
   dual_momentum      +2.01%  t=+4.10     -0.034%/wk  t=-0.29  FAIL   CAGR +10.0%
   uptrend_pullback   +0.41%  t=+2.78     +0.011%/wk  t=+0.25  FAIL   CAGR  +5.8%
+  earnings_drift     +2.82%  t=+1.42     -0.020%/wk  t=-0.39  FAIL   CAGR  +3.9%
   (SPY held +11.5%, the same basket held +16.3%, both before dividends)
 
 Momentum fails from every one of the 20 rebalance days (t -0.71 to +0.89).
 Looked at AFTER the verdict, so a lead and not a finding: the same picks held
 20 days with no stop or 100-day exit beat the basket by about 0.4%, median
 t=+0.88. The exits may cost more than they save. That needs new data to test.
+
+Earnings drift is NOT SHOWN, which is weaker than disproved. 1,067 releases
+gave 36 setups and 35 trades. That could only reveal an edge near +4% a trade,
+a limit worked out before the run. Settling it needs several hundred stocks.
+The model veto on the release is untested and cannot be tested on this
+history: any model was trained after these events.
 
 Known limits: no dividends on either side; no point-in-time index membership;
 one 4.8-year stretch. Excess cancels the list's average survivorship, not a
@@ -50,12 +58,14 @@ from __future__ import annotations
 
 import json
 import statistics as st
-from collections.abc import Mapping
+from bisect import bisect_left
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timedelta
 from functools import cache
 from pathlib import Path
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 from tests.eval.acceptance import AcceptanceBar, Observation, Verdict, evaluate
 from tests.eval.signal_backtest import _load, non_overlapping, run
@@ -67,11 +77,14 @@ from trading_agents.strategies.equity_sleeves import (
     MOM_STOP_ATR,
     MOM_TREND_DAYS,
     PB_MIN_DOLLAR_VOLUME,
+    PEAD_MAX_HOLD,
     YEAR,
     DualMomentum,
+    EarningsDrift,
     MomentumView,
     UptrendPullback,
     atr14,
+    drift_stop,
     momentum_regime,
     momentum_weights,
     pullback_exit,
@@ -81,9 +94,10 @@ from trading_agents.strategies.equity_sleeves import (
     sma,
 )
 
-N_TESTS = 6
+N_TESTS = 7
 COST_PER_SIDE = 0.0005
 PULLBACK_SLOTS = 10
+DRIFT_SLOTS = 10
 IEX_SHARE = 0.025
 """The fixture's volume is IEX only, roughly 2.5% of the consolidated tape."""
 
@@ -103,7 +117,31 @@ SECTORS = {
 }
 """The tradable universe: the fixture's 50 single stocks, without its ETFs."""
 
-_TBILL = json.loads((Path(__file__).parent / "fixtures" / "tbill_3m.json").read_text())["rates"]
+_FIXTURES = Path(__file__).parent / "fixtures"
+_TBILL = json.loads((_FIXTURES / "tbill_3m.json").read_text())["rates"]
+
+
+_NEW_YORK = ZoneInfo("America/New_York")
+
+
+def results_reactions(sessions: Sequence[date]) -> dict[str, frozenset[date]]:
+    """Per symbol, the first session to CLOSE after each results release.
+
+    A release after 16:00 New York time belongs to the next session. One during
+    the session belongs to that session: the order goes in after its close."""
+    days = sorted(sessions)
+    accepted = json.loads((_FIXTURES / "earnings_8k.json").read_text())["accepted_utc"]
+    out = {}
+    for symbol, stamps in accepted.items():
+        hits = set()
+        for stamp in stamps:
+            when = datetime.fromisoformat(stamp).astimezone(_NEW_YORK)
+            first = when.date() + timedelta(days=when.hour >= 16)
+            k = bisect_left(days, first)
+            if 0 < k < len(days):
+                hits.add(days[k])
+        out[symbol] = frozenset(hits)
+    return out
 
 
 def tbill_12m(day: date) -> float:
@@ -147,6 +185,7 @@ class Position:
     value: float
     stop: float
     opened: int
+    entry: float
 
 
 @dataclass(frozen=True)
@@ -155,6 +194,8 @@ class Entry:
     weight: float
     atr: float
     limit: float | None = None
+    stop: float | None = None
+    """An exact stop price. The order is dropped if the open is already there."""
 
 
 @dataclass
@@ -215,6 +256,36 @@ class PullbackSleeve:
         ])
 
 
+class DriftSleeve:
+    def __init__(self, model: AlphaModel) -> None:
+        self.model = model
+
+    def stop(self, entry: float, atr: float) -> float:
+        raise AssertionError("every order carries its own stop")
+
+    def decide(self, mkt: Market, i: int, held: Mapping[str, Position]) -> Orders:
+        exits = {}
+        for s, p in held.items():
+            rows = mkt.stocks[s]
+            if i - p.opened + 1 >= PEAD_MAX_HOLD:
+                exits[s] = "time_stop"
+            p.stop = drift_stop(
+                p.stop, entry=p.entry, first_stop=rows[p.opened - 1].low,
+                best_close=max(b.close for b in rows[p.opened : i + 1]),
+                atr=atr14(mkt.window(s, i)) or 0.0,
+            )
+        calls = [
+            sig for s in mkt.stocks if s not in held
+            and (sig := self.model.evaluate({"bars": mkt.window(s, i)}, symbol=s)).value > 0
+        ]
+        calls.sort(key=lambda sig: -sig.value)
+        free = DRIFT_SLOTS - len(held) + len(exits)
+        return Orders(exits, [
+            Entry(sig.symbol, 1.0 / DRIFT_SLOTS, sig.meta["atr"], stop=sig.meta["stop"])
+            for sig in calls[:free]
+        ])
+
+
 @dataclass
 class Result:
     days: list[date] = field(default_factory=list)
@@ -248,7 +319,6 @@ def simulate(mkt: Market, sleeve: Sleeve) -> Result:
     stocks = mkt.stocks
     out = Result()
     cash, held = 1.0, {}
-    entry_price: dict[str, float] = {}
 
     @cache
     def atr(sym: str, i: int) -> float:
@@ -264,10 +334,10 @@ def simulate(mkt: Market, sleeve: Sleeve) -> Result:
         return st.mean(legs)
 
     def close_out(sym: str, price: float, why: str) -> float:
-        value = held.pop(sym).value
-        out.trades.append(price / entry_price.pop(sym) - 1.0)
+        p = held.pop(sym)
+        out.trades.append(price / p.entry - 1.0)
         out.exits[why] = out.exits.get(why, 0) + 1
-        return value
+        return p.value
 
     orders = sleeve.decide(mkt, YEAR, held)
     for i in range(YEAR + 1, len(mkt.spy)):
@@ -295,14 +365,17 @@ def simulate(mkt: Market, sleeve: Sleeve) -> Result:
             if e.limit is not None and not bar.low < e.limit:
                 continue
             price = bar.open if e.limit is None else min(bar.open, e.limit)
+            stop = sleeve.stop(price, e.atr) if e.stop is None else e.stop
+            if price <= stop:
+                continue
             target = e.weight * equity
             if e.symbol in held:
                 p = held[e.symbol]
                 cash, traded = cash + p.value - target, traded + abs(p.value - target)
                 p.value = target
                 continue
-            held[e.symbol] = Position(target, sleeve.stop(price, e.atr), i)
-            entry_price[e.symbol] = started[e.symbol] = price
+            held[e.symbol] = Position(target, stop, i, price)
+            started[e.symbol] = price
             cash -= target
             traded += target
         limited = {e.symbol for e in orders.entries if e.limit is not None and e.symbol in started}
@@ -368,9 +441,11 @@ def main() -> int:
     data = _load("US")
     mkt = Market.build(data)
     views = momentum_views(mkt)
+    drift = EarningsDrift(results_reactions([b.day for b in mkt.spy]))
     runs = {
         "dual_momentum": simulate(mkt, MomentumSleeve(views)),
         "uptrend_pullback": simulate(mkt, PullbackSleeve()),
+        "earnings_drift": simulate(mkt, DriftSleeve(drift)),
     }
 
     print("\nA. Absolute forward return per call (`signal_backtest`). Includes the market.\n")
@@ -378,6 +453,7 @@ def main() -> int:
     for model, h in (
         (DualMomentum(views, SECTORS), 20),
         (UptrendPullback(min_dollar_volume=PB_MIN_DOLLAR_VOLUME * IEX_SHARE), 5),
+        (drift, 20),
     ):
         calls = non_overlapping(run(model=model, step=1, data=traded), h)
         obs = [Observation(s.day, s.fwd[h]) for s in calls]

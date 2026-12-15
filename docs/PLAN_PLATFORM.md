@@ -24,7 +24,9 @@
 >   load; the "no edge" verdict stands. Two long-only equity sleeves (dual
 >   momentum, RSI(2) pullback) were built and FAIL against holding the same
 >   basket, though they pass on absolute return. Judge long-only candidates
->   with `tests/eval/sleeve_backtest.py`, not `signal_backtest` alone.
+>   with `tests/eval/sleeve_backtest.py`, not `signal_backtest` alone. A third
+>   sleeve, post-earnings drift, also FAILS but on only 35 trades: not shown
+>   rather than disproved, and worth a run on several hundred stocks.
 > - The forecast scorecard is written but has NOT yet been run on
 >   production. That needs the operator (`railway run`).
 > - Phase 4 is PARTLY DONE: the breakeven gate (ab536dc6a), the earnings

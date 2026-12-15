@@ -1,8 +1,7 @@
-"""The two equity sleeves and the harness that judges them.
+"""The three equity sleeves and the harness that judges them.
 
-The result these lock in: both sleeves clear the ABSOLUTE bar and neither
-beats holding the same basket. If `test_neither_sleeve_beats_its_own_basket`
-ever fails, read `python -m tests.eval.sleeve_backtest` before celebrating.
+The result these lock in: no sleeve beats holding the same basket, though two
+clear the ABSOLUTE bar. If `test_no_sleeve_beats_its_own_basket` ever fails, read `python -m tests.eval.sleeve_backtest` before celebrating.
 """
 
 from __future__ import annotations
@@ -17,10 +16,14 @@ import pytest
 from tests.eval.signal_backtest import _US_SPLITS, _load, split_adjust
 from tests.eval.sleeve_backtest import (
     SECTORS,
+    DriftSleeve,
+    Entry,
     Market,
     MomentumSleeve,
+    Orders,
     PullbackSleeve,
     momentum_views,
+    results_reactions,
     simulate,
 )
 
@@ -29,10 +32,12 @@ from engine.features.technicals import DailyBar
 from trading_agents.strategies.equity_sleeves import (
     YEAR,
     DualMomentum,
+    EarningsDrift,
     MomentumView,
     Ranked,
     UptrendPullback,
     atr14,
+    drift_stop,
     momentum_regime,
     momentum_weights,
     pullback_exit,
@@ -53,6 +58,11 @@ def _bars(closes: list[float], *, volume: float = 1e7) -> list[DailyBar]:
 @pytest.fixture(scope="module")
 def mkt() -> Market:
     return Market.build(_load())
+
+
+@pytest.fixture(scope="module")
+def drift(mkt: Market) -> EarningsDrift:
+    return EarningsDrift(results_reactions([b.day for b in mkt.spy]))
 
 
 @pytest.fixture(scope="module")
@@ -185,6 +195,101 @@ def test_the_pullback_stop_is_the_wider_of_the_two() -> None:
     assert pullback_stop(100.0, 5.0) == pytest.approx(85.0)
 
 
+# Post-earnings drift
+
+
+def _gap_day(**change: float) -> list[DailyBar]:
+    """60 quiet sessions near 100, then a strong results day opening up 6%."""
+    bars = _bars([100.0 + 0.05 * i for i in range(60)], volume=1e6)
+    last = replace(bars[-1], open=109.0, high=113.0, low=108.0, close=112.0, volume=4e6)
+    return [*bars[:-1], replace(last, **change)]
+
+
+def _drift(bars: list[DailyBar], days: list[date] | None = None) -> Signal:
+    days = [bars[-1].day] if days is None else days
+    return EarningsDrift({"X": days}).evaluate({"bars": bars}, symbol="X")
+
+
+def test_drift_buys_a_strong_results_gap() -> None:
+    call = _drift(_gap_day())
+    assert call.value > 0 and call.meta["stop"] == 108.0
+    assert 5.9 < call.meta["gap"] < 6.1 and call.meta["surge"] == pytest.approx(4.0)
+
+
+@pytest.mark.parametrize("change", [
+    {"open": 106.5, "low": 106.0},                  # gap under 4%
+    {"open": 119.0, "high": 124.0, "low": 118.0, "close": 123.0},  # gap over 15%
+    {"volume": 2.4e6},                              # ordinary volume
+    {"close": 110.9},                               # closed in the lower 60% of the range
+    {"open": 112.5},                                # faded below its open
+])
+def test_each_drift_gate_blocks_on_its_own(change: dict) -> None:
+    assert _drift(_gap_day(**change)).value == 0
+
+
+def test_drift_needs_a_results_release_and_an_uptrend() -> None:
+    bars = _gap_day()
+    assert _drift(bars, days=[bars[-2].day]).value == 0
+    falling = [replace(b, open=140.0, high=141.0, low=139.0, close=140.0) for b in bars[:-5]]
+    assert _drift([*falling, *bars[-5:]]).value == 0
+
+
+def test_a_release_lands_on_the_first_session_to_close_after_it(tmp_path, monkeypatch) -> None:
+    import json
+
+    from tests.eval import sleeve_backtest
+
+    (tmp_path / "earnings_8k.json").write_text(json.dumps({"accepted_utc": {
+        "PRE": ["2024-07-10T10:30:00Z"],      # 06:30 in New York, Wednesday
+        "EVENING": ["2024-07-10T20:05:00Z"],  # 16:05
+        "WINTER": ["2024-01-10T20:30:00Z"],   # 15:30, still inside the session
+        "FRIDAY": ["2024-07-12T20:05:00Z"],
+    }}))
+    monkeypatch.setattr(sleeve_backtest, "_FIXTURES", tmp_path)
+    days = [d for i in range(366) if (d := date(2024, 1, 1) + timedelta(days=i)).weekday() < 5]
+    assert results_reactions(days) == {
+        "PRE": {date(2024, 7, 10)}, "EVENING": {date(2024, 7, 11)},
+        "WINTER": {date(2024, 1, 10)}, "FRIDAY": {date(2024, 7, 15)},
+    }
+
+
+def test_the_release_times_match_the_sessions_that_gapped(mkt: Market) -> None:
+    """An off-by-one in the calendar would test ordinary days instead."""
+    index = {b.day: i for i, b in enumerate(mkt.spy)}
+    reactions = results_reactions([b.day for b in mkt.spy])
+
+    def gap(shift: int) -> float:
+        return st.mean(
+            abs(mkt.stocks[s][i].open / mkt.stocks[s][i - 1].close - 1)
+            for s, days in reactions.items() for d in days
+            if YEAR < (i := index[d] + shift) < len(mkt.spy)
+        )
+
+    assert gap(0) > 4 * max(gap(-1), gap(1))
+
+
+def test_the_drift_stop_only_rises_and_only_after_one_and_a_half_r() -> None:
+    at = lambda best, stop=95.0: drift_stop(  # noqa: E731
+        stop, entry=100.0, first_stop=95.0, best_close=best, atr=2.0)
+    assert at(107.4) == 95.0
+    assert at(107.5) == 102.5
+    assert at(107.5, stop=104.0) == 104.0
+
+
+def test_an_order_is_dropped_if_the_open_is_already_at_its_stop(mkt: Market) -> None:
+    class Once:
+        def __init__(self, above: float) -> None:
+            self.above = above
+
+        def decide(self, mkt: Market, i: int, held) -> Orders:
+            price = mkt.stocks["AAPL"][YEAR + 1].open
+            return Orders(entries=[Entry("AAPL", 0.5, 1.0, stop=price * self.above)]) \
+                if i == YEAR else Orders()
+
+    assert max(simulate(mkt, Once(1.0)).exposure) == 0.0
+    assert max(simulate(mkt, Once(0.5)).exposure) > 0.4
+
+
 # The harness
 
 
@@ -233,8 +338,8 @@ def test_the_harness_sees_skill_and_does_not_invent_it(mkt: Market) -> None:
     assert abs(st.mean(drift)) < 2.0, "random picks must show no gross excess"
 
 
-@pytest.mark.parametrize("kind", ["momentum", "pullback"])
-def test_the_future_cannot_change_the_past(mkt: Market, views, kind: str) -> None:
+@pytest.mark.parametrize("kind", ["momentum", "pullback", "drift"])
+def test_the_future_cannot_change_the_past(mkt: Market, views, drift, kind: str) -> None:
     """Rewrite every bar after a cut-off; nothing before it may move."""
     cut = YEAR + 260
 
@@ -249,25 +354,31 @@ def test_the_future_cannot_change_the_past(mkt: Market, views, kind: str) -> Non
     })
 
     def early(m: Market) -> list[float]:
-        sleeve = MomentumSleeve(views if m is mkt else momentum_views(m)) \
-            if kind == "momentum" else PullbackSleeve()
+        sleeve = {
+            "momentum": lambda: MomentumSleeve(views if m is mkt else momentum_views(m)),
+            "pullback": PullbackSleeve,
+            "drift": lambda: DriftSleeve(drift),
+        }[kind]()
         return simulate(m, sleeve).returns[: cut - YEAR - 1]
 
     before = early(mkt)
     assert any(before) and early(other) == before
 
 
-def test_neither_sleeve_beats_its_own_basket(mkt: Market, views) -> None:
-    """THE result (2026-12-15). Both pass on absolute return, which is the
-    market. Against the same basket at the same moments, neither does."""
+def test_no_sleeve_beats_its_own_basket(mkt: Market, views, drift) -> None:
+    """THE result (2026-12-15). Momentum and pullback pass on absolute return,
+    which is the market. Against the same basket, nothing does."""
     for sleeve in (MomentumSleeve(views), PullbackSleeve()):
         verdict = simulate(mkt, sleeve).verdict()
         assert verdict.n >= 100
         assert not verdict.passed and abs(verdict.t_stat) < 1.0, verdict.line()
+    verdict = simulate(mkt, DriftSleeve(drift)).verdict()
+    assert verdict.t_stat < 1.0
+    assert "too_few_observations" in verdict.failures, "35 trades cannot settle this"
 
 
 def test_the_sleeves_cannot_reach_an_order() -> None:
     from trading_agents.strategies import STRATEGY_REGISTRY
     from trading_agents.strategies.fit import _SCORERS
 
-    assert not {"dual_momentum", "uptrend_pullback"} & (set(_SCORERS) | set(STRATEGY_REGISTRY))
+    assert not {"dual_momentum", "uptrend_pullback", "earnings_drift"} & (set(_SCORERS) | set(STRATEGY_REGISTRY))

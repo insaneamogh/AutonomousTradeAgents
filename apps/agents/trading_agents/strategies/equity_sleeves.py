@@ -1,7 +1,7 @@
-"""Two US equity sleeves as `AlphaModel`s: dual momentum and uptrend pullback.
+"""Three US equity sleeves as `AlphaModel`s: momentum, pullback, earnings drift.
 
-RESEARCH ONLY. Neither is registered in `fit._SCORERS`, so neither can reach
-the council or an order. They are measured by `tests/eval/sleeve_backtest.py`
+RESEARCH ONLY. None is registered in `fit._SCORERS`, so none can reach the
+council or an order. They are measured by `tests/eval/sleeve_backtest.py`
 and stay here unregistered until one clears the acceptance bar.
 
 The rules and every constant below were written down before the first run and
@@ -16,8 +16,15 @@ are not tuned after it.
                       RSI(2) < 10, close in the bottom fifth of the day's
                       range. Rest a limit 0.25 ATR below the close for one
                       session. Leave on strength or after 7 sessions.
+    earnings_drift    The first session to trade on a results release gapped up
+                      4% to 15% on 2.5 times its 20-day volume, then closed
+                      above its open, in the top 35% of its range and above its
+                      50-day average. Buy the next open. Stop at that
+                      session's low; once a close is 1.5 times the risk ahead,
+                      trail it 2.5 ATR below the best close. Leave after 20
+                      sessions.
 
-Both read raw bars (`snapshot["bars"]`, `snapshot["benchmark"]`), because the
+All read raw bars (`snapshot["bars"]`, `snapshot["benchmark"]`), because the
 council's feature blocks carry no RSI(2), closing-range or cross-section field.
 """
 
@@ -56,6 +63,14 @@ PB_STOP_PCT = 8.0
 PB_MAX_HOLD = 7
 PB_MIN_PRICE = 15.0
 PB_MIN_DOLLAR_VOLUME = 50_000_000.0
+
+PEAD_GAP_PCT = (4.0, 15.0)
+PEAD_VOLUME_MULTIPLE = 2.5
+PEAD_IBS_MIN = 0.65
+PEAD_TREND_DAYS = 50
+PEAD_TRAIL_AFTER_R = 1.5
+PEAD_TRAIL_ATR = 2.5
+PEAD_MAX_HOLD = 20
 
 _WARMUP = 100
 """Bars fed to the Wilder averages. The seed's weight after 100 bars is under
@@ -219,6 +234,59 @@ def pullback_exit(bars: Sequence[DailyBar], held_days: int) -> str | None:
     if ibs is not None and ibs > PB_IBS_EXIT:
         return "strong_close"
     return "time_stop" if held_days >= PB_MAX_HOLD else None
+
+
+# Post-earnings drift
+
+
+class EarningsDrift:
+    """The price rules only. A model reading the release cannot be backtested
+    here: it was trained after these events and already knows how they ended."""
+
+    name = "earnings_drift"
+    uses_bars = True
+
+    def __init__(self, reactions: Mapping[str, Collection[date]]) -> None:
+        """`reactions[symbol]`: sessions that were the first to close after a
+        results release became public."""
+        self._reactions = reactions
+
+    def evaluate(self, snapshot: dict[str, Any], *, symbol: str) -> Signal:
+        bars = snapshot.get("bars") or []
+        if len(bars) < PEAD_TREND_DAYS + 1:
+            return Signal.abstain(self.name, symbol, reason="incomplete_history")
+        before, last = bars[-2], bars[-1]
+        flat = Signal(name=self.name, symbol=symbol, value=0.0, reason="no_setup")
+        if last.day not in self._reactions.get(symbol, ()):
+            return flat
+        gap = (last.open / before.close - 1.0) * 100.0
+        ibs = closing_range(last)
+        surge = last.volume / fmean(b.volume for b in bars[-21:-1])
+        average = sma(bars, PEAD_TREND_DAYS)
+        if not (
+            PEAD_GAP_PCT[0] <= gap <= PEAD_GAP_PCT[1]
+            and surge > PEAD_VOLUME_MULTIPLE
+            and ibs is not None and ibs > PEAD_IBS_MIN
+            and last.close > last.open
+            and average is not None and last.close > average
+        ):
+            return flat
+        atr = atr14(bars)
+        if not atr:
+            return Signal.abstain(self.name, symbol, reason="no_atr")
+        return _long(
+            self.name, symbol, min(1.0, surge / 10.0), gap=gap, surge=surge, ibs=ibs,
+            atr=atr, stop=last.low,
+        )
+
+
+def drift_stop(
+    stop: float, *, entry: float, first_stop: float, best_close: float, atr: float
+) -> float:
+    """Ratchet: the stop only ever rises, and only after 1.5R of open profit."""
+    if best_close < entry + PEAD_TRAIL_AFTER_R * (entry - first_stop):
+        return stop
+    return max(stop, best_close - PEAD_TRAIL_ATR * atr)
 
 
 def _long(name: str, symbol: str, score: float, **meta: Any) -> Signal:
