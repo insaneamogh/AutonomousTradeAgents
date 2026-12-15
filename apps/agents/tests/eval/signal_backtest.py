@@ -17,7 +17,7 @@ the same entrypoint `nodes/strategy_fit.py` calls. A reimplementation would
 only ever measure the reimplementation.
 
 **No look-ahead.** Features at day *t* are computed from bars `[0..t]`
-inclusive and the forward return is measured from the CLOSE of *t* to the
+inclusive and the forward return is measured from the next session OPEN to the
 close of *t+h*. The signal can never see a bar it would not have had.
 
 What it deliberately does NOT test: the LLM council, contract selection, or
@@ -103,6 +103,49 @@ class Signal:
     direction — so positive always means "the thesis was right"."""
 
 
+_US_SPLITS: dict[str, tuple[tuple[str, float], ...]] = {
+    "AAPL": (("2020-08-31", 4.0),),
+    "TSLA": (("2020-08-31", 5.0), ("2022-08-25", 3.0)),
+    "NVDA": (("2021-07-20", 4.0), ("2024-06-10", 10.0)),
+    "GE": (("2021-08-02", 1 / 8),),
+    "AMZN": (("2022-06-06", 20.0),),
+    "GOOGL": (("2022-07-18", 20.0),),
+    "WMT": (("2024-02-26", 3.0),),
+    "AVGO": (("2024-07-15", 10.0),),
+    "NFLX": (("2025-11-17", 10.0),),
+    "XLE": (("2025-12-05", 2.0),),
+    "XLK": (("2025-12-05", 2.0),),
+}
+"""First session on the new share count, new shares per old share.
+
+The committed US fixture was fetched without `adjustment=split`, so each of
+these read as a one-day crash (NVDA -90%, GE +704%) in both the features and
+the forward returns. Live bars are split-adjusted (`engine/features/bars.py`),
+so the backtest was measuring different data from the one that trades."""
+
+
+def split_adjust(
+    bars: list[DailyBar], splits: tuple[tuple[str, float], ...]
+) -> list[DailyBar]:
+    """Restate bars before each split on the new share count.
+
+    Applied only where the overnight gap matches the ratio, so a fixture
+    fetched already adjusted passes through unchanged."""
+    for day, ratio in splits:
+        first = date.fromisoformat(day)
+        i = next((k for k, b in enumerate(bars) if b.day >= first), 0)
+        if i == 0 or abs(bars[i - 1].close / bars[i].open / ratio - 1.0) > 0.15:
+            continue
+        bars = [
+            DailyBar(
+                day=b.day, open=b.open / ratio, high=b.high / ratio,
+                low=b.low / ratio, close=b.close / ratio, volume=b.volume * ratio,
+            )
+            for b in bars[:i]
+        ] + bars[i:]
+    return bars
+
+
 def _load(market_name: str = "US") -> dict[str, list[DailyBar]]:
     path = market(market_name).fixture
     if not path.exists():
@@ -121,6 +164,8 @@ def _load(market_name: str = "US") -> dict[str, list[DailyBar]]:
             )
             for r in rows
         ]
+        if market_name == "US":
+            out[sym] = split_adjust(out[sym], _US_SPLITS.get(sym, ()))
     return out
 
 
@@ -176,7 +221,10 @@ def run(
             bench_window = (
                 [b for b in bench if b.day <= bars[t].day] if bench else None
             )
-            sig = model.evaluate(_features(window, bench_window), symbol=sym)
+            if getattr(model, "uses_bars", False):
+                sig = model.evaluate({"bars": window, "benchmark": bench_window}, symbol=sym)
+            else:
+                sig = model.evaluate(_features(window, bench_window), symbol=sym)
             # "Was a call made?" is `strategy_id`, NOT `value != 0`: a
             # strategy can clear the fit floor with zero conviction, which
             # makes `value` 0.0 for a genuine directional call. Abstentions
@@ -187,7 +235,9 @@ def run(
                 continue
             if mkt.long_only and sig.meta["direction"] != "long":
                 continue
-            entry = bars[t].close
+            entry = bars[t + 1].open
+            if entry <= 0:
+                continue
             sign = 1.0 if sig.meta["direction"] == "long" else -1.0
             signals.append(
                 Signal(
@@ -281,11 +331,12 @@ def report(
     bar = AcceptanceBar(cost_pct=mkt.cost_pct)
     print(f"\n  acceptance bar (net of {mkt.cost_pct:.3f}% round trip, Bonferroni over "
           "the horizons):\n")
+    if market_name == "IN":
+        print("  INELIGIBLE for acceptance without point-in-time constituent history.")
+        return
     for h in HORIZONS:
         obs = [Observation(day=s.day, ret_pct=s.fwd[h]) for s in non_overlapping(signals, h)]
         print(f"  {h:>3}d  {evaluate(obs, bar, n_tests=len(HORIZONS)).line()}")
-    if market_name == "IN":
-        print("\n  Universe is today's NIFTY 50: survivorship bias flatters every cell.")
 
     if not by_strategy:
         return
@@ -312,7 +363,14 @@ def main() -> int:
     ap.add_argument("--by-strategy", action="store_true")
     ap.add_argument("--step", type=int, default=5)
     ap.add_argument("--market", choices=("US", "IN"), default="US")
+    ap.add_argument("--candidates", action="store_true", help="US research only, four preselected tests")
     args = ap.parse_args()
+    if args.candidates:
+        if args.market != "US":
+            ap.error("Candidates require the US benchmark.")
+        from tests.eval.us_equities import compare
+        compare()
+        return 0
     report(run(step=args.step, market_name=args.market), by_strategy=args.by_strategy,
            market_name=args.market)
     return 0

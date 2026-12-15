@@ -12,6 +12,11 @@ What "passes" means, every clause of which has already bitten here:
   - **Independent observations.** The caller hands in one return per
     non-overlapping window (see `signal_backtest.non_overlapping`).
     Overlapping windows made a coin flip read z=-2.81.
+  - **Not just the market.** This module cannot see what `ret_pct` is
+    measured against. For a long-only rule the caller must hand in EXCESS
+    return over the same basket: on absolute return, five of six long-only
+    candidates "passed" a rising market and neither full sleeve beat simply
+    holding the list (see `sleeve_backtest`).
   - **Net of costs.** A signal that is right before costs and wrong after
     them is wrong. Costs are charged per observation, not averaged in.
   - **Mean return, not hit rate.** Hit rate ignores magnitude, which is

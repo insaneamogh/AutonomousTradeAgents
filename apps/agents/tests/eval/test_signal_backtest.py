@@ -11,6 +11,16 @@ driven through the production `best_strategy` on the production
       20d     2882    50.9%   +0.19%   +0.93
       60d     1083    49.3%   +0.56%   -0.46
 
+That table is the original run. The fixture then held 13 unadjusted splits
+and entries used the signal day's close. Re-run 2026-12-15 on split-adjusted
+bars with next-open entry, 13,396 signals, the finding is unchanged:
+
+       2d    13396    50.2%   -0.01%   +0.54
+       5d     7498    50.3%   +0.04%   +0.49
+      10d     5201    49.0%   +0.01%   -1.43
+      20d     2881    50.9%   +0.32%   +0.95
+      60d     1083    49.4%   +0.60%   -0.40
+
 n counts INDEPENDENT observations — non-overlapping forward windows. That
 correction matters: sampling every 5 days while measuring a 60-day forward
 return means twelve consecutive observations share nearly the same window.

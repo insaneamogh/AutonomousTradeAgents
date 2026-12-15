@@ -52,3 +52,11 @@ measurement to run next.
 Archetypes include the three shapes that have actually cost money here:
 `thin_evidence` (the empty-dict scoring bug), `illiquid_chain` (the CME
 -$1,200 loss), and `thin_open_interest` (sizing with no liquidity input).
+
+## Backtests in this folder
+
+| Run | Question |
+|---|---|
+| `python -m tests.eval.signal_backtest` | Does a signal predict direction? Absolute return, so a long-only rule gets credit for the market. |
+| `python -m tests.eval.sleeve_backtest` | Does a long-only equity sleeve beat holding the same basket, after costs? Use this one for a verdict. |
+| `python -m tests.eval.option_backtest` | Does a signal survive option spread and theta? |

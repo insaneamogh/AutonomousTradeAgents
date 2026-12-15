@@ -20,6 +20,11 @@
 >   is fine and the signal is the loss. Two pre-registered price-only
 >   candidates also fail. §D P0 data and Phase 5b are now the critical
 >   path. **Shadow mode until a candidate clears the bar.**
+> - 2026-12-15: the bar fixture held 13 unadjusted splits, now corrected at
+>   load; the "no edge" verdict stands. Two long-only equity sleeves (dual
+>   momentum, RSI(2) pullback) were built and FAIL against holding the same
+>   basket, though they pass on absolute return. Judge long-only candidates
+>   with `tests/eval/sleeve_backtest.py`, not `signal_backtest` alone.
 > - The forecast scorecard is written but has NOT yet been run on
 >   production. That needs the operator (`railway run`).
 > - Phase 4 is PARTLY DONE: the breakeven gate (ab536dc6a), the earnings

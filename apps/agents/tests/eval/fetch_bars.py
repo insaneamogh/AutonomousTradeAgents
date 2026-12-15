@@ -45,7 +45,7 @@ UNIVERSE = [
 def fetch(symbol: str, key: str, secret: str) -> list[dict]:
     url = (
         f"https://data.alpaca.markets/v2/stocks/{symbol}/bars"
-        f"?timeframe=1Day&start={START}&end={END}&limit=10000&feed=iex"
+        f"?timeframe=1Day&start={START}&end={END}&limit=10000&feed=iex&adjustment=split"
     )
     req = urllib.request.Request(
         url, headers={"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret}

@@ -355,6 +355,30 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-15 — (uncommitted) Two equity sleeves, and a split bug in the backtest
+
+- **Data bug.** `fixtures/bars.json.gz` was fetched without
+  `adjustment=split`: 13 splits read as crashes (NVDA -90%, GE +704%). Live
+  bars are split-adjusted, so the backtest judged different data from the one
+  that trades. `_load` now restates them and `fetch_bars` asks for adjusted
+  bars. Every recorded verdict was re-run: none flipped (shipped signal
+  |z| <= 1.43 at all horizons).
+- **Sleeves.** `strategies/equity_sleeves.py`: dual momentum and RSI(2)+IBS
+  pullback as `AlphaModel`s, NOT registered in `_SCORERS`.
+  `tests/eval/sleeve_backtest.py` trades them as a portfolio.
+- **Result: both FAIL.** On absolute return both pass (t=+4.10, +2.78). Against
+  the same basket at the same moments neither does (t=-0.29, +0.25). The
+  earlier PASS lines from `us_equities` have the same flaw.
+- **Verified.** A perfect-foresight picker passes the harness (t about +27) and
+  random picks show no gross excess, so a FAIL is not a blind harness. 18
+  deliberate breakages of the models, loader and harness each fail a test.
+- **Departures from the brief.** Exits fill at the next open, not the signal
+  close. No VIX in the fixture, so the SPY 200-day gate stands alone. T-bill
+  yields (FRED TB3MS) stand in for BIL. The $50M volume floor is scaled to
+  the IEX feed.
+- **Open.** Post-earnings drift is untested: there is no historical earnings
+  data here. No live path, admin, UI or cleanup work was done.
+
 ### 2026-12-15 — Simplify the decision pipeline
 
 One async runner handles scheduled and interactive runs. Pricing, risk and

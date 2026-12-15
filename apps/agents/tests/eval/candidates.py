@@ -37,6 +37,15 @@ RESULT, first and only run (2026-09-23, 58 large-cap symbols, 2021-2026):
   momentum_12_1        equity 60d   mean_net +0.362%  t=+0.66  hit 50.8%  n=1083  FAIL
                                     (halves t -0.43 / +1.20: not stable)
 
+Re-run 2026-12-15 on split-adjusted bars with next-open entry. The fixture had
+13 unadjusted splits, each read as a crash. Both verdicts stand, momentum only
+just:
+
+  short_term_reversal  equity  5d   mean_net -0.135%  t=-1.21  n=1480  FAIL
+  short_term_reversal  option  5d   mean     -4.385%  t=-1.61          FAIL
+  momentum_12_1        equity 60d   mean_net +1.106%  t=+2.22  n=1083  FAIL
+                                    (needs 2.24; halves t -0.58 / +3.38)
+
 Neither clears the bar. With the incumbent that makes three price-only
 signals on this universe with no detectable edge. Large-cap daily prices
 are the most-studied data in finance, so an edge is unlikely to live in
@@ -145,6 +154,7 @@ def verdicts(market_name: str = "US", data: dict | None = None) -> list[str]:
     lines.append(f"  momentum_12_1        equity {MOMENTUM_HORIZON}d  "
                  f"{evaluate(obs, bar, n_tests=N_TESTS).line()}")
     if market_name == "IN":
+        lines = [line.replace("PASS ", "INELIGIBLE ") for line in lines]
         lines.append("\n  Universe is today's NIFTY 50: survivorship bias flatters both lines.")
     return lines
 
