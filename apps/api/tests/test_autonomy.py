@@ -54,7 +54,7 @@ def _healthy(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(svc, "_market_open", lambda now: True)
 
     async def _conn(user_id, **kw):
-        return SimpleNamespace(broker="alpaca", access_token_expires_at=None,
+        return SimpleNamespace(broker="alpaca", access_token_expires_at=None, encrypted_access_token="",
                                status="active", auto_approve_consent=False)
 
     monkeypatch.setattr(broker_use, "get_active_broker_connection", _conn)

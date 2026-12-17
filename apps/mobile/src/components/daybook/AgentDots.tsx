@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Animated, Pressable, Text, View } from 'react-native';
+import { StyleSheet, Animated, Pressable, Text, View } from 'react-native';
 import { useVetoLedger } from '@/hooks/useInsights';
 import { formatMoney } from '../home/format';
 import { type, useInk, useReveal } from './style';
@@ -36,10 +36,10 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
   const missed = data?.rules.reduce((v, r) => v + (r.upsideBlockedUsd ?? 0), 0) ?? 0;
   const marked = data?.rules.some((r) => r.lossAvoidedUsd != null || r.upsideBlockedUsd != null);
   return (
-    <View style={{ gap: 12 }}>
+    <View style={styles.section}>
       <View style={type.row}>
         <Text style={[type.title, { color: ink.textPrimary }]}>Decision mix</Text>
-        <View style={{ flexDirection: 'row' }}>
+        <View style={styles.tabs}>
           {(['US', 'IN'] as const).map((m) => (
             <Pressable
               key={m}
@@ -52,10 +52,8 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
               }}
               style={[
                 type.button,
-                {
-                  paddingHorizontal: 10,
-                  backgroundColor: m === market ? ink.bgTileInset : undefined,
-                },
+                styles.tab,
+                { backgroundColor: m === market ? ink.bgTileInset : undefined },
               ]}
             >
               <Text
@@ -72,34 +70,34 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
       </View>
       {n > 0 && (
         <>
-          <View accessible={false} style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 }}>
+          <View accessible={false} style={styles.grid}>
             {Array.from({ length: n }, (_, i) => {
               let rank = offset + i;
               const group = groups.find(([, count]) => (rank -= count) < 0);
               if (!group) return null;
               const [label, , color] = group;
               const scale = sweep.interpolate({
-                inputRange: [(Math.min(i * 8, 240)) / duration, (Math.min(i * 8, 240) + 310) / duration],
+                inputRange: [
+                  Math.min(i * 8, 240) / duration,
+                  (Math.min(i * 8, 240) + 310) / duration,
+                ],
                 outputRange: [0, 1],
                 extrapolate: 'clamp',
               });
               return (
-                <View key={i} style={{ width: '7.1428%', alignItems: 'center' }}>
+                <View key={i} style={styles.cell}>
                   <Animated.View
-                    style={{
-                      width: 12,
-                      height: 12,
-                      borderRadius: 6,
-                      backgroundColor: color,
-                      opacity: filter && filter !== label ? 0.15 : 1,
-                      transform: [{ scale }],
-                    }}
+                    style={[
+                      styles.dot,
+                      filter && filter !== label ? styles.dotMuted : styles.dotActive,
+                      { backgroundColor: color, transform: [{ scale }] },
+                    ]}
                   />
                 </View>
               );
             })}
           </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 }}>
+          <View style={styles.legend}>
             {groups.map(
               ([label, count, color]) =>
                 count > 0 && (
@@ -117,11 +115,9 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
                         .reduce((s, g) => s + g[1], 0);
                       setPage(filter === label ? 0 : Math.floor(before / size));
                     }}
-                    style={[type.row, { minHeight: 44, gap: 5 }]}
+                    style={[type.row, styles.filter]}
                   >
-                    <View
-                      style={{ backgroundColor: color, width: 9, height: 9, borderRadius: 6 }}
-                    />
+                    <View style={[styles.swatch, { backgroundColor: color }]} />
                     <Text
                       style={[
                         type.label,
@@ -158,11 +154,7 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
           <Text style={[type.body, { color: ink.rose }]}>Couldn’t load outcomes · Retry</Text>
         </Pressable>
       ) : (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onPress}
-          style={{ gap: 7, paddingVertical: 8 }}
-        >
+        <Pressable accessibilityRole="button" onPress={onPress} style={styles.detail}>
           <Text style={[type.label, { color: ink.accentPrimary }]}>
             {isLoading
               ? 'Loading outcomes…'
@@ -185,3 +177,18 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  section: { gap: 12 },
+  tabs: { flexDirection: 'row' },
+  tab: { paddingHorizontal: 10 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },
+  cell: { width: '7.1428%', alignItems: 'center' },
+  dot: { width: 12, height: 12, borderRadius: 6 },
+  dotMuted: { opacity: 0.15 },
+  dotActive: { opacity: 1 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 },
+  filter: { minHeight: 44, gap: 5 },
+  swatch: { width: 9, height: 9, borderRadius: 6 },
+  detail: { gap: 7, paddingVertical: 8 },
+});

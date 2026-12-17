@@ -1,6 +1,6 @@
 import { snapshotAt } from './progress';
 import { useState } from 'react';
-import { Animated, Pressable, Text, View } from 'react-native';
+import { StyleSheet, Animated, Pressable, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Stop, Path, Circle } from 'react-native-svg';
 import { useQuery } from '@tanstack/react-query';
 import type { AccountHistoryResponse } from '@app/shared-types';
@@ -74,13 +74,13 @@ export function EquityChart() {
     );
   const color = dark ? '#93AFFF' : '#385FF3';
   return (
-    <View style={{ gap: 8 }}>
-      <View style={{ flexDirection: 'row', gap: 12 }}>
+    <View style={styles.block}>
+      <View style={styles.tabs}>
         {active?.map((c) => (
           <Pressable
             accessibilityRole="button"
             key={c.id}
-            style={{ minHeight: 44, justifyContent: 'center' }}
+            style={styles.tab}
             onPress={() => {
               inspect(undefined);
               choose(c.broker);
@@ -89,10 +89,8 @@ export function EquityChart() {
             <Text
               style={[
                 type.label,
-                {
-                  color: c === conn ? ink.accentPrimary : ink.textSecondary,
-                  textTransform: 'capitalize',
-                },
+                styles.tabLabel,
+                { color: c === conn ? ink.accentPrimary : ink.textSecondary },
               ]}
             >
               {c.broker} · {c.isPaper ? 'Paper' : 'Live'}
@@ -127,7 +125,7 @@ export function EquityChart() {
         </Text>
       ) : (
         <>
-          <Text style={[type.number, { fontSize: 30, color: ink.textPrimary }]}>
+          <Text style={[type.number, styles.balance, { color: ink.textPrimary }]}>
             {formatMoney(point?.equity ?? a.equity, a.currency, 2)}
           </Text>
           {point && first ? (
@@ -223,7 +221,7 @@ export function EquityChart() {
                   : 'Waiting for more snapshots in this range.'}
             </Text>
           )}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+          <View style={styles.legend}>
             {pts.length > 1 &&
               [-1, 1].map((delta) => (
                 <Pressable
@@ -268,3 +266,12 @@ export function EquityChart() {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  block: { gap: 8 },
+  tabs: { flexDirection: 'row', gap: 12 },
+  tab: { minHeight: 44, justifyContent: 'center' },
+  tabLabel: { textTransform: 'capitalize' },
+  balance: { fontSize: 30 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+});

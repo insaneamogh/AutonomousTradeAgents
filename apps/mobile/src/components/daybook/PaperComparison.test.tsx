@@ -2,8 +2,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { TextInput } from 'react-native';
 import { PaperComparison } from './PaperComparison';
 
-const mockConnections = jest.fn();
-const mockQuery = jest.fn();
+const mockConnections = jest.fn<
+  { data: { broker: string; isPaper: boolean; status: string; id?: string }[] },
+  []
+>();
+const mockQuery = jest.fn<{ data?: unknown }, [unknown]>();
 jest.mock('@/hooks/useBrokerConnections', () => ({
   useBrokerConnections: () => mockConnections(),
 }));
@@ -40,10 +43,12 @@ it('requests a symbol on demand and explains the review sample', () => {
   });
   expect(mockQuery).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
   act(() => {
-    tree.root.findByType(TextInput).props.onChangeText('aapl');
+    (
+      tree.root.findByType(TextInput).props as { onChangeText: (value: string) => void }
+    ).onChangeText('aapl');
   });
   act(() => {
-    tree.root.findByType(TextInput).props.onSubmitEditing();
+    (tree.root.findByType(TextInput).props as { onSubmitEditing: () => void }).onSubmitEditing();
   });
   expect(mockQuery).toHaveBeenLastCalledWith(
     expect.objectContaining({
@@ -54,14 +59,11 @@ it('requests a symbol on demand and explains the review sample', () => {
   expect(JSON.stringify(tree.toJSON())).toContain('Early results');
   expect(JSON.stringify(tree.toJSON())).toContain('+2.00');
   act(() => {
-    tree.root
-      .findAll(
-        (node) =>
-          !!node.props.accessibilityState &&
-          typeof node.props.onPress === 'function' &&
-          node.props.accessibilityState.expanded === false,
-      )[0]!
-      .props.onPress();
+    const toggle = tree.root.findAll((node) => {
+      const state = node.props.accessibilityState as { expanded?: boolean } | undefined;
+      return typeof node.props.onPress === 'function' && state?.expanded === false;
+    })[0];
+    (toggle.props as { onPress: () => void }).onPress();
   });
   expect(JSON.stringify(tree.toJSON())).toContain('Average Hybrid return');
   act(() => tree.unmount());

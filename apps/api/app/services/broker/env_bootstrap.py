@@ -49,6 +49,11 @@ def _is_paper_env() -> bool:
     return "paper" in base if base else True
 
 
+def env_paper_allowed(user_id: str, *, is_paper: bool) -> bool:
+    """Check existing rows on every use. Hosted authorization can be revoked after linking."""
+    return is_paper and _is_paper_env() and user_id in _env_connection_allowlist()
+
+
 async def ensure_env_broker_connection(
     user_id: str,
     *,

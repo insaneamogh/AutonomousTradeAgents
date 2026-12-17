@@ -32,7 +32,7 @@ import {
 import { useFonts } from 'expo-font';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
-import { Platform } from 'react-native';
+import { StyleSheet, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
@@ -118,7 +118,7 @@ export default function RootLayout() {
 
   if (!fontsReady && !fontError) return null;
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={styles.root}>
       <QueryClientProvider client={queryClient}>
         <SafeAreaProvider>
           <StatusBar style="auto" />
@@ -468,3 +468,7 @@ function PushTapHandler() {
 
   return null;
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+});

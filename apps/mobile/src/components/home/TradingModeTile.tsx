@@ -1,4 +1,4 @@
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { HapticPressable, cn } from '@app/ui';
@@ -26,14 +26,22 @@ export function TradingModeTile() {
         <Text
           className={cn(
             'text-[28px] font-medium leading-[32px]',
-            live ? 'text-rose dark:text-rose-dark' : 'text-text-primary dark:text-text-primary-dark',
+            live
+              ? 'text-rose dark:text-rose-dark'
+              : 'text-text-primary dark:text-text-primary-dark',
           )}
-          style={{ letterSpacing: -0.6 }}
+          style={styles.value}
         >
           {live ? 'LIVE' : 'PAPER'}
         </Text>
-        <Text className="text-[11px] text-text-tertiary dark:text-text-tertiary-dark">Settings →</Text>
+        <Text className="text-[11px] text-text-tertiary dark:text-text-tertiary-dark">
+          Settings →
+        </Text>
       </Tile>
     </HapticPressable>
   );
 }
+
+const styles = StyleSheet.create({
+  value: { letterSpacing: -0.6 },
+});

@@ -1,6 +1,15 @@
 import { decisionText, fitReasons, isBlocked, strategyLabel } from '@/lib/decisionText';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, PanResponder, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import {
+  StyleSheet,
+  Animated,
+  Platform,
+  PanResponder,
+  Pressable,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Clock3 } from 'lucide-react-native';
 import type { ApprovalProposalDto, DecisionSummaryDto } from '@app/shared-types';
 import { usePendingApprovals } from '@/hooks/useApprovals';
@@ -61,7 +70,9 @@ function decision(d: DecisionSummaryDto): Card {
     title,
     status: blocked ? 'Risk check' : held ? 'Hold' : (d.userResponse ?? 'Decision'),
     copy: blocked
-      ? [strategyLabel(d.riskVetoRule), ...fitReasons(d.selectorRationale)].filter(Boolean).join(' · ') || 'Blocked by risk checks'
+      ? [strategyLabel(d.riskVetoRule), ...fitReasons(d.selectorRationale)]
+          .filter(Boolean)
+          .join(' · ') || 'Blocked by risk checks'
       : fitReasons(d.selectorRationale).join(' · ') ||
         strategyLabel(d.selectedStrategy) ||
         'Open the ledger to see the full decision.',
@@ -121,7 +132,9 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
     const next = cards[(index + delta + cards.length) % cards.length];
     if (!next) return;
     if (Platform.OS === 'ios' && reduced === false) {
-      void import('expo-haptics').then(h=>h.impactAsync(h.ImpactFeedbackStyle.Light)).catch(()=>{});
+      void import('expo-haptics')
+        .then((h) => h.impactAsync(h.ImpactFeedbackStyle.Light))
+        .catch(() => {});
     }
     if (reduced !== false) {
       setKey(next.id);
@@ -152,8 +165,18 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const browse = (e: KeyboardEvent) => {
-      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented || e.repeat ||
-          (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable=true],[role=dialog]')) return;
+      if (
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey ||
+        e.defaultPrevented ||
+        e.repeat ||
+        (e.target as HTMLElement)?.closest?.(
+          'input,textarea,select,[contenteditable=true],[role=dialog]',
+        )
+      )
+        return;
       if (e.key === 'j' || e.key === 'k') go(e.key === 'j' ? 1 : -1);
     };
     document.addEventListener('keydown', browse);
@@ -177,21 +200,16 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
   const length = cards.length;
   return (
     <View>
-      <View style={{ paddingTop: length > 1 ? 20 : 0, overflow: 'hidden' }}>
+      <View style={[styles.stack, length > 1 ? styles.stackStacked : styles.stackSingle]}>
         {[2, 1].map(
           (offset) =>
             length > offset && (
               <View
                 key={offset}
-                style={{
-                  position: 'absolute',
-                  top: 20 - offset * 10,
-                  left: offset * 18,
-                  right: offset * 18,
-                  height: 132,
-                  borderRadius: 24,
-                  overflow: 'hidden',
-                }}
+                style={[
+                  styles.shadowCard,
+                  { top: 20 - offset * 10, left: offset * 18, right: offset * 18 },
+                ]}
               >
                 <Paper tone={offset === 2 ? 'lilac' : card?.tone === 'peach' ? 'cyan' : 'peach'} />
               </View>
@@ -199,60 +217,53 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
         )}
         <Animated.View
           {...pan.panHandlers}
-          style={{
-            borderRadius: 24,
-            overflow: 'hidden',
-            minHeight: large ? 315 : 268,
-            padding: large ? 26 : 19,
-            justifyContent: 'space-between',
-            gap: 22,
-            opacity: lift,
-            transform: [
-              { translateX: x },
-              {
-                rotate: x.interpolate({ inputRange: [-145, 145], outputRange: ['-4deg', '4deg'] }),
-              },
-              { translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) },
-              { scale: lift.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) },
-            ],
-          }}
+          style={[
+            styles.card,
+            large ? styles.cardLarge : styles.cardSmall,
+            {
+              opacity: lift,
+              transform: [
+                { translateX: x },
+                {
+                  rotate: x.interpolate({
+                    inputRange: [-145, 145],
+                    outputRange: ['-4deg', '4deg'],
+                  }),
+                },
+                { translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) },
+                { scale: lift.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) },
+              ],
+            },
+          ]}
         >
           <Paper tone={card?.tone ?? 'blue'} />
           {card ? (
             <View style={type.row}>
               <CompanyLogo symbol={card.symbol} size={large ? 46 : 42} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text numberOfLines={1} style={[type.body, { color: fg, fontSize: 18 }]}>
+              <View style={styles.identity}>
+                <Text numberOfLines={1} style={[type.body, styles.symbol, { color: fg }]}>
                   {company?.name ?? card.symbol}
                 </Text>
                 <Text numberOfLines={1} style={[type.label, { color: fg }]}>
                   {company ? card.symbol : card.review ? 'Proposal' : 'Decision'}
                 </Text>
               </View>
-              <View
-                style={[
-                  type.row,
-                  {
-                    gap: 5,
-                    backgroundColor: chip,
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
-                    borderRadius: 20,
-                  },
-                ]}
-              >
+              <View style={[type.row, styles.chip, { backgroundColor: chip }]}>
                 {card.review && <Clock3 size={14} color={fg} />}
-                <Text style={[type.label, { color: fg, textTransform: 'capitalize' }]}>
-                  {card.status}
-                </Text>
+                <Text style={[type.label, styles.status, { color: fg }]}>{card.status}</Text>
               </View>
             </View>
           ) : (
             <Text style={[type.label, { color: fg }]}>Agent journal</Text>
           )}
-          <View style={{ gap: 6 }}>
+          <View style={styles.copy}>
             <Text
-              style={[type.title, { fontSize: large ? 42 : 34, color: fg, letterSpacing: -1.2 }]}
+              style={[
+                type.title,
+                styles.headline,
+                large ? styles.headlineLarge : styles.headlineSmall,
+                { color: fg },
+              ]}
             >
               {card?.title ??
                 (loading
@@ -261,7 +272,7 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
                     ? 'Journal unavailable'
                     : 'Your first decision')}
             </Text>
-            <Text numberOfLines={3} style={[type.body, { maxWidth: 440, color: fg }]}>
+            <Text numberOfLines={3} style={[type.body, styles.description, { color: fg }]}>
               {card?.copy ??
                 (loading
                   ? 'Loading recent activity.'
@@ -270,11 +281,17 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
                     : 'When agents run, you’ll see their picks, holds and blocked trades here.')}
             </Text>
           </View>
-          <View style={[type.row, { flexWrap: 'wrap', gap: 10 }]}>
+          <View style={[type.row, styles.actions]}>
             {card && (
               <View>
                 <Text style={[type.label, { color: fg }]}>{card.caption}</Text>
-                <Text style={[type.number, { color: fg, fontSize: card.review ? 24 : 17 }]}>
+                <Text
+                  style={[
+                    type.number,
+                    card.review ? styles.amountReview : styles.amountStandard,
+                    { color: fg },
+                  ]}
+                >
                   {card.value}
                 </Text>
               </View>
@@ -300,7 +317,7 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
         </Animated.View>
       </View>
       {length > 1 && (
-        <View style={[type.row, { justifyContent: 'center', gap: 12 }]}>
+        <View style={[type.row, styles.controls]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Previous decision"
@@ -312,7 +329,7 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
           <View
             accessibilityLabel={`Decision ${index + 1} of ${length}`}
             accessible
-            style={{ flexDirection: 'row', gap: 6 }}
+            style={styles.pages}
           >
             {length > 7 ? (
               <Text style={[type.label, { color: ink.textSecondary }]}>
@@ -322,12 +339,11 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
               cards.map((c, i) => (
                 <View
                   key={c.id}
-                  style={{
-                    height: 6,
-                    width: i === index ? 21 : 6,
-                    borderRadius: 6,
-                    backgroundColor: i === index ? ink.accentPrimary : ink.borderStrong,
-                  }}
+                  style={[
+                    styles.marker,
+                    i === index ? styles.markerCurrent : styles.markerIdle,
+                    { backgroundColor: i === index ? ink.accentPrimary : ink.borderStrong },
+                  ]}
                 />
               ))
             )}
@@ -344,7 +360,7 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
       )}
       {card && failed && (
         <Pressable onPress={retry} accessibilityRole="button">
-          <Text style={[type.label, { color: ink.rose, paddingVertical: 12 }]}>
+          <Text style={[type.label, styles.error, { color: ink.rose }]}>
             {pending.isError ? 'Approval queue' : 'Decision history'} unavailable · Retry
           </Text>
         </Pressable>
@@ -352,3 +368,31 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  stack: { overflow: 'hidden' },
+  stackStacked: { paddingTop: 20 },
+  stackSingle: { paddingTop: 0 },
+  shadowCard: { position: 'absolute', height: 132, borderRadius: 24, overflow: 'hidden' },
+  card: { borderRadius: 24, overflow: 'hidden', justifyContent: 'space-between', gap: 22 },
+  cardLarge: { minHeight: 315, padding: 26 },
+  cardSmall: { minHeight: 268, padding: 19 },
+  identity: { flex: 1, gap: 2 },
+  symbol: { fontSize: 18 },
+  chip: { gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20 },
+  status: { textTransform: 'capitalize' },
+  copy: { gap: 6 },
+  headline: { letterSpacing: -1.2 },
+  headlineLarge: { fontSize: 42 },
+  headlineSmall: { fontSize: 34 },
+  description: { maxWidth: 440 },
+  actions: { flexWrap: 'wrap', gap: 10 },
+  amountReview: { fontSize: 24 },
+  amountStandard: { fontSize: 17 },
+  controls: { justifyContent: 'center', gap: 12 },
+  pages: { flexDirection: 'row', gap: 6 },
+  marker: { height: 6, borderRadius: 6 },
+  markerCurrent: { width: 21 },
+  markerIdle: { width: 6 },
+  error: { paddingVertical: 12 },
+});

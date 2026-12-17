@@ -2,7 +2,7 @@ import { SizingStrip } from './AgentProgress';
 import { parseSize } from './progress';
 import { Paper } from './Paper';
 import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Pressable, Text, TextInput, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { usePendingApprovals } from '@/hooks/useApprovals';
 import { formatMoney } from '../home/format';
@@ -22,14 +22,14 @@ export function StrategyLab() {
   const match = pick ? parseSize(applied, pick.qty) : null;
   const qty = match ?? 0;
   return (
-    <View style={{ gap: 12, paddingVertical: 12 }}>
+    <View style={styles.lab}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => toggle(!open)}
         style={type.row}
       >
-        <View style={{ flex: 1 }}>
+        <View style={styles.body}>
           <Text style={[type.title, { color: ink.textPrimary }]}>Position size preview</Text>
           <Text style={[type.label, { color: ink.textSecondary }]}>
             Local calculation only. No orders or saved rules.
@@ -49,7 +49,7 @@ export function StrategyLab() {
               <Text style={[type.label, { color: ink.textSecondary }]}>
                 {pick.symbol} · {match === null ? 'Original proposal' : 'Draft only'}
               </Text>
-              <View style={[type.row, { flexWrap: 'wrap' }]}>
+              <View style={[type.row, styles.options]}>
                 <Text style={[type.number, { color: ink.textPrimary }]}>
                   {match ?? pick.qty} shares
                 </Text>
@@ -75,16 +75,7 @@ export function StrategyLab() {
               replay(undefined);
             }}
             maxLength={100}
-            style={{
-              padding: 16,
-              fontFamily: 'Courier',
-              fontSize: 16,
-              lineHeight: 24,
-              backgroundColor: ink.bgTileInset,
-              color: ink.textPrimary,
-              minHeight: 94,
-              borderRadius: 14,
-            }}
+            style={[styles.editor, { backgroundColor: ink.bgTileInset, color: ink.textPrimary }]}
           />
           {pick ? (
             <Pressable
@@ -120,3 +111,17 @@ export function StrategyLab() {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  lab: { gap: 12, paddingVertical: 12 },
+  body: { flex: 1 },
+  options: { flexWrap: 'wrap' },
+  editor: {
+    padding: 16,
+    fontFamily: 'Courier',
+    fontSize: 16,
+    lineHeight: 24,
+    minHeight: 94,
+    borderRadius: 14,
+  },
+});

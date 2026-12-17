@@ -6,7 +6,7 @@
 import { act, create } from 'react-test-renderer';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import { Text } from 'react-native';
-import { palette } from '@app/ui/tokens';
+import type { palette } from '@app/ui/tokens';
 
 import { useIsWide } from '@/lib/layout';
 

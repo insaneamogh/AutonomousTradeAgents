@@ -2,7 +2,7 @@
 // tap to open the checklist, where every failing check carries its fix.
 
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { HapticPressable, Skeleton, cn } from '@app/ui';
 
@@ -58,10 +58,7 @@ export function AutonomyTile() {
     >
       <Tile className="gap-1.5">
         <TileLabel>Autonomy</TileLabel>
-        <Text
-          className={cn('text-[44px] font-medium leading-[48px]', v.tone)}
-          style={{ letterSpacing: -1 }}
-        >
+        <Text className={cn('text-[44px] font-medium leading-[48px]', v.tone)} style={styles.value}>
           {v.word}
         </Text>
         <Text className="text-[13px] leading-[18px] text-text-secondary dark:text-text-secondary-dark">
@@ -73,7 +70,9 @@ export function AutonomyTile() {
           </Text>
         )}
         <Text className="text-[11px] text-text-tertiary dark:text-text-tertiary-dark">
-          {failing > 0 ? `${failing} of ${checks.length} checks failing` : `${checks.length} checks ok`}
+          {failing > 0
+            ? `${failing} of ${checks.length} checks failing`
+            : `${checks.length} checks ok`}
           {open ? ' · tap to hide' : ' · tap for checklist'}
         </Text>
         {open && (
@@ -111,3 +110,7 @@ export function AutonomyTile() {
     </HapticPressable>
   );
 }
+
+const styles = StyleSheet.create({
+  value: { letterSpacing: -1 },
+});

@@ -378,6 +378,13 @@ function ConnectedBrokerCard({
   } | null>(null);
   const [consentError, setConsentError] = useState<string | null>(null);
   const isEnvLinked = connection.connectionSource === 'environment';
+  const paperDisabled =
+    isEnvLinked &&
+    connection.broker === 'alpaca' &&
+    connection.isPaper &&
+    connection.status === 'active' &&
+    connection.needsReconnect;
+  const warning = paperDisabled ? 'Paper access disabled' : 'Session expired';
   const isDemo = useIsDemoSession();
   const expired = connection.needsReconnect || connection.status === 'expired';
   const [reconnectStartedAt, setReconnectStartedAt] = useState<number>();
@@ -422,9 +429,10 @@ function ConnectedBrokerCard({
   const confirmDisconnect = async () => {
     const ok = await confirmAction({
       title: `Disconnect ${brokerLabel(connection)}?`,
-      message: isEnvLinked
-        ? 'The agent can no longer read positions or place orders for this account. Because it was linked from the server’s own Alpaca keys (not your own login), it will relink automatically the next time the server restarts while those keys stay configured.'
-        : 'The agent can no longer read positions or place orders for this account. You can reconnect anytime.',
+      message:
+        isEnvLinked && !paperDisabled
+          ? 'The agent can no longer read positions or place orders for this account. Because it was linked from the server’s own Alpaca keys (not your own login), it will relink automatically the next time the server restarts while those keys stay configured.'
+          : 'The agent can no longer read positions or place orders for this account. You can reconnect anytime.',
       confirmLabel: 'Disconnect',
       destructive: true,
     });
@@ -439,7 +447,7 @@ function ConnectedBrokerCard({
             <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
               {brokerLabel(connection)}
             </Text>
-            {isEnvLinked ? (
+            {isEnvLinked && !paperDisabled ? (
               <View
                 className={cn(
                   'rounded-full px-2 py-0.5',
@@ -460,18 +468,20 @@ function ConnectedBrokerCard({
               {connection.accountNumber}
             </Text>
           ) : null}
-          <Text className="font-sans text-[14px] text-text-tertiary dark:text-text-tertiary-dark">
-            {connectedSince(connection.createdAt)}
-          </Text>
+          {!expired && (
+            <Text className="font-sans text-[14px] text-text-tertiary dark:text-text-tertiary-dark">
+              {connectedSince(connection.createdAt)}
+            </Text>
+          )}
         </View>
         {expired ? (
           <View
             className="rounded-full border border-warning px-2 py-0.5 dark:border-warning-dark"
-            accessibilityLabel="Session expired"
-            testID={`broker-status-expired-${connection.broker}`}
+            accessibilityLabel={warning}
+            testID={`broker-status-${paperDisabled ? 'disabled' : 'expired'}-${connection.broker}`}
           >
             <Text className="font-sans text-[12px] font-semibold text-warning dark:text-warning-dark">
-              Session expired
+              {warning}
             </Text>
           </View>
         ) : (
@@ -482,14 +492,18 @@ function ConnectedBrokerCard({
         )}
       </View>
 
-      <BrokerSync connection={connection} reconnectStartedAt={reconnectStartedAt} />
+      {!paperDisabled && (
+        <BrokerSync connection={connection} reconnectStartedAt={reconnectStartedAt} />
+      )}
       {expired ? (
         <MotionReveal>
           <View className="gap-2">
             <Text className="font-sans text-[14px] leading-[21px] text-warning dark:text-warning-dark">
-              {connection.broker === 'zerodha'
-                ? 'Kite tokens expire daily. Reconnect to refresh balances and positions.'
-                : 'This session expired. Reconnect to refresh balances and positions.'}
+              {paperDisabled
+                ? 'This server cannot use its Alpaca paper keys. Reconnect through Alpaca to restore balance updates and paper trading.'
+                : connection.broker === 'zerodha'
+                  ? 'Kite tokens expire daily. Reconnect to refresh balances and positions.'
+                  : 'This session expired. Reconnect to refresh balances and positions.'}
             </Text>
             <Button
               label={reconnectBusy ? 'Waiting for browser…' : 'Reconnect'}
@@ -567,7 +581,7 @@ function ConnectedBrokerCard({
         <Text className="font-sans text-[14px] leading-[19px] text-text-tertiary dark:text-text-tertiary-dark">
           {DEMO_DISABLED_REASON}.
         </Text>
-      ) : isEnvLinked ? (
+      ) : isEnvLinked && !paperDisabled ? (
         <Text className="font-sans text-[14px] leading-[19px] text-text-tertiary dark:text-text-tertiary-dark">
           Will relink automatically while the server has Alpaca keys configured.
         </Text>

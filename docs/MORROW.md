@@ -2,6 +2,10 @@
 
 Morrow is the app name. Daybook is the journal design. Existing app identifiers, deep links and the paper/live control are preserved. Deploy the matching API and client together. This branch does not change Railway variables or account permissions.
 
+## Owner-only paper connection
+
+Hosted accounts normally connect via OAuth. For server-managed Alpaca paper credentials, verify the Morrow user ID and Alpaca account number together. Set `ALPACA_ENV_CONNECTION_USER_IDS` to that one ID and `ALPACA_ENV_PAPER_ENABLED=1`. The scheduler identity alone grants no hosted access. Review auto-approval consent and outstanding orders before restoring access, as scheduled trading can resume immediately. Never put broker secrets in Expo configuration.
+
 ## First run
 
 Use a migrated Postgres database and the existing auth, encryption and Alpaca OAuth configuration. For a no-model evaluation, set these values in the API environment before startup.

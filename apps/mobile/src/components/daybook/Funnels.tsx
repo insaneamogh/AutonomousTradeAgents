@@ -10,7 +10,7 @@
  */
 import { MotionReveal } from '../MotionReveal';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { StyleSheet, Pressable, Text, View } from 'react-native';
 import type { FunnelStageDto, ScanFunnelSweepDto, ScanFunnelUniverseDto } from '@app/shared-types';
 import { Skeleton } from '@app/ui';
 
@@ -43,8 +43,18 @@ export function barWidthPct(survivors: number, base: number, scale: FunnelScale)
 export const firstZeroStageKey = (rows: FunnelRow[]): string | null =>
   rows.find((r) => r.survivors === 0)?.key ?? null;
 
-function FunnelBarRow({ stage, index, base, scale, isZero }: {
-  stage: FunnelRow; index: number; base: number; scale: FunnelScale; isZero: boolean;
+function FunnelBarRow({
+  stage,
+  index,
+  base,
+  scale,
+  isZero,
+}: {
+  stage: FunnelRow;
+  index: number;
+  base: number;
+  scale: FunnelScale;
+  isZero: boolean;
 }) {
   const ink = useInk();
   const color = isZero ? ink.rose : ink.textPrimary;
@@ -56,26 +66,36 @@ function FunnelBarRow({ stage, index, base, scale, isZero }: {
       }`}
       className="flex-row items-center gap-3"
     >
-      <Text numberOfLines={2} className="w-[110px] text-[12px] leading-[16px]" style={{ color: isZero ? ink.rose : ink.textSecondary }}>
+      <Text
+        numberOfLines={2}
+        className="w-[110px] text-[12px] leading-[16px]"
+        style={{ color: isZero ? ink.rose : ink.textSecondary }}
+      >
         {stage.label}
       </Text>
-      <View className="h-3 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: ink.bgTileInset }}>
+      <View
+        className="h-3 flex-1 overflow-hidden rounded-full"
+        style={{ backgroundColor: ink.bgTileInset }}
+      >
         <MotionReveal bar delay={Math.min(index * 8, 240)}>
-        <View
-          testID={`funnel-bar-${stage.key}`}
-          style={{
-            height: 12,
-            width: `${barWidthPct(stage.survivors, base, scale)}%`,
-            minWidth: stage.survivors > 0 ? 2 : 0,
-            backgroundColor: isZero ? ink.rose : ink.accentPrimary,
-          }}
-        />
+          <View
+            testID={`funnel-bar-${stage.key}`}
+            style={{
+              ...styles.bar,
+              ...(stage.survivors > 0 ? styles.barVisible : styles.barEmpty),
+              width: `${barWidthPct(stage.survivors, base, scale)}%`,
+              backgroundColor: isZero ? ink.rose : ink.accentPrimary,
+            }}
+          />
         </MotionReveal>
       </View>
-      <Text className="w-[52px] text-right text-[13px]" style={{ color, fontFamily: 'Figtree', fontVariant: ['tabular-nums'] }}>
+      <Text className="w-[52px] text-right text-[13px]" style={[styles.figure, { color }]}>
         {fmtInt(stage.survivors)}
       </Text>
-      <Text className="w-[56px] text-right text-[12px]" style={{ color: ink.textTertiary, fontFamily: 'Figtree', fontVariant: ['tabular-nums'] }}>
+      <Text
+        className="w-[56px] text-right text-[12px]"
+        style={[styles.figure, { color: ink.textTertiary }]}
+      >
         {index === 0 ? '' : `−${fmtInt(stage.dropped)}`}
       </Text>
     </View>
@@ -86,14 +106,24 @@ function Note({ title, body }: { title: string; body: string }) {
   const ink = useInk();
   return (
     <View className="gap-1 py-2">
-      <Text className="text-[15px] font-semibold" style={{ color: ink.textPrimary }}>{title}</Text>
-      <Text className="text-[14px] leading-[20px]" style={{ color: ink.textSecondary }}>{body}</Text>
+      <Text className="text-[15px] font-semibold" style={{ color: ink.textPrimary }}>
+        {title}
+      </Text>
+      <Text className="text-[14px] leading-[20px]" style={{ color: ink.textSecondary }}>
+        {body}
+      </Text>
     </View>
   );
 }
 
 function Skeletons({ rows }: { rows: number }) {
-  return <View className="gap-3">{Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-4 w-full" />)}</View>;
+  return (
+    <View className="gap-3">
+      {Array.from({ length: rows }, (_, i) => (
+        <Skeleton key={i} className="h-4 w-full" />
+      ))}
+    </View>
+  );
 }
 
 // ── Contract funnel ───────────────────────────────────────────────────
@@ -113,17 +143,20 @@ const REASON_STAGE_KEY: Record<string, string> = {
 const REJECTION_SENTENCE: Record<string, (n: number) => string> = {
   no_matching_contract_type: (n) =>
     `${fmtInt(n)} contracts were in the chain; none matched the contract type this thesis wanted (a call for bullish, a put for bearish).`,
-  no_expiry_in_window: (n) => `${fmtInt(n)} contracts were the right type; none had an expiry in the 10–45 day window.`,
+  no_expiry_in_window: (n) =>
+    `${fmtInt(n)} contracts were the right type; none had an expiry in the 10–45 day window.`,
   no_delta_in_band: (n) =>
     `${fmtInt(n)} contracts were in the DTE window; none had a delta in the target band (0.35–0.75 for high-conviction setups, 0.25–0.65 otherwise).`,
   no_liquid_contract: (n) =>
     `${fmtInt(n)} contracts were in the delta band; none cleared the liquidity floor (open interest of at least 100, spread no wider than 12%).`,
   no_iv: (n) => `${fmtInt(n)} contracts were liquid; none had implied volatility reported.`,
-  iv_outside_plausible_band: (n) => `${fmtInt(n)} contracts had IV reported; none fell inside a plausible band versus realized volatility.`,
+  iv_outside_plausible_band: (n) =>
+    `${fmtInt(n)} contracts had IV reported; none fell inside a plausible band versus realized volatility.`,
 };
 
 function rejectionSentence(reason: string, stages: FunnelStageDto[]): string {
-  if (reason === 'no_candidates') return 'The options chain fetch returned no candidates at all, so nothing reached the first filter.';
+  if (reason === 'no_candidates')
+    return 'The options chain fetch returned no candidates at all, so nothing reached the first filter.';
   const stage = stages.find((s) => s.key === REASON_STAGE_KEY[reason]);
   const build = REJECTION_SENTENCE[reason];
   return stage && build ? build(stage.dropped) : 'No contract cleared every filter this pass.';
@@ -145,7 +178,15 @@ export interface ContractFunnelProps {
 }
 
 export function ContractFunnel({
-  stages, loading = false, windowDays, runs, bought, rejectionReason, rejectionStage, symbol, selectedOcc,
+  stages,
+  loading = false,
+  windowDays,
+  runs,
+  bought,
+  rejectionReason,
+  rejectionStage,
+  symbol,
+  selectedOcc,
 }: ContractFunnelProps) {
   const ink = useInk();
   const [scale, setScale] = useState<FunnelScale>('linear');
@@ -157,7 +198,13 @@ export function ContractFunnel({
   return (
     <Tile className="gap-3">
       <View className="flex-row flex-wrap items-center justify-between gap-2">
-        <TileLabel>{aggregate ? 'Contracts considered' : symbol ? `Contract funnel · ${symbol}` : 'Contract funnel'}</TileLabel>
+        <TileLabel>
+          {aggregate
+            ? 'Contracts considered'
+            : symbol
+              ? `Contract funnel · ${symbol}`
+              : 'Contract funnel'}
+        </TileLabel>
         {aggregate ? (
           <Text className="text-[12px]" style={{ color: ink.textTertiary }}>
             {`${windowDays}d · ${runs ?? 0} run${(runs ?? 0) === 1 ? '' : 's'} · ${bought ?? 0} bought`}
@@ -176,7 +223,10 @@ export function ContractFunnel({
               className="min-h-[44px] justify-center rounded-full px-4"
               style={{ backgroundColor: scale === s ? ink.bgTileInset : ink.bgCanvas }}
             >
-              <Text className="text-[13px] font-medium" style={{ color: scale === s ? ink.textPrimary : ink.textSecondary }}>
+              <Text
+                className="text-[13px] font-medium"
+                style={{ color: scale === s ? ink.textPrimary : ink.textSecondary }}
+              >
                 {s === 'linear' ? 'Linear' : 'Log'}
               </Text>
             </Pressable>
@@ -193,8 +243,15 @@ export function ContractFunnel({
       ) : (
         <>
           {rejectionReason ? (
-            <View accessibilityRole="alert" className="gap-1 rounded-2xl p-3" style={{ backgroundColor: ink.roseSubtle }}>
-              <Text className="text-[13px] font-semibold" style={{ color: ink.rose }}>{`HELD · ${rejectionReason}`}</Text>
+            <View
+              accessibilityRole="alert"
+              className="gap-1 rounded-2xl p-3"
+              style={{ backgroundColor: ink.roseSubtle }}
+            >
+              <Text
+                className="text-[13px] font-semibold"
+                style={{ color: ink.rose }}
+              >{`HELD · ${rejectionReason}`}</Text>
               <Text className="text-[14px] leading-[20px]" style={{ color: ink.textPrimary }}>
                 {rejectionSentence(rejectionReason, stages)}
               </Text>
@@ -202,15 +259,27 @@ export function ContractFunnel({
           ) : null}
           <View className="gap-2.5">
             {stages.map((s, i) => (
-              <FunnelBarRow key={s.key} stage={s} index={i} base={base} scale={scale} isZero={s.key === zeroKey} />
+              <FunnelBarRow
+                key={s.key}
+                stage={s}
+                index={i}
+                base={base}
+                scale={scale}
+                isZero={s.key === zeroKey}
+              />
             ))}
           </View>
           {aggregate ? (
-            <Text className="self-end text-[13px] font-semibold" style={{ color: ink.textPrimary, fontFamily: 'Figtree' }}>
+            <Text
+              className="self-end text-[13px] font-semibold"
+              style={[styles.contract, { color: ink.textPrimary }]}
+            >
               {`WE BOUGHT ${bought ?? 0}`}
             </Text>
           ) : selectedOcc ? (
-            <Text className="self-end text-[13px]" style={{ color: ink.mint, fontFamily: 'Figtree' }}>{selectedOcc}</Text>
+            <Text className="self-end text-[13px]" style={[styles.contract, { color: ink.mint }]}>
+              {selectedOcc}
+            </Text>
           ) : null}
         </>
       )}
@@ -241,7 +310,12 @@ export function ScanFunnel({ universe, sweep, loading = false }: ScanFunnelProps
   // The eligible universe can be absent while sweeps keep running; never
   // draw it as a zero-width bar, start from the sweep's own base instead.
   const bars: { key: string; label: string; value: number }[] = [];
-  if (universe.eligibleCount != null) bars.push({ key: 'eligible_universe', label: 'Eligible universe', value: universe.eligibleCount });
+  if (universe.eligibleCount != null)
+    bars.push({
+      key: 'eligible_universe',
+      label: 'Eligible universe',
+      value: universe.eligibleCount,
+    });
   if (sweep) {
     bars.push(
       { key: 'examined_this_sweep', label: 'Examined this sweep', value: sweep.watchlistSize },
@@ -264,9 +338,13 @@ export function ScanFunnel({ universe, sweep, loading = false }: ScanFunnelProps
       <View className="flex-row flex-wrap items-center justify-between gap-2">
         <TileLabel>Symbol scan funnel</TileLabel>
         {sweep?.kind === 'triggered' ? (
-          <Text className="text-[12px]" style={{ color: ink.textTertiary }}>TRIGGERED · NARROW SAMPLE</Text>
+          <Text className="text-[12px]" style={{ color: ink.textTertiary }}>
+            TRIGGERED · NARROW SAMPLE
+          </Text>
         ) : sweep?.kind === 'baseline' ? (
-          <Text className="text-[12px]" style={{ color: ink.textTertiary }}>BASELINE SWEEP</Text>
+          <Text className="text-[12px]" style={{ color: ink.textTertiary }}>
+            BASELINE SWEEP
+          </Text>
         ) : null}
       </View>
       {loading ? (
@@ -280,7 +358,14 @@ export function ScanFunnel({ universe, sweep, loading = false }: ScanFunnelProps
         <>
           <View className="gap-2.5">
             {rows.map((r, i) => (
-              <FunnelBarRow key={r.key} stage={r} index={i} base={base} scale="linear" isZero={r.key === zeroKey} />
+              <FunnelBarRow
+                key={r.key}
+                stage={r}
+                index={i}
+                base={base}
+                scale="linear"
+                isZero={r.key === zeroKey}
+              />
             ))}
             {universe.eligibleCount != null && universe.examinedCount != null ? (
               <Text className="text-[12px] leading-[17px]" style={{ color: ink.textTertiary }}>
@@ -290,11 +375,20 @@ export function ScanFunnel({ universe, sweep, loading = false }: ScanFunnelProps
           </View>
           {capped.length > 0 ? (
             <View className="gap-1.5 border-t pt-3" style={{ borderColor: ink.hairline }}>
-              <Text className="text-[12px]" style={{ color: ink.textTertiary }}>Cleared the math but didn’t reach the LLM</Text>
+              <Text className="text-[12px]" style={{ color: ink.textTertiary }}>
+                Cleared the math but didn’t reach the LLM
+              </Text>
               {capped.map(([reason, count]) => (
                 <View key={reason} className="flex-row justify-between gap-3">
-                  <Text className="flex-1 text-[14px]" style={{ color: ink.textPrimary }}>{CAPPED_REASON_LABEL[reason] ?? reason}</Text>
-                  <Text className="text-[14px]" style={{ color: ink.textTertiary, fontFamily: 'Figtree', fontVariant: ['tabular-nums'] }}>{fmtInt(count)}</Text>
+                  <Text className="flex-1 text-[14px]" style={{ color: ink.textPrimary }}>
+                    {CAPPED_REASON_LABEL[reason] ?? reason}
+                  </Text>
+                  <Text
+                    className="text-[14px]"
+                    style={[styles.figure, { color: ink.textTertiary }]}
+                  >
+                    {fmtInt(count)}
+                  </Text>
                 </View>
               ))}
             </View>
@@ -304,3 +398,11 @@ export function ScanFunnel({ universe, sweep, loading = false }: ScanFunnelProps
     </Tile>
   );
 }
+
+const styles = StyleSheet.create({
+  bar: { height: 12 },
+  barVisible: { minWidth: 2 },
+  barEmpty: { minWidth: 0 },
+  contract: { fontFamily: 'Figtree' },
+  figure: { fontFamily: 'Figtree', fontVariant: ['tabular-nums'] },
+});

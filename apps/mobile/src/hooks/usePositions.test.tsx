@@ -12,8 +12,9 @@ import { useFlattenAll } from './usePositions';
 
 jest.mock('@/lib/api', () => ({ request: jest.fn() }));
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { request } = jest.requireMock('@/lib/api') as { request: jest.Mock };
+const { request } = jest.requireMock<{ request: jest.Mock<Promise<FlattenAllResponse>> }>(
+  '@/lib/api',
+);
 
 describe('useFlattenAll', () => {
   let qc: QueryClient;
@@ -40,7 +41,7 @@ describe('useFlattenAll', () => {
       return null;
     }
 
-    await act(async () => {
+    act(() => {
       create(
         <QueryClientProvider client={qc}>
           <Harness />

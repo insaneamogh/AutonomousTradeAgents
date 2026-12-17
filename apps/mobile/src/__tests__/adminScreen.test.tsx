@@ -1,7 +1,10 @@
 import { act, create } from 'react-test-renderer';
 import AdminScreen from '../../app/admin';
 
-const mockMode = jest.fn();
+const mockMode = jest.fn<
+  { isLoading: boolean; isError?: boolean; data?: { isAdmin: boolean } },
+  []
+>();
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn() }) }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
 jest.mock('@/hooks/useTradingMode', () => ({ useTradingMode: () => mockMode() }));

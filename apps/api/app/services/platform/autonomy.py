@@ -198,12 +198,16 @@ async def _check_broker(user_id: str) -> AutonomyCheck:
             detail=f"No active Alpaca {mode} connection for the US scheduler.",
             fix=f"Connect an Alpaca {mode} account in Settings",
         )
-    from app.routers.broker import _needs_reconnect
+    from app.routers.broker import _connection_source, _needs_reconnect
 
-    if _needs_reconnect(conn):
+    source = _connection_source(conn)
+    if _needs_reconnect(conn, source=source):
         return AutonomyCheck(
             id="broker", label="Broker connected", ok=False, severity="blocker",
-            detail=f"The {conn.broker} session has expired.",
+            detail=(
+                "Server-managed Alpaca paper access is disabled for this account."
+                if source == "environment" else f"The {conn.broker} session has expired."
+            ),
             fix=f"Reconnect {conn.broker}",
         )
     return AutonomyCheck(

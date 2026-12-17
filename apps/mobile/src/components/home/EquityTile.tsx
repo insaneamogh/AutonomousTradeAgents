@@ -1,7 +1,7 @@
 // Equity today. Mock data must never look real: with no active broker
 // connection the tile says so and points to Settings instead of a number.
 
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { ErrorState, HapticPressable, Skeleton, cn } from '@app/ui';
@@ -33,7 +33,8 @@ export function EquityTile() {
             No broker connected
           </Text>
           <Text className="text-[12px] text-text-secondary dark:text-text-secondary-dark">
-            Connect one in Settings to see your real equity. Nothing here is a live number until you do.
+            Connect one in Settings to see your real equity. Nothing here is a live number until you
+            do.
           </Text>
           <Text className="text-[12px] font-medium text-text-primary dark:text-text-primary-dark">
             Open Settings →
@@ -66,7 +67,11 @@ export function EquityTile() {
 
   const a = account.data;
   if (a.snapshotPending) {
-    return <Tile><TileLabel>Waiting for first broker sync</TileLabel></Tile>;
+    return (
+      <Tile>
+        <TileLabel>Waiting for first broker sync</TileLabel>
+      </Tile>
+    );
   }
   const cur = a.currency ?? 'USD';
   const positive = a.todayPnl >= 0;
@@ -78,7 +83,7 @@ export function EquityTile() {
       </TileLabel>
       <Text
         className="text-[48px] font-medium leading-[52px] text-text-primary dark:text-text-primary-dark"
-        style={{ fontVariant: ['tabular-nums'], letterSpacing: -1.2 }}
+        style={styles.value}
         testID="equity-value"
       >
         {formatMoney(a.equity, cur)}
@@ -99,3 +104,7 @@ export function EquityTile() {
     </Tile>
   );
 }
+
+const styles = StyleSheet.create({
+  value: { fontVariant: ['tabular-nums'], letterSpacing: -1.2 },
+});

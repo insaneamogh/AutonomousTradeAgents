@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Animated, Pressable, Text, View } from 'react-native';
+import { StyleSheet, Animated, Pressable, Text, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 
 import { type, useInk, useReveal } from './style';
@@ -29,41 +29,32 @@ export function InputCoverage({ data }: { data: Record<string, unknown> }) {
     .filter(Boolean)
     .join(' · ');
   return (
-    <View
-      style={{
-        backgroundColor: ink.bgSurfaceMuted,
-        borderRadius: 16,
-        paddingHorizontal: 14,
-        marginVertical: 8,
-      }}
-    >
+    <View style={[styles.container, { backgroundColor: ink.bgSurfaceMuted }]}>
       <Pressable
         onPress={() => toggle(!open)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={`Inputs available, ${available.length} of ${total}`}
-        style={[type.row, { minHeight: 48, flexWrap: 'wrap' }]}
+        style={[type.row, styles.header]}
       >
         <Text style={[type.label, { color: ink.textPrimary }]}>
           Inputs · {available.length}/{total}
         </Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        <View style={styles.status}>
           {[...available, ...missing].map((name, i) => (
             <View
               key={name}
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: 4,
-                backgroundColor: i < available.length ? ink.accentPrimary : ink.borderStrong,
-              }}
+              style={[
+                styles.dot,
+                { backgroundColor: i < available.length ? ink.accentPrimary : ink.borderStrong },
+              ]}
             />
           ))}
           <Arrow size={17} color={ink.textSecondary} />
         </View>
       </Pressable>
       {open && (
-        <Animated.View style={{ opacity, gap: 7, paddingBottom: 14 }}>
+        <Animated.View style={[styles.detail, { opacity }]}>
           <Text style={caption}>Available · {available.join(', ') || 'None'}</Text>
           {missing.length > 0 && <Text style={caption}>Unavailable · {missing.join(', ')}</Text>}
           {details ? <Text style={caption}>{details}</Text> : null}
@@ -75,3 +66,11 @@ export function InputCoverage({ data }: { data: Record<string, unknown> }) {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { borderRadius: 16, paddingHorizontal: 14, marginVertical: 8 },
+  header: { minHeight: 48, flexWrap: 'wrap' },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  detail: { gap: 7, paddingBottom: 14 },
+});

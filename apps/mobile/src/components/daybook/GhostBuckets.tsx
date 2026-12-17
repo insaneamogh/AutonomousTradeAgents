@@ -4,7 +4,7 @@
  * added to account P&L. A ghost finalizes only after its horizon of trading
  * days, so every figure says whether it is settled, provisional or pending.
  */
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Skeleton } from '@app/ui';
 import type { VetoLedgerResponse } from '@app/shared-types';
 
@@ -25,7 +25,13 @@ import {
 
 import { useInk } from './style';
 
-export function GhostBuckets({ market, currency }: { market: InsightsMarket; currency: InsightsCurrency }) {
+export function GhostBuckets({
+  market,
+  currency,
+}: {
+  market: InsightsMarket;
+  currency: InsightsCurrency;
+}) {
   const ink = useInk();
   const { data: ghost, isLoading, isError } = useGhostSummary(30, market);
   if (isLoading) return <Skeleton className="h-24 w-full" />;
@@ -66,7 +72,12 @@ export function GhostBuckets({ market, currency }: { market: InsightsMarket; cur
             {declined.count === 0
               ? '—'
               : (ghostSideMoney(ghost.missedUsd, declined.upsideBlockedUsd, currency) ??
-                pendingAwareMoney(ghost.missedUsd, declined.pendingCount, ghost.missedSoFarUsd, currency))}
+                pendingAwareMoney(
+                  ghost.missedUsd,
+                  declined.pendingCount,
+                  ghost.missedSoFarUsd,
+                  currency,
+                ))}
           </TileValue>
           <HeroSub>
             {emptyBucketCaption(declined.count, 'No picks declined by hand. Auto-approve is on.') ??
@@ -88,17 +99,19 @@ export function GhostBuckets({ market, currency }: { market: InsightsMarket; cur
           return (
             <Tile key={label as string} inset className="min-w-[240px] flex-1 gap-1">
               <TileLabel>{label as string}</TileLabel>
-              <Text style={{ color: toneColor(b.ghostPnl), fontFamily: 'Figtree', fontSize: 28, fontVariant: ['tabular-nums'] }}>
+              <Text style={[styles.balance, { color: toneColor(b.ghostPnl) }]}>
                 {signedMoney(b.ghostPnl, currency)}
               </Text>
-              <HeroSub>{stillMarkingCaption(b.count, b.pendingCount, b.oldestPendingRemainingTradingDays)}</HeroSub>
+              <HeroSub>
+                {stillMarkingCaption(b.count, b.pendingCount, b.oldestPendingRemainingTradingDays)}
+              </HeroSub>
             </Tile>
           );
         })}
       </View>
       <Text className="text-[12px] leading-[17px]" style={{ color: ink.textTertiary }}>
-        Ghost P&L marks every pick you didn’t take to the same horizon it would have run. It is a counterfactual, not a
-        fill, and it never touches the broker.
+        Ghost P&L marks every pick you didn’t take to the same horizon it would have run. It is a
+        counterfactual, not a fill, and it never touches the broker.
       </Text>
     </View>
   );
@@ -115,13 +128,16 @@ export function TrimList({ ledger }: { ledger: VetoLedgerResponse }) {
       ) : (
         <>
           <Text className="text-[12px] leading-[17px]" style={{ color: ink.textTertiary }}>
-            A trim resized an approved trade smaller. It never counts toward the {ledger.totalVetoes} vetoes: a veto let
-            nothing through, a trim let a smaller trade through.
+            {`A trim resized an approved trade smaller. It never counts toward the ${ledger.totalVetoes} vetoes: a veto let nothing through, a trim let a smaller trade through.`}
           </Text>
           {ledger.trims.map((t) => (
             <View key={t.rule} className="flex-row justify-between gap-3">
-              <Text className="flex-1 text-[14px]" style={{ color: ink.textPrimary }}>{ruleLabel(t.rule)}</Text>
-              <Text className="text-[14px]" style={{ color: ink.textSecondary, fontFamily: 'Figtree', fontVariant: ['tabular-nums'] }}>{t.count}</Text>
+              <Text className="flex-1 text-[14px]" style={{ color: ink.textPrimary }}>
+                {ruleLabel(t.rule)}
+              </Text>
+              <Text className="text-[14px]" style={[styles.figure, { color: ink.textSecondary }]}>
+                {t.count}
+              </Text>
             </View>
           ))}
         </>
@@ -129,3 +145,8 @@ export function TrimList({ ledger }: { ledger: VetoLedgerResponse }) {
     </Tile>
   );
 }
+
+const styles = StyleSheet.create({
+  balance: { fontFamily: 'Figtree', fontSize: 28, fontVariant: ['tabular-nums'] },
+  figure: { fontFamily: 'Figtree', fontVariant: ['tabular-nums'] },
+});

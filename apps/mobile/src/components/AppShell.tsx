@@ -9,7 +9,7 @@
  * Expo Router's own. Auth routes and signed-out sessions get no rail.
  */
 import { useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { StyleSheet, Pressable, ScrollView, Text, View } from 'react-native';
 import { Link, usePathname } from 'expo-router';
 import type { Href } from 'expo-router';
 import {
@@ -45,18 +45,30 @@ interface RailItem {
 
 export const RAIL_ITEMS: RailItem[] = [
   { label: 'Journal', href: '/', icon: BookOpen, owns: ['/'] },
-  { label: 'Ledger', href: '/approvals', icon: History, owns: ['/approvals', '/decision', '/pick', '/council'] },
+  {
+    label: 'Ledger',
+    href: '/approvals',
+    icon: History,
+    owns: ['/approvals', '/decision', '/pick', '/council'],
+  },
   { label: 'Agents', href: '/strategies', icon: Orbit, owns: ['/strategies'] },
   { label: 'Review', href: '/review', icon: ClipboardCheck, owns: ['/review', '/calibration'] },
   { label: 'Portfolio', href: '/positions', icon: Briefcase, owns: ['/positions'] },
   { label: 'Ghost P&L', href: '/vetoes', icon: Ghost, owns: ['/vetoes'] },
-  { label: 'Settings', href: '/settings', icon: SettingsIcon, owns: ['/settings', '/watchlist', '/admin'] },
+  {
+    label: 'Settings',
+    href: '/settings',
+    icon: SettingsIcon,
+    owns: ['/settings', '/watchlist', '/admin'],
+  },
 ];
 
 export function railItemFor(pathname: string): RailItem | undefined {
   if (pathname === '/') return RAIL_ITEMS[0];
   return RAIL_ITEMS.find((item) =>
-    item.owns.some((prefix) => prefix !== '/' && (pathname === prefix || pathname.startsWith(`${prefix}/`))),
+    item.owns.some(
+      (prefix) => prefix !== '/' && (pathname === prefix || pathname.startsWith(`${prefix}/`)),
+    ),
   );
 }
 
@@ -68,10 +80,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (!wide || !authed || pathname.startsWith('/auth')) return <>{children}</>;
 
   return (
-    <View style={{ flex: 1, flexDirection: 'row', backgroundColor: ink.bgCanvas }}>
+    <View style={[styles.workspace, { backgroundColor: ink.bgCanvas }]}>
       <Rail pathname={pathname} />
-      <View style={{ flex: 1, alignItems: 'center' }}>
-        <View style={{ flex: 1, width: '100%', maxWidth: layout.workspaceMaxWidth }}>{children}</View>
+      <View style={styles.center}>
+        <View style={[styles.content, { maxWidth: layout.workspaceMaxWidth }]}>{children}</View>
       </View>
     </View>
   );
@@ -91,10 +103,13 @@ function Rail({ pathname }: { pathname: string }) {
     <View
       role="navigation"
       aria-label="Primary"
-      style={{ width: layout.railWidth, borderRightWidth: 1, borderRightColor: ink.hairline, backgroundColor: ink.bgCanvas }}
+      style={[
+        styles.rail,
+        { width: layout.railWidth, borderRightColor: ink.hairline, backgroundColor: ink.bgCanvas },
+      ]}
     >
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 4, flexGrow: 1 }}>
-        <Text accessibilityRole="header" style={{ fontFamily: 'Newsreader', fontSize: 28, color: ink.textPrimary, paddingBottom: 12 }}>
+      <ScrollView contentContainerStyle={styles.railContent}>
+        <Text accessibilityRole="header" style={[styles.wordmark, { color: ink.textPrimary }]}>
           Morrow
         </Text>
         {RAIL_ITEMS.map((item) => {
@@ -109,26 +124,31 @@ function Rail({ pathname }: { pathname: string }) {
                 accessibilityLabel={badge ? `${item.label}, ${badge} pending` : item.label}
                 onHoverIn={() => setHovered(item.label)}
                 onHoverOut={() => setHovered(null)}
-                style={{
-                  minHeight: layout.minTarget,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 12,
-                  paddingHorizontal: 12,
-                  borderRadius: 14,
-                  backgroundColor: current
-                    ? ink.bgTileInset
-                    : hovered === item.label
-                      ? ink.bgSurfaceMuted
-                      : 'transparent',
-                }}
+                style={[
+                  styles.link,
+                  {
+                    minHeight: layout.minTarget,
+                    backgroundColor: current
+                      ? ink.bgTileInset
+                      : hovered === item.label
+                        ? ink.bgSurfaceMuted
+                        : 'transparent',
+                  },
+                ]}
               >
                 <Icon size={20} color={current ? ink.textPrimary : ink.textSecondary} />
-                <Text style={{ flex: 1, fontFamily: 'Figtree', fontSize: 15, color: current ? ink.textPrimary : ink.textSecondary }}>
+                <Text
+                  style={[styles.label, { color: current ? ink.textPrimary : ink.textSecondary }]}
+                >
                   {item.label}
                 </Text>
                 {badge ? (
-                  <Text style={{ fontFamily: 'Figtree', fontSize: 12, color: ink.onAccent, backgroundColor: ink.accentPrimary, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1, overflow: 'hidden' }}>
+                  <Text
+                    style={[
+                      styles.badge,
+                      { color: ink.onAccent, backgroundColor: ink.accentPrimary },
+                    ]}
+                  >
                     {badge}
                   </Text>
                 ) : null}
@@ -136,7 +156,7 @@ function Rail({ pathname }: { pathname: string }) {
             </Link>
           );
         })}
-        <View style={{ flex: 1, minHeight: 20 }} />
+        <View style={styles.spacer} />
         <ModeBadges />
         <RailButton
           label={dark ? 'Use light theme' : 'Use dark theme'}
@@ -144,7 +164,11 @@ function Rail({ pathname }: { pathname: string }) {
           onPress={() => setTheme(dark ? 'light' : 'dark')}
         />
         <RailButton label="Sign out" icon={LogOut} onPress={() => void signOut()} />
-        <Text numberOfLines={1} accessibilityLabel={`Signed in as ${email}`} style={{ fontFamily: 'Figtree', fontSize: 12, color: ink.textTertiary, paddingHorizontal: 12 }}>
+        <Text
+          numberOfLines={1}
+          accessibilityLabel={`Signed in as ${email}`}
+          style={[styles.email, { color: ink.textTertiary }]}
+        >
           {email}
         </Text>
       </ScrollView>
@@ -152,7 +176,15 @@ function Rail({ pathname }: { pathname: string }) {
   );
 }
 
-function RailButton({ label, icon: Icon, onPress }: { label: string; icon: LucideIcon; onPress: () => void }) {
+function RailButton({
+  label,
+  icon: Icon,
+  onPress,
+}: {
+  label: string;
+  icon: LucideIcon;
+  onPress: () => void;
+}) {
   const ink = useInk();
   return (
     <Pressable
@@ -166,11 +198,41 @@ function RailButton({ label, icon: Icon, onPress }: { label: string; icon: Lucid
         gap: 12,
         paddingHorizontal: 12,
         borderRadius: 14,
-        backgroundColor: (state as { hovered?: boolean }).hovered ? ink.bgSurfaceMuted : 'transparent',
+        backgroundColor: (state as { hovered?: boolean }).hovered
+          ? ink.bgSurfaceMuted
+          : 'transparent',
       })}
     >
       <Icon size={20} color={ink.textSecondary} />
-      <Text style={{ fontFamily: 'Figtree', fontSize: 15, color: ink.textSecondary }}>{label}</Text>
+      <Text style={[styles.action, { color: ink.textSecondary }]}>{label}</Text>
     </Pressable>
   );
 }
+
+const styles = StyleSheet.create({
+  workspace: { flex: 1, flexDirection: 'row' },
+  center: { flex: 1, alignItems: 'center' },
+  content: { flex: 1, width: '100%' },
+  rail: { borderRightWidth: 1 },
+  railContent: { padding: 16, gap: 4, flexGrow: 1 },
+  wordmark: { fontFamily: 'Newsreader', fontSize: 28, paddingBottom: 12 },
+  link: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+  },
+  label: { flex: 1, fontFamily: 'Figtree', fontSize: 15 },
+  badge: {
+    fontFamily: 'Figtree',
+    fontSize: 12,
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+    overflow: 'hidden',
+  },
+  spacer: { flex: 1, minHeight: 20 },
+  email: { fontFamily: 'Figtree', fontSize: 12, paddingHorizontal: 12 },
+  action: { fontFamily: 'Figtree', fontSize: 15 },
+});

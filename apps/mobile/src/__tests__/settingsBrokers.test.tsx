@@ -192,6 +192,29 @@ describe('BrokersCard', () => {
     expect(has(tree, 'broker-status-ok-zerodha')).toBe(false);
   });
 
+  it('offers paper OAuth when the server cannot use its configured Alpaca keys', async () => {
+    setConnections([{ ...baseConn, connectionSource: 'environment', needsReconnect: true }]);
+    const tree = render(<BrokersCard />);
+    const card = text(tree);
+    expect(card).toContain('Paper access disabled');
+    expect(card).toContain('Reconnect through Alpaca');
+    expect(card).not.toMatch(/Session expired|Connected since|Connected via|relink automatically/i);
+    expect(has(tree, 'broker-status-ok-alpaca')).toBe(false);
+    expect(has(tree, 'verify-alpaca')).toBe(false);
+    await act(async () => {
+      await press(tree, 'reconnect-alpaca');
+    });
+    expect(bc.startAlpacaOAuth).toHaveBeenCalledWith(true, Platform.OS === 'web' ? 'web' : undefined);
+  });
+
+  it('still shows enabled server paper connections as healthy', () => {
+    setConnections([{ ...baseConn, connectionSource: 'environment' }]);
+    const tree = render(<BrokersCard />);
+    expect(text(tree)).toContain('Connected via server configuration');
+    expect(has(tree, 'broker-status-ok-alpaca')).toBe(true);
+    expect(has(tree, 'reconnect-alpaca')).toBe(false);
+  });
+
   it('reveals cash and open positions from the matched account snapshot together', () => {
     setConnections([baseConn]);
     const data = {

@@ -70,7 +70,7 @@ from app.services.broker.crypto import (
 from app.services.broker.crypto import (
     is_available as crypto_available,
 )
-from app.services.broker.env_bootstrap import ALPACA_ENV_SENTINEL
+from app.services.broker.env_bootstrap import ALPACA_ENV_SENTINEL, env_paper_allowed
 
 logger = logging.getLogger("api.router.broker")
 
@@ -101,8 +101,12 @@ def _connection_source(rec: BrokerConnectionRecord) -> Literal["environment", "o
     return "environment" if token == ALPACA_ENV_SENTINEL else "oauth"
 
 
-def _needs_reconnect(rec: BrokerConnectionRecord) -> bool:
-    if rec.status != "active" or rec.access_token_expires_at is None:
+def _needs_reconnect(rec: BrokerConnectionRecord, *, source: str) -> bool:
+    if rec.status != "active":
+        return False
+    if source == "environment" and not env_paper_allowed(str(rec.user_id), is_paper=rec.is_paper):
+        return True
+    if rec.access_token_expires_at is None:
         return False
     expires = rec.access_token_expires_at
     if expires.tzinfo is None:  # naive == UTC, as broker_use._check_not_expired
@@ -112,9 +116,10 @@ def _needs_reconnect(rec: BrokerConnectionRecord) -> bool:
 
 def _to_response(rec: BrokerConnectionRecord) -> BrokerConnectionResponse:
     market, currency = market_for(rec.broker)
+    source = _connection_source(rec)
     return BrokerConnectionResponse(
         token_expires_at=rec.access_token_expires_at,
-        needs_reconnect=_needs_reconnect(rec),
+        needs_reconnect=_needs_reconnect(rec, source=source),
         market=market,
         currency=currency,
         id=rec.id,
@@ -124,7 +129,7 @@ def _to_response(rec: BrokerConnectionRecord) -> BrokerConnectionResponse:
         status=rec.status,
         live_trading_consent=rec.live_trading_consent,
         auto_approve_consent=rec.auto_approve_consent,
-        connection_source=_connection_source(rec),
+        connection_source=source,
         created_at=rec.created_at,
         last_used_at=rec.last_used_at,
     )

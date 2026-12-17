@@ -69,7 +69,6 @@ export function BiometricGate({ children, enabled }: Props) {
     // NOT APPLICABLE here and we pass through. Native keeps failing
     // closed — that is where a stolen unlocked phone is the real threat.
     if (Platform.OS === 'web') {
-      setReadOnly(false);
       setTradingUnlocked(true);
       unlock();
       return;
@@ -115,9 +114,17 @@ export function BiometricGate({ children, enabled }: Props) {
   // Initial mount: prompt once if locked. Stops re-arming after
   // MAX_ATTEMPTS — the user must press "Try again" explicitly.
   useEffect(() => {
-    if (enabled && !unlocked && attempts < MAX_ATTEMPTS) {
-      void prompt();
-    }
+    if (!enabled || unlocked || attempts >= MAX_ATTEMPTS) return;
+    // Let transient mounts clean up before opening a system prompt.
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled && (Platform.OS === 'web' || appState.current !== 'background')) {
+        void prompt();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [enabled, unlocked, attempts, prompt]);
 
   // Background → foreground → re-lock + re-prompt.

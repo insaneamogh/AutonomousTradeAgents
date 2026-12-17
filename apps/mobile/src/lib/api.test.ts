@@ -80,14 +80,18 @@ describe('request(): network-error retry', () => {
   });
 
   const ok = () =>
-    ({ ok: true, status: 200, text: async () => JSON.stringify({ runId: 'r1' }) }) as Response;
+    ({
+      ok: true,
+      status: 200,
+      text: () => Promise.resolve(JSON.stringify({ runId: 'r1' })),
+    }) as Response;
 
   it('retries once when fetch rejects and the option is set', async () => {
     const fetchMock = jest
       .fn()
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockResolvedValueOnce(ok());
-    global.fetch = fetchMock as unknown as typeof fetch;
+    global.fetch = fetchMock;
 
     const out = await request<{ runId: string }>('/api/v1/agent/run/start', {
       method: 'POST',
@@ -101,7 +105,7 @@ describe('request(): network-error retry', () => {
 
   it('does NOT retry when the option is absent — the default for mutations', async () => {
     const fetchMock = jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
-    global.fetch = fetchMock as unknown as typeof fetch;
+    global.fetch = fetchMock;
 
     await expect(
       request('/api/v1/orders/execute/p1', { method: 'POST', skipAuth: true }),
@@ -121,14 +125,14 @@ describe('request(): network-error retry', () => {
     const delays: number[] = [];
     const setTimeoutSpy = jest
       .spyOn(global, 'setTimeout')
-      .mockImplementation(((fn: () => void, ms?: number) => {
+      .mockImplementation((fn: () => void, ms?: number) => {
         delays.push(ms ?? 0);
         fn();
         return 0 as unknown as ReturnType<typeof setTimeout>;
-      }) as unknown as typeof setTimeout);
+      });
 
     const fetchMock = jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
-    global.fetch = fetchMock as unknown as typeof fetch;
+    global.fetch = fetchMock;
 
     try {
       await expect(
@@ -150,7 +154,7 @@ describe('request(): network-error retry', () => {
     const abort = new Error('aborted');
     abort.name = 'AbortError';
     const fetchMock = jest.fn().mockRejectedValue(abort);
-    global.fetch = fetchMock as unknown as typeof fetch;
+    global.fetch = fetchMock;
 
     await expect(
       request('/api/v1/agent/run/start', {
@@ -166,9 +170,9 @@ describe('request(): network-error retry', () => {
     const fetchMock = jest.fn().mockResolvedValue({
       ok: false,
       status: 502,
-      text: async () => '<html>bad gateway</html>',
-    } as Response);
-    global.fetch = fetchMock as unknown as typeof fetch;
+      text: () => Promise.resolve('<html>bad gateway</html>'),
+    });
+    global.fetch = fetchMock;
 
     await expect(
       request('/api/v1/agent/run/start', {
@@ -205,18 +209,22 @@ describe('request(): waits for auth bootstrap before firing', () => {
     // same module registry never see a stale bootstrapping flag.
     registerAuthSnapshot(() => ({
       accessToken: null,
-      refresh: async () => null,
+      refresh: () => Promise.resolve(null),
       isBootstrapping: false,
-      waitUntilBootstrapped: async () => undefined,
+      waitUntilBootstrapped: () => Promise.resolve(undefined),
     }));
   });
 
   const ok = () =>
-    ({ ok: true, status: 200, text: async () => JSON.stringify({ value: 1 }) }) as Response;
+    ({
+      ok: true,
+      status: 200,
+      text: () => Promise.resolve(JSON.stringify({ value: 1 })),
+    }) as Response;
 
   it('does not call fetch until waitUntilBootstrapped resolves', async () => {
     const fetchMock = jest.fn().mockResolvedValue(ok());
-    global.fetch = fetchMock as unknown as typeof fetch;
+    global.fetch = fetchMock;
 
     let releaseBootstrap!: () => void;
     const bootstrapped = new Promise<void>((resolve) => {
@@ -225,7 +233,7 @@ describe('request(): waits for auth bootstrap before firing', () => {
 
     registerAuthSnapshot(() => ({
       accessToken: 'token-after-bootstrap',
-      refresh: async () => null,
+      refresh: () => Promise.resolve(null),
       isBootstrapping: true,
       waitUntilBootstrapped: () => bootstrapped,
     }));
@@ -248,13 +256,13 @@ describe('request(): waits for auth bootstrap before firing', () => {
 
   it('fires immediately when not bootstrapping', async () => {
     const fetchMock = jest.fn().mockResolvedValue(ok());
-    global.fetch = fetchMock as unknown as typeof fetch;
+    global.fetch = fetchMock;
 
     registerAuthSnapshot(() => ({
       accessToken: 'already-authenticated-token',
-      refresh: async () => null,
+      refresh: () => Promise.resolve(null),
       isBootstrapping: false,
-      waitUntilBootstrapped: async () => undefined,
+      waitUntilBootstrapped: () => Promise.resolve(undefined),
     }));
 
     await request('/api/v1/account');
@@ -268,12 +276,12 @@ describe('request(): waits for auth bootstrap before firing', () => {
 
   it('never waits for bootstrap on a skipAuth call', async () => {
     const fetchMock = jest.fn().mockResolvedValue(ok());
-    global.fetch = fetchMock as unknown as typeof fetch;
+    global.fetch = fetchMock;
 
     const waitUntilBootstrapped = jest.fn(() => new Promise<void>(() => {})); // never resolves
     registerAuthSnapshot(() => ({
       accessToken: null,
-      refresh: async () => null,
+      refresh: () => Promise.resolve(null),
       isBootstrapping: true,
       waitUntilBootstrapped,
     }));
@@ -300,7 +308,9 @@ describe('runErrorMessage', () => {
 
   it('reads the first message out of a FastAPI validation-array detail', () => {
     const err = new ApiError(422, {
-      detail: [{ loc: ['body', 'symbol'], msg: 'string does not match regex', type: 'value_error' }],
+      detail: [
+        { loc: ['body', 'symbol'], msg: 'string does not match regex', type: 'value_error' },
+      ],
     });
     expect(runErrorMessage(err)).toBe('string does not match regex');
   });
@@ -357,8 +367,8 @@ describe('authErrorMessage', () => {
   });
 
   it('uses the caller-supplied fallback for a non-ApiError failure', () => {
-    expect(authErrorMessage(new TypeError('Failed to fetch'), "Couldn't reach the agent server.")).toBe(
-      "Couldn't reach the agent server.",
-    );
+    expect(
+      authErrorMessage(new TypeError('Failed to fetch'), "Couldn't reach the agent server."),
+    ).toBe("Couldn't reach the agent server.");
   });
 });

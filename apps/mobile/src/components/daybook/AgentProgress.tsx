@@ -106,22 +106,17 @@ function Sweep({ sweep: s }: { sweep: ScanFunnelSweepDto }) {
           const threshold = rank > s.clearedMath ? 0.19 : 0.59;
           const start = threshold + (n - i) * 0.004;
           const lit = rank <= s.admittedToLlm;
+          const opacity = lit
+            ? 1
+            : v.interpolate({
+                inputRange: [start, start + 0.18],
+                outputRange: [1, 0.14],
+                extrapolate: 'clamp',
+              });
           return (
             <View key={i} style={styles.cell}>
               <Animated.View
-                style={[
-                  styles.dot,
-                  {
-                    backgroundColor: ink.accentPrimary,
-                    opacity: lit
-                      ? 1
-                      : v.interpolate({
-                          inputRange: [start, start + 0.18],
-                          outputRange: [1, 0.14],
-                          extrapolate: 'clamp',
-                        }),
-                  },
-                ]}
+                style={[styles.dot, { backgroundColor: ink.accentPrimary, opacity }]}
               />
             </View>
           );

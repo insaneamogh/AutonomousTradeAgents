@@ -1,4 +1,4 @@
-import { Animated, Text } from 'react-native';
+import { StyleSheet, Animated, Text } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { request } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
@@ -23,19 +23,24 @@ export function GrossResult() {
     refetchInterval: 60000,
     retry: false,
   });
-  const refresh = useReveal(JSON.stringify(data?.brokers.map(b => b.profitWindow?.realizedPnl)), 200);
+  const refresh = useReveal(
+    JSON.stringify(data?.brokers.map((b) => b.profitWindow?.realizedPnl)),
+    200,
+  );
   if (!data?.brokers.some((b) => b.profitWindow)) return null;
   return (
-    <Animated.View style={{ gap: 4, opacity: refresh.interpolate({ inputRange: [0, 1], outputRange: [0.75, 1] }) }}>
+    <Animated.View
+      style={[
+        styles.result,
+        { opacity: refresh.interpolate({ inputRange: [0, 1], outputRange: [0.75, 1] }) },
+      ]}
+    >
       {data.brokers.map(
         ({ broker, currency, profitWindow: w }) =>
           w && (
             <Text key={broker} style={[type.label, { color: ink.textSecondary }]}>
               <Text
-                style={{
-                  color: w.realizedPnl < 0 ? ink.rose : ink.accentPrimary,
-                  fontFamily: 'Figtree',
-                }}
+                style={[styles.figure, { color: w.realizedPnl < 0 ? ink.rose : ink.accentPrimary }]}
               >
                 {w.realizedPnl > 0 ? '+' : ''}
                 {formatMoney(w.realizedPnl, currency, 2)} gross P&amp;L
@@ -47,3 +52,8 @@ export function GrossResult() {
     </Animated.View>
   );
 }
+
+const styles = StyleSheet.create({
+  result: { gap: 4 },
+  figure: { fontFamily: 'Figtree' },
+});

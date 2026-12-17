@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { StyleSheet, Pressable, Text, View } from 'react-native';
 import { OperationsConsole } from './OperationsConsole';
 import { type, useInk } from './style';
 
@@ -8,16 +8,22 @@ export function Operations() {
   const [open, setOpen] = useState(false);
   const ink = useInk();
   return (
-    <View style={{ gap: 10 }}>
+    <View style={styles.section}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
         style={[type.button, { backgroundColor: ink.bgTileInset }]}
       >
-        <Text style={[type.body, { color: ink.textPrimary }]}>{open ? 'Close operations' : 'Open operations'}</Text>
+        <Text style={[type.body, { color: ink.textPrimary }]}>
+          {open ? 'Close operations' : 'Open operations'}
+        </Text>
       </Pressable>
       {open && <OperationsConsole />}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  section: { gap: 10 },
+});

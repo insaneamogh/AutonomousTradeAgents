@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Animated, Pressable, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Animated, Pressable, Text, TextInput, View } from 'react-native';
 
 import { useBrokerConnections } from '@/hooks/useBrokerConnections';
 import { ApiError, request } from '@/lib/api';
@@ -63,14 +63,14 @@ function Results({ comparison: c }: { comparison: Comparison }) {
     return <Text style={caption}>SPY history is unavailable. Try again later.</Text>;
   }
   return (
-    <Animated.View style={{ gap: 12, opacity: reveal }}>
+    <Animated.View style={[styles.comparison, { opacity: reveal }]}>
       {c.pairs ? (
         <>
           <Text style={caption}>
             {c.start} – {c.end} · {c.pairs} matched windows
           </Text>
           {Object.entries(c.portfolios).map(([name, p]) => (
-            <View key={name} style={{ gap: 6 }}>
+            <View key={name} style={styles.section}>
               <View style={type.row}>
                 <Text style={heading}>{name}</Text>
                 <Text style={[type.number, { color: p.netPct < 0 ? ink.rose : ink.textPrimary }]}>
@@ -79,19 +79,13 @@ function Results({ comparison: c }: { comparison: Comparison }) {
               </View>
               <View
                 accessibilityLabel={name + ' exposure'}
-                style={{
-                  height: 5,
-                  borderRadius: 4,
-                  overflow: 'hidden',
-                  backgroundColor: ink.bgTileInset,
-                }}
+                style={[styles.track, { backgroundColor: ink.bgTileInset }]}
               >
                 <View
-                  style={{
-                    height: 5,
-                    width: `${p.exposurePct}%`,
-                    backgroundColor: ink.accentPrimary,
-                  }}
+                  style={[
+                    styles.fill,
+                    { width: `${p.exposurePct}%`, backgroundColor: ink.accentPrimary },
+                  ]}
                 />
               </View>
               <Text style={caption}>
@@ -148,7 +142,7 @@ function Results({ comparison: c }: { comparison: Comparison }) {
           ).map(
             ([title, groups]) =>
               groups.length > 0 && (
-                <View key={title} style={{ gap: 6 }}>
+                <View key={title} style={styles.section}>
                   <Text style={heading}>{title}</Text>
                   {groups.map((g) => (
                     <View key={g.label}>
@@ -219,7 +213,7 @@ export function PaperComparison() {
   };
   const caption = [type.label, { color: ink.textSecondary }];
   return (
-    <View style={{ gap: 12, paddingVertical: 12 }}>
+    <View style={styles.panel}>
       <Text style={[type.title, { color: ink.textPrimary }]}>Paper comparison</Text>
       <Text style={caption}>
         Quant, Hybrid and SPY · Reviewed signals before risk checks. Simulated returns only.
@@ -240,22 +234,19 @@ export function PaperComparison() {
               maxLength={8}
               style={[
                 type.body,
-                {
-                  flex: 1,
-                  minHeight: 46,
-                  minWidth: 0,
-                  paddingHorizontal: 12,
-                  borderRadius: 14,
-                  backgroundColor: ink.bgTileInset,
-                  color: ink.textPrimary,
-                },
+                styles.field,
+                { backgroundColor: ink.bgTileInset, color: ink.textPrimary },
               ]}
             />
             <Pressable
               accessibilityRole="button"
               onPress={submit}
               disabled={!valid || result.isFetching}
-              style={[type.button, { backgroundColor: ink.cta, opacity: valid ? 1 : 0.55 }]}
+              style={[
+                type.button,
+                valid ? styles.actionEnabled : styles.actionDisabled,
+                { backgroundColor: ink.cta },
+              ]}
             >
               <Text style={[type.body, { color: ink.ctaLabel }]}>
                 {result.isFetching ? 'Loading…' : 'Compare'}
@@ -264,7 +255,7 @@ export function PaperComparison() {
           </View>
           {draft && !valid ? <Text style={caption}>Enter a valid US stock ticker.</Text> : null}
           {ticker && !result.isFetching ? (
-            <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+            <View accessibilityLiveRegion="polite" style={styles.message}>
               <Text style={[type.body, { color: ink.textPrimary }]}>{ticker}</Text>
               {result.isError || !result.data?.comparison ? (
                 <Text style={caption}>
@@ -290,3 +281,15 @@ export function PaperComparison() {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  comparison: { gap: 12 },
+  section: { gap: 6 },
+  track: { height: 5, borderRadius: 4, overflow: 'hidden' },
+  fill: { height: 5 },
+  panel: { gap: 12, paddingVertical: 12 },
+  field: { flex: 1, minHeight: 46, minWidth: 0, paddingHorizontal: 12, borderRadius: 14 },
+  actionEnabled: { opacity: 1 },
+  actionDisabled: { opacity: 0.55 },
+  message: { gap: 8 },
+});

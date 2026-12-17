@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from 'react-native';
+import { StyleSheet, Pressable, Text, View } from 'react-native';
 import { type, useInk } from './style';
 
 export interface Task {
@@ -16,7 +16,13 @@ export interface Report {
     tasks: Task[];
     postgres: { status: string };
     redis: { status: string };
-    brokerTokens: { broker: string; isPaper: boolean; active: number; expired: number; inactive: number }[];
+    brokerTokens: {
+      broker: string;
+      isPaper: boolean;
+      active: number;
+      expired: number;
+      inactive: number;
+    }[];
     marketOpenSource: string | null;
   } | null;
   safety: {
@@ -31,7 +37,12 @@ export interface Report {
       lastReset: { by: string | null; at: string; note: string | null } | null;
     };
     buyPauses: Record<string, boolean>;
-    autoApprove: { enabled: boolean; todayTotal: number; todayBusiestUser: number; maxPerUserPerDay: number };
+    autoApprove: {
+      enabled: boolean;
+      todayTotal: number;
+      todayBusiestUser: number;
+      maxPerUserPerDay: number;
+    };
   } | null;
   paper: {
     rows: {
@@ -42,7 +53,11 @@ export interface Report {
       orders: number;
       slippage_bps: number | null;
     }[];
-    account: { capturedAt: string; unrealized: number | null; maxDrawdownPct: number | null } | null;
+    account: {
+      capturedAt: string;
+      unrealized: number | null;
+      maxDrawdownPct: number | null;
+    } | null;
   } | null;
   funnel: {
     steps: { key: string; label: string; count: number | null }[];
@@ -67,7 +82,8 @@ export const label = (s: string) => s.replace(/_/g, ' ').replace(/^./, (c) => c.
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 export const usd = (x: unknown) =>
   num(x) ? x.toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : 'unavailable';
-export const fixed = (x: unknown, suffix = '') => (num(x) ? Number(x).toFixed(2) + suffix : 'unavailable');
+export const fixed = (x: unknown, suffix = '') =>
+  num(x) ? Number(x).toFixed(2) + suffix : 'unavailable';
 export const count = (x: unknown) => (num(x) ? String(x) : 'unavailable');
 export function lag(seconds: number | null): string {
   if (seconds == null) return 'unavailable';
@@ -76,7 +92,7 @@ export function lag(seconds: number | null): string {
   return Math.round(seconds / 3600) + 'h ago';
 }
 
-export function Line({ children, strong }: { children: React.ReactNode; strong?: boolean }) {
+export function StyledText({ children, strong }: { children: React.ReactNode; strong?: boolean }) {
   const ink = useInk();
   return (
     <Text
@@ -90,17 +106,22 @@ export function Line({ children, strong }: { children: React.ReactNode; strong?:
   );
 }
 
-export function Panel({ title, data, children }: { title: string; data: unknown; children: React.ReactNode }) {
+export function Panel({
+  title,
+  data,
+  children,
+}: {
+  title: string;
+  data: unknown;
+  children: React.ReactNode;
+}) {
   const ink = useInk();
   return (
-    <View
-      accessibilityLabel={title}
-      style={{ backgroundColor: ink.bgTileInset, borderRadius: 18, padding: 16, gap: 9 }}
-    >
+    <View accessibilityLabel={title} style={[styles.panel, { backgroundColor: ink.bgTileInset }]}>
       <Text accessibilityRole="header" style={[type.title, { color: ink.textPrimary }]}>
         {title}
       </Text>
-      {data ? children : <Line>Unavailable. This panel could not be read.</Line>}
+      {data ? children : <StyledText>Unavailable. This panel could not be read.</StyledText>}
     </View>
   );
 }
@@ -123,9 +144,21 @@ export function Action({
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={[type.button, { backgroundColor: ink.bgTile, opacity: disabled ? 0.5 : 1 }]}
+      style={[
+        type.button,
+        disabled ? styles.actionDisabled : styles.actionEnabled,
+        { backgroundColor: ink.bgTile },
+      ]}
     >
-      <Text style={[type.label, { color: tone === 'danger' ? ink.loss : ink.textPrimary }]}>{text}</Text>
+      <Text style={[type.label, { color: tone === 'danger' ? ink.loss : ink.textPrimary }]}>
+        {text}
+      </Text>
     </Pressable>
   );
 }
+
+const styles = StyleSheet.create({
+  panel: { borderRadius: 18, padding: 16, gap: 9 },
+  actionDisabled: { opacity: 0.5 },
+  actionEnabled: { opacity: 1 },
+});

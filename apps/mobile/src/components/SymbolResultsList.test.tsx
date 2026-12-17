@@ -66,7 +66,7 @@ describe('SymbolResultsList', () => {
       accessibilityLabel: 'AAPLW — Apple Inc Warrants',
     });
     act(() => {
-      secondRow.props.onPress();
+      (secondRow.props as { onPress: () => void }).onPress();
     });
 
     expect(onSelect).toHaveBeenCalledTimes(1);

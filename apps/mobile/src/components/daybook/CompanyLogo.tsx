@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Image } from 'expo-image';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { instrument } from './companies';
 
 // White-only marks need their own contrasting field in both themes.
@@ -33,17 +33,15 @@ export function CompanyLogo({ symbol, size = 40 }: { symbol: string; size?: numb
   return (
     <View
       accessible={false}
-      style={{
-        height: size,
-        width: size,
-        borderRadius: size * 0.36,
-        overflow: 'hidden',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: company ? field : mark.tint,
-        borderWidth: 1,
-        borderColor: mark.border,
-      }}
+      style={[
+        styles.logo,
+        {
+          height: size,
+          width: size,
+          borderRadius: size * 0.36,
+          backgroundColor: company ? field : mark.tint,
+        },
+      ]}
     >
       {company && failed !== ticker ? (
         <Image
@@ -56,10 +54,21 @@ export function CompanyLogo({ symbol, size = 40 }: { symbol: string; size?: numb
           onError={() => setFailed(ticker)}
         />
       ) : (
-        <Text style={{ fontFamily: 'Figtree', fontSize: size * 0.36, color: mark.text }}>
+        <Text style={[styles.initials, { fontSize: size * 0.36, color: mark.text }]}>
           {initials}
         </Text>
       )}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  logo: {
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: mark.border,
+  },
+  initials: { fontFamily: 'Figtree' },
+});

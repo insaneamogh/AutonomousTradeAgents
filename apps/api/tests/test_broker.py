@@ -739,3 +739,21 @@ def test_connections_response_flags_environment_vs_oauth_source(
     ).json()
     assert len(other_listed) == 1
     assert other_listed[0]["connectionSource"] == "environment"
+    assert not other_listed[0]["needsReconnect"]
+
+    from app.services.platform.autonomy import _check_broker
+
+    monkeypatch.setenv("TRADING_MODE", "paper")
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT", "test")
+    monkeypatch.delenv("ALPACA_ENV_PAPER_ENABLED", raising=False)
+    from app.routers.broker import _to_response
+    from app.services.broker.broker_use import get_active_broker_connection
+
+    rec = asyncio.run(get_active_broker_connection(other_user_id, broker="alpaca"))
+    assert rec is not None and _to_response(rec).needs_reconnect
+    report = asyncio.run(_check_broker(other_user_id))
+    assert not report.ok and "disabled" in report.detail
+    monkeypatch.setenv("ALPACA_ENV_PAPER_ENABLED", "1")
+    monkeypatch.setenv("ALPACA_ENV_CONNECTION_USER_IDS", other_user_id)
+    assert not _to_response(rec).needs_reconnect
+    assert asyncio.run(_check_broker(other_user_id)).ok

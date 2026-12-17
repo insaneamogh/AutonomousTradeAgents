@@ -277,7 +277,9 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
     currency_symbol = "₹" if market_of(row.symbol) == "IN" else "$"
     status = _status_of(row)
     reasoning = getattr(row, "reasoning", None) or {}
-    review = reasoning.get("hybrid_review") or {}
+    hybrid_review = reasoning.get("hybrid_review")
+    if not isinstance(hybrid_review, dict):
+        hybrid_review = {}
     side = proposal.get("side") or (row.final_action if row.final_action in ("BUY", "SELL") else None)
     events: list[TimelineEvent] = []
 
@@ -294,13 +296,13 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
                 "decisionSource": reasoning.get("decision_source"),
                 "strategyVersion": reasoning.get("strategy_version"),
                 "priceDay": reasoning.get("price_day"),
-                "reviewTrigger": review.get("trigger"),
-                "reviewStatus": review.get("status"),
-                "reviewProvider": review.get("provider"),
-                "reviewModel": review.get("model"),
+                "reviewTrigger": hybrid_review.get("trigger"),
+                "reviewStatus": hybrid_review.get("status"),
+                "reviewProvider": hybrid_review.get("provider"),
+                "reviewModel": hybrid_review.get("model"),
                 "evidence": reasoning.get("evidence"),
-                "reviewVerdict": review.get("verdict"),
-                "reviewCached": review.get("cached", False),
+                "reviewVerdict": hybrid_review.get("verdict"),
+                "reviewCached": hybrid_review.get("cached", False),
                 "selectedStrategy": row.selected_strategy,
                 "selectorConfidence": float(row.selector_confidence)
                 if row.selector_confidence is not None

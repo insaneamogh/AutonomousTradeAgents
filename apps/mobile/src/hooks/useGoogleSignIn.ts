@@ -23,7 +23,7 @@
  * Google Cloud OAuth client) this hook can't set up on its own.
  */
 
-import {useQuery} from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { Platform } from 'react-native';
 import * as AuthSession from 'expo-auth-session';
@@ -55,9 +55,13 @@ interface IssuedTokensResponse {
  * authorize an empty client id.
  */
 function resolveClientId(): string {
-  if (Platform.OS === 'ios') return process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? '';
-  if (Platform.OS === 'android') return process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID ?? '';
-  return process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '';
+  const id: unknown =
+    Platform.OS === 'ios'
+      ? process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID
+      : Platform.OS === 'android'
+        ? process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID
+        : process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+  return typeof id === 'string' ? id : '';
 }
 
 export interface UseGoogleSignInResult {
@@ -78,7 +82,7 @@ export function useGoogleSignIn(): UseGoogleSignInResult {
     [],
   );
   // A failed optional identity-provider lookup must not interrupt email sign-in.
-  const {data: discovery = null} = useQuery({
+  const { data: discovery = null } = useQuery({
     queryKey: ['google-discovery', GOOGLE_DISCOVERY_ISSUER],
     queryFn: () => AuthSession.resolveDiscoveryAsync(GOOGLE_DISCOVERY_ISSUER),
     enabled: !!clientId,

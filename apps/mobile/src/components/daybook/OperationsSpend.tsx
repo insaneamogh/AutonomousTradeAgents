@@ -1,4 +1,4 @@
-import { Line, Panel, count, usd, type Report } from './OperationsShared';
+import { StyledText, Panel, count, usd, type Report } from './OperationsShared';
 
 export function OperationsSpend({ d }: { d: Report }) {
   const s = d.spend;
@@ -6,21 +6,24 @@ export function OperationsSpend({ d }: { d: Report }) {
     <Panel title="Model spend and tenants" data={s}>
       {s && (
         <>
-          <Line strong>
+          <StyledText strong>
             Spend today: {usd(s.spentUsd)} of {usd(s.limitUsd)} (UTC day)
-          </Line>
-          <Line strong>
-            Model calls today: {s.calls} {s.callLimit == null ? '(no cap in this mode)' : `of ${s.callLimit}`}
-          </Line>
-          <Line>
+          </StyledText>
+          <StyledText strong>
+            Model calls today: {s.calls}{' '}
+            {s.callLimit == null ? '(no cap in this mode)' : `of ${s.callLimit}`}
+          </StyledText>
+          <StyledText>
             Fallback model calls {count(s.fallbackCalls)} · degraded decisions {s.degradedDecisions}
-          </Line>
-          <Line strong>Signed-in users: {s.signedInUsers}</Line>
-          <Line strong>
+          </StyledText>
+          <StyledText strong>Signed-in users: {s.signedInUsers}</StyledText>
+          <StyledText strong>
             Broker accounts shared by more than one user: {s.sharedAccounts}
             {s.sharedAccounts > 0 ? ' (must be zero)' : ''}
-          </Line>
-          <Line>Active connections without an account number: {s.unverifiedAccounts}</Line>
+          </StyledText>
+          <StyledText>
+            Active connections without an account number: {s.unverifiedAccounts}
+          </StyledText>
         </>
       )}
     </Panel>

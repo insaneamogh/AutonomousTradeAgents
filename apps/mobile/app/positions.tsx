@@ -12,7 +12,7 @@ import { CompanyLogo } from '@/components/daybook/CompanyLogo';
 
 import { useState } from 'react';
 import { FlashList } from '@shopify/flash-list';
-import { Pressable, RefreshControl, Text, View } from 'react-native';
+import { StyleSheet, Pressable, RefreshControl, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -194,7 +194,7 @@ export default function PositionsScreen() {
               : closedList
         }
         keyExtractor={(item) => item.decisionId ?? `broker:${item.symbol}`}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 64, paddingTop: 16 }}
+        contentContainerStyle={styles.positions}
         ItemSeparatorComponent={PositionGap}
         refreshControl={
           <RefreshControl
@@ -650,5 +650,10 @@ function ClosedTradeReview({ position }: { position: ClosedPositionDto }) {
 }
 
 function PositionGap() {
-  return <View style={{ height: 16 }} />;
+  return <View style={styles.separator} />;
 }
+
+const styles = StyleSheet.create({
+  positions: { paddingHorizontal: 20, paddingBottom: 64, paddingTop: 16 },
+  separator: { height: 16 },
+});
