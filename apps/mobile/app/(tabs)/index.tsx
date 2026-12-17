@@ -1,3 +1,4 @@
+import { ExitNotices } from '@/components/daybook/ExitNotices';
 import { Moon, Sun, CalendarDays } from 'lucide-react-native';
 import { useThemeStore } from '@/stores/themeStore';
 import {
@@ -68,6 +69,7 @@ export default function HomeScreen() {
           </Text>
           <GrossResult />
         </View>
+        <ExitNotices />
         <Columns
           gap={20}
           primary={

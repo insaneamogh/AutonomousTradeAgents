@@ -163,3 +163,32 @@ async def test_strategy_pause_blocks_pending_equity_buy(monkeypatch: pytest.Monk
                                   json={"outcome": "approved", "exitMode": "agent"})
         assert response.json()["riskVetoRule"] == "strategy_paused", response.text
         assert "AAPL" not in sim.held
+
+
+async def test_paper_exit_monitor(monkeypatch: pytest.MonkeyPatch, outbox: list[dict]) -> None:
+    from uuid import uuid4
+
+    from sqlalchemy import update
+
+    from app.services.notifications import exit_watch
+    from engine.db import async_session_factory
+    from engine.db.models import AgentDecision
+
+    sim = SimBroker()
+    pid = await _buy_aapl(monkeypatch, sim)
+    sim.set_price("AAPL", 225)
+    await fleet_tick(monkeypatch, market_open=False)
+    d = await decision_row(pid)
+    factory = async_session_factory()
+    assert await exit_watch.collect(factory, d.user_id) == 0
+    async with factory() as session, session.begin():
+        await session.execute(update(AgentDecision).where(AgentDecision.id == d.id)
+                              .values(approval_mode="auto", exit_mode="agent"))
+    assert await exit_watch.collect(factory, uuid4()) == 0
+    assert await exit_watch.collect(factory, d.user_id) == 1
+    assert await exit_watch.collect(factory, d.user_id) == 0
+    assert await exit_watch.recent(factory, uuid4()) == []
+    notices = await exit_watch.recent(factory, d.user_id)
+    assert len(notices) == 1 and notices[0]["pnl"] == 200
+    assert notices[0]["exit"] == "Broker profit target filled"
+    assert sum(msg.get("title") == "Morrow · Paper trade closed" for msg in outbox) == 1

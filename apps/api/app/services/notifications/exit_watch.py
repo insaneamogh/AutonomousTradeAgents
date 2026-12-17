@@ -1,0 +1,94 @@
+"""Read reconciled paper exits. No broker orders or model calls."""
+
+import asyncio
+import logging
+from uuid import UUID
+
+from sqlalchemy import text
+
+from app.services.notifications import notifications
+from engine.db import async_session_factory
+
+log = logging.getLogger(__name__)
+REASONS = {
+    "agent_time": "Holding period ended",
+    "agent_signal": "A later council decision signaled sell",
+    "agent_expiry": "Exit ahead of expiration",
+    "agent_stop": "Stop loss reached",
+    "agent_target": "Profit target reached",
+    "bracket_stop": "Broker stop loss filled",
+    "bracket_target": "Broker profit target filled",
+}
+
+
+async def collect(factory, owner: UUID) -> int:
+    # Catch up after deploys. Only the winning worker may fan out a new notice.
+    async with factory() as session, session.begin():
+        ids = (
+            (
+                await session.execute(
+                    text("""
+            INSERT INTO exit_notices (decision_id)
+            SELECT d.id FROM agent_decisions d
+            WHERE d.user_id = :owner AND d.approval_mode = 'auto' AND d.exit_mode = 'agent'
+              AND d.closed_at >= now() - interval '7 days' AND d.closed_at <= now()
+              AND d.realized_pnl IS NOT NULL AND d.fill_qty > 0
+              AND d.close_reason = ANY(:reasons)
+              AND EXISTS (SELECT 1 FROM orders o WHERE o.agent_decision_id=d.id
+                          AND o.user_id=d.user_id AND o.is_paper AND o.filled_qty>0)
+              AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.agent_decision_id=d.id AND NOT o.is_paper)
+            ON CONFLICT DO NOTHING RETURNING decision_id
+        """),
+                    {"owner": owner, "reasons": list(REASONS)},
+                )
+            )
+            .scalars()
+            .all()
+        )
+    if ids:
+        notifications.schedule_position_event_notification(
+            user_id=str(owner),
+            title="Morrow · Paper trade closed",
+            body="Open your Journal for the entry signal, exit reason and realized P&L.",
+        )
+    return len(ids)
+
+
+async def watch(owner_id: str) -> None:
+    while True:
+        try:
+            count = await collect(async_session_factory(), UUID(owner_id))
+            log.info("Paper exit monitor: %d new notices, next check in 30 minutes", count)
+        except Exception:
+            log.exception("Paper exit monitor failed")
+        await asyncio.sleep(1800)
+
+
+async def recent(factory, owner: UUID) -> list[dict]:
+    async with factory() as session:
+        rows = (
+            (
+                await session.execute(
+                    text("""
+            SELECT d.id,d.symbol,d.closed_at,d.selected_strategy,d.realized_pnl,d.close_reason,
+                   d.reasoning #>> '{strategy_fit,winner,summary}' AS signal
+            FROM exit_notices n JOIN agent_decisions d ON d.id=n.decision_id
+            WHERE d.user_id=:owner ORDER BY d.closed_at DESC LIMIT 5
+        """),
+                    {"owner": owner},
+                )
+            )
+            .mappings()
+            .all()
+        )
+    return [
+        {
+            "id": str(r.id),
+            "symbol": r.symbol,
+            "closedAt": r.closed_at.isoformat(),
+            "signal": r.signal or (r.selected_strategy or "Agent entry").replace("_", " "),
+            "exit": REASONS.get(r.close_reason, "Agent exit"),
+            "pnl": float(r.realized_pnl),
+        }
+        for r in rows
+    ]

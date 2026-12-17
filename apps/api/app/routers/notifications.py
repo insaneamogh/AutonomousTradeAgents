@@ -105,3 +105,16 @@ async def revoke_device(
     fresh = await store.get_device(device_id)
     assert fresh is not None
     return _to_response(fresh)
+
+
+@router.get("/paper-exits")
+async def paper_exits(user: AuthedUser = Depends(require_real_auth)) -> list[dict]:
+    from uuid import UUID
+
+    from app.services.notifications.exit_watch import recent
+    from engine.db import async_session_factory
+    from engine.env import env_flag
+
+    if not env_flag("USE_POSTGRES"):
+        return []
+    return await recent(async_session_factory(), UUID(str(user.id)))
