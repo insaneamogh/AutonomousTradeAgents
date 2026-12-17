@@ -12,6 +12,8 @@ import type { FunnelStageDto, ScanFunnelSweepDto, ScanFunnelUniverseDto } from '
 import { ContractFunnel, ScanFunnel } from './Funnels';
 import type { ContractFunnelProps, ScanFunnelProps } from './Funnels';
 
+jest.mock('../MotionReveal', () => ({ MotionReveal: 'MotionReveal' }));
+
 // The @app/ui barrel pulls in reanimated, which cannot load under jest.
 jest.mock('@app/ui', () => ({
   ...jest.requireActual<typeof UtilsModule>('../../../../../packages/ui/src/utils'),

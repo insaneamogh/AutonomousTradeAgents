@@ -14,7 +14,8 @@ import { AppState, Linking, Platform } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestRenderer } from 'react-test-renderer';
 
-import { BrokersCard, TradingModeCard } from '../../app/(tabs)/settings';
+import { BrokersCard } from '../../app/settings/brokers';
+import { TradingModeCard } from '../../app/settings/risk';
 
 // The @app/ui barrel pulls in reanimated + gesture-handler (native worklets),
 // which this environment can't initialise. Load only the primitives used.

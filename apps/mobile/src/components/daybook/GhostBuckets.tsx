@@ -88,7 +88,7 @@ export function GhostBuckets({ market, currency }: { market: InsightsMarket; cur
           return (
             <Tile key={label as string} inset className="min-w-[240px] flex-1 gap-1">
               <TileLabel>{label as string}</TileLabel>
-              <Text style={{ color: toneColor(b.ghostPnl), fontFamily: 'Onest', fontSize: 28, fontVariant: ['tabular-nums'] }}>
+              <Text style={{ color: toneColor(b.ghostPnl), fontFamily: 'Figtree', fontSize: 28, fontVariant: ['tabular-nums'] }}>
                 {signedMoney(b.ghostPnl, currency)}
               </Text>
               <HeroSub>{stillMarkingCaption(b.count, b.pendingCount, b.oldestPendingRemainingTradingDays)}</HeroSub>
@@ -121,7 +121,7 @@ export function TrimList({ ledger }: { ledger: VetoLedgerResponse }) {
           {ledger.trims.map((t) => (
             <View key={t.rule} className="flex-row justify-between gap-3">
               <Text className="flex-1 text-[14px]" style={{ color: ink.textPrimary }}>{ruleLabel(t.rule)}</Text>
-              <Text className="text-[14px]" style={{ color: ink.textSecondary, fontFamily: 'Onest', fontVariant: ['tabular-nums'] }}>{t.count}</Text>
+              <Text className="text-[14px]" style={{ color: ink.textSecondary, fontFamily: 'Figtree', fontVariant: ['tabular-nums'] }}>{t.count}</Text>
             </View>
           ))}
         </>

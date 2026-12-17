@@ -96,7 +96,7 @@ export default function DecisionBiographyScreen() {
               primary={
                 <View className="gap-0">
                   {data.events.map((e, i) => (
-                    <MotionReveal key={`${e.kind}-${i}`} delay={Math.min(i, 6) * 40}>
+                    <MotionReveal key={`${e.kind}-${i}`} duration={220} delay={Math.min(i, 6) * 40}>
                       <EventRow e={e} isLast={i === data.events.length - 1} />
                     </MotionReveal>
                   ))}

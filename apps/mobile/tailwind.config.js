@@ -110,7 +110,7 @@ module.exports = {
       fontFamily: {
         sans: ['Figtree'],
         serif: ['Newsreader'],
-        mono: ['Onest'],
+        mono: ['Figtree'],
       },
     },
   },

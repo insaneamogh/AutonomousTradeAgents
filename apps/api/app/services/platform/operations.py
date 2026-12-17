@@ -278,6 +278,3 @@ async def report(user_id: str) -> dict[str, Any]:
             await panel(name, build)
     result["councilMode"] = council_mode()
     return result
-
-
-

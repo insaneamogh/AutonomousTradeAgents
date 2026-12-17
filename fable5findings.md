@@ -355,6 +355,19 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-17 — Daybook follow-up
+
+- Tested Journal, Ledger, Portfolio and Settings in Chrome with an isolated
+  test account. Checked broker, risk and notification routes at 1350 and
+  390 px. Fixed the desktop rail and removed the temporary HTTP release exception.
+- Split Settings, added FlashList for position history and expo-image for
+  bundled logos. Kept ledger pagination. Daybook uses two fonts and SVG
+  gradients. See [motion and navigation](docs/daybook/README.md#navigation-and-feedback).
+- The local browser used a mock store, so Postgres-only vetoes were unavailable.
+  A phone viewport does not verify native iOS behavior. Native QA, populated
+  list performance and existing mobile lint failures remain open.
+- Offline strategy evaluations remain research only. No strategy was activated.
+
 ### 2026-12-15 — HANDOVER: stopped on a usage limit, audit partly done
 
 - **Done:** 5c943a6e4 one Expo Router tree for web and iOS plus `/admin`

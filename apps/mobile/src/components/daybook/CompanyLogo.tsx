@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import { Text, View } from 'react-native';
 import { instrument } from './companies';
 
 // White-only marks need their own contrasting field in both themes.
@@ -48,12 +49,14 @@ export function CompanyLogo({ symbol, size = 40 }: { symbol: string; size?: numb
         <Image
           accessible={false}
           source={company.source}
-          resizeMode="contain"
+          contentFit="contain"
+          cachePolicy="memory-disk"
+          recyclingKey={ticker}
           style={{ height: size * 0.7, width: size * 0.7 }}
           onError={() => setFailed(ticker)}
         />
       ) : (
-        <Text style={{ fontFamily: 'Onest', fontSize: size * 0.36, color: mark.text }}>
+        <Text style={{ fontFamily: 'Figtree', fontSize: size * 0.36, color: mark.text }}>
           {initials}
         </Text>
       )}

@@ -228,7 +228,7 @@ export default function PickDetailScreen() {
           </Tile>
         )}
         {riskBlocked && (
-          <MotionReveal>
+          <MotionReveal duration={200} vertical={-6}>
             <Tile className="gap-2 border border-rose dark:border-rose-dark">
               <Text accessibilityRole="alert" className="font-semibold text-rose dark:text-rose-dark">Order blocked at review</Text>
               {result.riskVetoRule && <TileLabel>{strategyLabel(result.riskVetoRule)}</TileLabel>}
@@ -310,7 +310,8 @@ export default function PickDetailScreen() {
         <View className="flex-row gap-3">
           <View className="flex-1">
             <BentoCTA
-              label={window.closed ? "Window closed" : riskBlocked && !reviewAgain ? "Review again" : "Approve"}
+              busy={decide.isPending && decide.variables?.outcome === 'approved'}
+              label={decide.isPending && decide.variables?.outcome === 'approved' ? 'Checking & submitting…' : window.closed ? "Window closed" : riskBlocked && !reviewAgain ? "Review again" : "Approve"}
               onPress={() => {
                 if (disabled || window.isClosed()) return;
                 setReviewAgain(true);
@@ -328,7 +329,7 @@ export default function PickDetailScreen() {
           </View>
           <View className="flex-1">
             <BentoQuiet
-              label="Pass"
+              label={decide.isPending && decide.variables?.outcome === 'declined' ? 'Passing…' : 'Pass'}
               onPress={decline}
               disabled={disabled}
               accessibilityLabel={`Decline ${p.symbol} pick${isDemo ? ` — ${DEMO_DISABLED_REASON}` : ''}`}

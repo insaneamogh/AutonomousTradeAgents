@@ -8,10 +8,9 @@ Phase 0/1 surface:
     POST /api/v1/approvals/{proposal_id}/decision
     POST /api/v1/agent/run            ← runs the council
 
-Also serves the web build: the Expo web export of ``apps/mobile`` (the
-Platinum Glass desktop UI and the calm/muted mobile UI in one bundle — the
-client picks which to render from viewport width, see
-``apps/mobile/src/components/DesktopShell.tsx``). Mounted at the very
+Also serves the Expo web export of ``apps/mobile``. The shared Daybook
+routes adapt to viewport width in ``src/components/AppShell.tsx``.
+Mounted at the very
 bottom of this file, after every API route, and entirely absent unless the
 Docker build actually produced ``apps/mobile/dist`` — a local
 ``uvicorn --reload`` run without that build step still just serves the
@@ -340,13 +339,11 @@ _CSP_DOCS = (
 )
 # react-native-web injects its CSS-in-JS as inline <style> tags at runtime,
 # hence 'unsafe-inline' on style-src — there's no build-time hash to pin.
-# The desktop (Platinum Glass) tree also loads Inter/Space Grotesk from
-# Google Fonts (apps/mobile/src/desktop/runtime.ts) — allowed explicitly
-# rather than widened to any host.
+# Daybook bundles its fonts with the app.
 _CSP_WEB = (
     "default-src 'self'; script-src 'self'; "
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-    "img-src 'self' data:; font-src 'self' data: https://fonts.gstatic.com; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; font-src 'self' data:; "
     "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
@@ -439,9 +436,7 @@ app.include_router(watchlist_router.router, prefix="/api/v1")
 
 
 # ─────────────────────────────────────────────────────────────────────
-# Web UI — the Expo web export of apps/mobile (Platinum Glass desktop +
-# calm/muted mobile, one bundle; the client picks which to render from
-# viewport width). Built by the Docker web-builder stage into
+# Web UI — shared Daybook routes. Built by the Docker web-builder stage into
 # apps/mobile/dist, which lands at this exact relative position in both
 # the container (WORKDIR /app, source copied to /app/apps/...) and a
 # local checkout — so no env var is needed to find it. Registered dead
@@ -460,7 +455,7 @@ if _web_dist.is_dir():
     @app.get("/{full_path:path}", include_in_schema=False)
     async def serve_web_app(full_path: str) -> FileResponse:
         """SPA fallback for everything not matched above. Desktop vs. mobile
-        is decided entirely client-side (DesktopShell.tsx reads viewport
+        is decided entirely client-side (AppShell.tsx reads viewport
         width), so every path — '/', '/positions', '/auth/verify', a deep
         link's landing route — gets the same index.html and expo-router
         renders the right screen from the URL once the bundle boots.

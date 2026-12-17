@@ -8,7 +8,7 @@
  * The same routes render in both, so deep links, back/forward and reload are
  * Expo Router's own. Auth routes and signed-out sessions get no rail.
  */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Link, usePathname } from 'expo-router';
 import type { Href } from 'expo-router';
@@ -81,6 +81,7 @@ function Rail({ pathname }: { pathname: string }) {
   const ink = useInk();
   const dark = useIsDark();
   const active = railItemFor(pathname);
+  const [hovered, setHovered] = useState<string | null>(null);
   const email = useAuthStore((s) => s.user?.email ?? '');
   const signOut = useAuthStore((s) => s.signOut);
   const setTheme = useThemeStore((s) => s.setPreference);
@@ -106,7 +107,9 @@ function Rail({ pathname }: { pathname: string }) {
                 accessibilityRole="link"
                 accessibilityState={{ selected: current }}
                 accessibilityLabel={badge ? `${item.label}, ${badge} pending` : item.label}
-                style={(state) => ({
+                onHoverIn={() => setHovered(item.label)}
+                onHoverOut={() => setHovered(null)}
+                style={{
                   minHeight: layout.minTarget,
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -115,17 +118,17 @@ function Rail({ pathname }: { pathname: string }) {
                   borderRadius: 14,
                   backgroundColor: current
                     ? ink.bgTileInset
-                    : (state as { hovered?: boolean }).hovered
+                    : hovered === item.label
                       ? ink.bgSurfaceMuted
                       : 'transparent',
-                })}
+                }}
               >
                 <Icon size={20} color={current ? ink.textPrimary : ink.textSecondary} />
                 <Text style={{ flex: 1, fontFamily: 'Figtree', fontSize: 15, color: current ? ink.textPrimary : ink.textSecondary }}>
                   {item.label}
                 </Text>
                 {badge ? (
-                  <Text style={{ fontFamily: 'Onest', fontSize: 12, color: ink.onAccent, backgroundColor: ink.accentPrimary, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1, overflow: 'hidden' }}>
+                  <Text style={{ fontFamily: 'Figtree', fontSize: 12, color: ink.onAccent, backgroundColor: ink.accentPrimary, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1, overflow: 'hidden' }}>
                     {badge}
                   </Text>
                 ) : null}

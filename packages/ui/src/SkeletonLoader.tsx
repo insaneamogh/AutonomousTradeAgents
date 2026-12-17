@@ -32,7 +32,7 @@ export function Skeleton({ className }: SkeletonProps) {
 
   useEffect(() => {
     opacity.value = withRepeat(
-      withTiming(1, { duration: 900, easing: Easing.inOut(Easing.ease) }),
+      withTiming(1, { duration: 600, easing: Easing.inOut(Easing.ease) }),
       -1,
       true,
     );

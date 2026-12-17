@@ -108,7 +108,7 @@ export const layout = {
 export const font = {
   display: 'Newsreader',
   body: 'Figtree',
-  mono: 'Onest',
+  mono: 'Figtree',
 } as const;
 
 export const type = {

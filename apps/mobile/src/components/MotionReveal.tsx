@@ -9,6 +9,7 @@ export function MotionReveal({
   delay = 0,
   animate = true,
   bar = false,
+  duration = bar ? 450 : 260,
   horizontal = 0,
   vertical = horizontal ? 0 : 8,
 }: {
@@ -16,6 +17,7 @@ export function MotionReveal({
   delay?: number;
   animate?: boolean;
   bar?: boolean;
+  duration?: number;
   horizontal?: number;
   vertical?: number;
 }) {
@@ -37,7 +39,7 @@ export function MotionReveal({
       Animated.timing(value, {
         delay,
         toValue: 1,
-        duration: bar ? 450 : 260,
+        duration,
         easing: Easing.bezier(0.22, 1, 0.36, 1),
         useNativeDriver: Platform.OS !== 'web',
       }).start();
@@ -60,7 +62,7 @@ export function MotionReveal({
       finish();
       listener?.remove();
     };
-  }, [animate, bar, delay, value]);
+  }, [animate, duration, delay, value]);
   return (
     <Animated.View
       style={

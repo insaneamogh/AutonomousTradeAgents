@@ -4,11 +4,17 @@ Implementation and design reference · December 2026
 
 Daybook helps someone supervise an automated trading session. At a glance, they should know what needs permission, what the system did, which rule intervened and what changed in the account. A decision stays inspectable even when there was no order.
 
-The implementation lives in [shared components](../../apps/mobile/src/components/daybook), [web](../../apps/mobile/src/desktop) and [Expo routes](../../apps/mobile/app). Web and native use the same signed-in API queries. The standalone prototypes and QA screenshots use simulated accounts. The screen map below describes the original design examples. Actual available actions depend on account permissions and returned data.
+The implementation lives in [shared components](../../apps/mobile/src/components/daybook), [responsive frame](../../apps/mobile/src/components/AppShell.tsx) and [Expo routes](../../apps/mobile/app). Web and native use the same signed-in API queries. The standalone prototypes and QA screenshots use simulated accounts. The screen map below describes the original design examples. Actual available actions depend on account permissions and returned data.
 
 - Deploy the matching API alongside the client for ledger search, decision counts and account history. A connected broker waits for a matching reconciler snapshot. The chart uses observed balances for the selected broker across 1, 7 or 30 days. The realized result covers a rolling 24 hours.
 - The deck opens existing order reviews or audit records. Swiping and navigating have no order side effects. The sizing preview accepts two integer parameters, size_pct and max_shares, for a pending long equity buy. It neither runs arbitrary code nor saves a live policy.
 - The [company registry](../../apps/mobile/src/components/daybook/companies.ts) maps bundled marks to symbols, including OCC underlyings. Unknown tickers use initials. Keep logo attribution and license information alongside the assets.
+
+## Navigation and feedback
+
+Settings opens separate screens for broker connections, trading controls and notifications. The desktop rail stays visible on these routes. Portfolio recycles open and closed position rows. The ledger requests 15 decisions per page.
+
+The proposal deck supports keyboard browsing on web. Opening a decision reveals its timeline over 220 ms. A confirmation shows a pending state until the server replies. A veto appears over 200 ms. Profit updates use a subtle opacity change. Decision dots and funnel bars start 8 ms apart, capped at 240 ms. Respect reduced motion and keep every result readable without animation.
 
 ## Screen map
 
@@ -37,7 +43,7 @@ The implementation lives in [shared components](../../apps/mobile/src/components
 
 ## Layout and visual language
 
-- Use Newsreader for titles and the lead decision, Figtree for controls and explanations, Onest with tabular numerals for money and changing figures. Keep the currency visible.
+- Use Newsreader for titles and the lead decision, Figtree for controls and explanations, Figtree with tabular numerals for money and changing figures. Keep the currency visible.
 - At 941 CSS pixels and above, use a persistent left rail and a two-column workspace. Give the decision the wider column and put evidence beside it. Constrain the workspace on large displays.
 - At 940 pixels and below, stack the primary decision before evidence. Use Journal, Agents, Ledger, Portfolio and More in the bottom bar. Preserve space for the safe area and avoid hiding the last row behind navigation.
 - Target 16 px body copy, 14 px secondary text, 33–42 px phone titles, 42–62 px desktop titles and 44 px minimum touch areas. Give the phone 21 px side margins, reducing to 14 px on compact screens. Allow wrapping and test at enlarged text settings.

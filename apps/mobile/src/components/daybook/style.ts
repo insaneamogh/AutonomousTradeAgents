@@ -14,7 +14,7 @@ export const type = StyleSheet.create({
   body: { fontFamily: 'Figtree', fontSize: 16, lineHeight: 22 },
   label: { fontFamily: 'Figtree', fontSize: 14, lineHeight: 19 },
   title: { fontFamily: 'Newsreader', fontSize: 27, letterSpacing: -0.8, paddingTop: 4 },
-  number: { fontFamily: 'Onest', fontVariant: ['tabular-nums'], fontSize: 22, letterSpacing: -0.6 },
+  number: { fontFamily: 'Figtree', fontVariant: ['tabular-nums'], fontSize: 22, letterSpacing: -0.6 },
   button: {
     minHeight: 44,
     paddingHorizontal: 16,

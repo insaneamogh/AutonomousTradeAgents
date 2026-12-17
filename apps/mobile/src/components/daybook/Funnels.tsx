@@ -8,6 +8,7 @@
  *  - ScanFunnel: how many SYMBOLS ever reach a paid LLM pass (eligible
  *    universe -> examined -> cleared the math -> admitted).
  */
+import { MotionReveal } from '../MotionReveal';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import type { FunnelStageDto, ScanFunnelSweepDto, ScanFunnelUniverseDto } from '@app/shared-types';
@@ -59,6 +60,7 @@ function FunnelBarRow({ stage, index, base, scale, isZero }: {
         {stage.label}
       </Text>
       <View className="h-3 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: ink.bgTileInset }}>
+        <MotionReveal bar delay={Math.min(index * 8, 240)}>
         <View
           testID={`funnel-bar-${stage.key}`}
           style={{
@@ -68,11 +70,12 @@ function FunnelBarRow({ stage, index, base, scale, isZero }: {
             backgroundColor: isZero ? ink.rose : ink.accentPrimary,
           }}
         />
+        </MotionReveal>
       </View>
-      <Text className="w-[52px] text-right text-[13px]" style={{ color, fontFamily: 'Onest', fontVariant: ['tabular-nums'] }}>
+      <Text className="w-[52px] text-right text-[13px]" style={{ color, fontFamily: 'Figtree', fontVariant: ['tabular-nums'] }}>
         {fmtInt(stage.survivors)}
       </Text>
-      <Text className="w-[56px] text-right text-[12px]" style={{ color: ink.textTertiary, fontFamily: 'Onest', fontVariant: ['tabular-nums'] }}>
+      <Text className="w-[56px] text-right text-[12px]" style={{ color: ink.textTertiary, fontFamily: 'Figtree', fontVariant: ['tabular-nums'] }}>
         {index === 0 ? '' : `−${fmtInt(stage.dropped)}`}
       </Text>
     </View>
@@ -203,11 +206,11 @@ export function ContractFunnel({
             ))}
           </View>
           {aggregate ? (
-            <Text className="self-end text-[13px] font-semibold" style={{ color: ink.textPrimary, fontFamily: 'Onest' }}>
+            <Text className="self-end text-[13px] font-semibold" style={{ color: ink.textPrimary, fontFamily: 'Figtree' }}>
               {`WE BOUGHT ${bought ?? 0}`}
             </Text>
           ) : selectedOcc ? (
-            <Text className="self-end text-[13px]" style={{ color: ink.mint, fontFamily: 'Onest' }}>{selectedOcc}</Text>
+            <Text className="self-end text-[13px]" style={{ color: ink.mint, fontFamily: 'Figtree' }}>{selectedOcc}</Text>
           ) : null}
         </>
       )}
@@ -291,7 +294,7 @@ export function ScanFunnel({ universe, sweep, loading = false }: ScanFunnelProps
               {capped.map(([reason, count]) => (
                 <View key={reason} className="flex-row justify-between gap-3">
                   <Text className="flex-1 text-[14px]" style={{ color: ink.textPrimary }}>{CAPPED_REASON_LABEL[reason] ?? reason}</Text>
-                  <Text className="text-[14px]" style={{ color: ink.textTertiary, fontFamily: 'Onest', fontVariant: ['tabular-nums'] }}>{fmtInt(count)}</Text>
+                  <Text className="text-[14px]" style={{ color: ink.textTertiary, fontFamily: 'Figtree', fontVariant: ['tabular-nums'] }}>{fmtInt(count)}</Text>
                 </View>
               ))}
             </View>

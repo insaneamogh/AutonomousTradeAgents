@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import type { ViewProps } from 'react-native';
 
 import { cn } from '@app/ui';
@@ -92,6 +92,7 @@ export function HeroSub({ children }: { children: React.ReactNode }) {
  * 44pt min height per a11y rules.
  */
 export function BentoCTA({
+  busy = false,
   label,
   onPress,
   disabled = false,
@@ -99,6 +100,7 @@ export function BentoCTA({
 }: {
   label: string;
   onPress: () => void;
+  busy?: boolean;
   disabled?: boolean;
   accessibilityLabel?: string;
 }) {
@@ -108,12 +110,13 @@ export function BentoCTA({
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, busy }}
       className={cn(
-        'min-h-[50px] items-center justify-center rounded-full bg-cta px-4 py-3 active:opacity-85 dark:bg-cta-dark',
+        'min-h-[50px] flex-row gap-2 items-center justify-center rounded-full bg-cta px-4 py-3 active:opacity-85 dark:bg-cta-dark',
         disabled && 'opacity-40',
       )}
     >
+      {busy && <ActivityIndicator accessibilityLabel={label} className="text-cta-label dark:text-cta-label-dark" />}
       <Text className="text-center font-sans text-[16px] font-semibold text-cta-label dark:text-cta-label-dark">
         {label}
       </Text>

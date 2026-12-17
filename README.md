@@ -11,7 +11,7 @@ Run `make core` for five plain-text copies in `core-review/`. They contain sourc
 | 1 | [runtime.py](apps/agents/trading_agents/runtime.py) | `run_council` loads features, identifies their source and records the decision. |
 | 2 | [graph.py](apps/agents/trading_agents/graph.py) | `run_graph` chooses the steps for Quant, Hybrid or Research and reports progress. |
 | 3 | [strategy_fit.py](apps/agents/trading_agents/nodes/strategy_fit.py) | Strategies compete on fit. A weak candidate can stop before any paid review. |
-| 4 | [quant.py](apps/agents/trading_agents/nodes/quant.py) | Quant drafts an equity proposal. Hybrid can ask a model to agree or hold. |
+| 4 | [quant.py](apps/agents/trading_agents/nodes/quant.py) | Quant drafts an equity proposal. Hybrid can request an event veto only after the draft passes risk checks. |
 | 5 | [risk_officer.py](apps/agents/trading_agents/nodes/risk_officer.py) | The [risk engine](packages/engine/engine/risk/engine.py) checks the draft and records any veto. |
 
 A proposal can still expire or be declined. Follow [approval and execution](apps/api/app/services/orders/executor.py), [broker fills](apps/api/app/services/orders/order_sync.py) and [exits](apps/api/app/services/orders/position_manager.py) to verify a trade. The [options tool guard](apps/agents/trading_agents/options/tools/guard.py) has separate checks for direct tool calls.

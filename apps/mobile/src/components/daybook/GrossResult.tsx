@@ -1,9 +1,9 @@
-import { Text, View } from 'react-native';
+import { Animated, Text } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { request } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import { formatMoney, type Currency } from '../home/format';
-import { useInk, type } from './style';
+import { useInk, useReveal, type } from './style';
 
 interface Summary {
   brokers: {
@@ -23,9 +23,10 @@ export function GrossResult() {
     refetchInterval: 60000,
     retry: false,
   });
+  const refresh = useReveal(JSON.stringify(data?.brokers.map(b => b.profitWindow?.realizedPnl)), 200);
   if (!data?.brokers.some((b) => b.profitWindow)) return null;
   return (
-    <View style={{ gap: 4 }}>
+    <Animated.View style={{ gap: 4, opacity: refresh.interpolate({ inputRange: [0, 1], outputRange: [0.75, 1] }) }}>
       {data.brokers.map(
         ({ broker, currency, profitWindow: w }) =>
           w && (
@@ -33,7 +34,7 @@ export function GrossResult() {
               <Text
                 style={{
                   color: w.realizedPnl < 0 ? ink.rose : ink.accentPrimary,
-                  fontFamily: 'Onest',
+                  fontFamily: 'Figtree',
                 }}
               >
                 {w.realizedPnl > 0 ? '+' : ''}
@@ -43,6 +44,6 @@ export function GrossResult() {
             </Text>
           ),
       )}
-    </View>
+    </Animated.View>
   );
 }

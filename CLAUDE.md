@@ -267,9 +267,9 @@ and why.
 | Layer | Choice |
 |---|---|
 | Mobile | React Native + Expo + NativeWind + Zustand + TanStack Query |
-| Desktop web | Separate tree under `apps/mobile/src/desktop/` (Platinum Glass design system) |
+| Desktop web | Shared Daybook Expo routes with a wide navigation rail in `apps/mobile/src/components/AppShell.tsx` |
 | API | FastAPI + Pydantic v2 + SQLAlchemy 2.0 async + Alembic |
-| Agents | LangGraph + **direct Anthropic SDK** (`apps/agents/trading_agents/llm.py`) |
+| Agents | Python decision pipeline and provider routing (`apps/agents/trading_agents/llm.py`) |
 | Broker | Custom abstraction, Alpaca implementation (`packages/broker`) |
 | Data | Postgres + Redis · Alpaca (bars, chains, orders) · FRED (macro) |
 | Deploy | Railway (`railway up --service AutonomousTradeAgents --detach`) |
