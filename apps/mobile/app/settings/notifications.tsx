@@ -1,4 +1,5 @@
-import { Linking, Text, View } from 'react-native';
+import { IPhonePush } from '@/components/settings/IPhonePush';
+import { Platform, Linking, Text, View } from 'react-native';
 
 import { Button, Card, Toggle, cn } from '@app/ui';
 
@@ -10,7 +11,7 @@ import { Page } from '@/components/settings/Page';
 export default function Screen() {
   return (
     <Page title="Notifications">
-      <NotificationsCard />
+      {Platform.OS === 'web' ? <IPhonePush /> : <NotificationsCard />}
     </Page>
   );
 }

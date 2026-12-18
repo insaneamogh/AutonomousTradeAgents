@@ -40,6 +40,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.core.config import get_settings
+from app.services.notifications import iphone
 from app.routers import (
     account,
     activity,
@@ -416,6 +417,7 @@ async def health() -> dict[str, str]:
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
 app.include_router(broker.router, prefix="/api/v1")
+app.include_router(iphone.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(account.router, prefix="/api/v1")
 app.include_router(activity.router, prefix="/api/v1")
@@ -463,6 +465,8 @@ if _web_dist.is_dir():
         ``/api/*`` is excluded so a bad/removed endpoint still 404s as JSON
         instead of silently returning the app shell.
         """
+        if full_path in {"push-worker.js","manifest.webmanifest","icon.png","adaptive-icon.png"} and (_web_dist/full_path).is_file():
+            return FileResponse(_web_dist/full_path, headers={"Cache-Control":"no-cache"})
         if full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not Found")
         # No-cache: index.html references content-hashed bundle filenames

@@ -218,6 +218,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   signOut: async () => {
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+      void navigator.serviceWorker
+        .getRegistration()
+        .then((registration) => registration?.pushManager?.getSubscription())
+        .then((subscription) => subscription?.unsubscribe())
+        .catch(() => undefined);
+    }
     const refresh = await loadRefreshToken();
     // Best-effort revoke. Never block logout on the network.
     if (refresh) {

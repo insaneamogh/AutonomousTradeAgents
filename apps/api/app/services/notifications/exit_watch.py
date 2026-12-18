@@ -51,6 +51,9 @@ async def collect(factory, owner: UUID) -> int:
             title="Morrow · Paper trade closed",
             body="Open your Journal for the entry signal, exit reason and realized P&L.",
         )
+        from app.services.notifications.iphone import notify
+
+        await notify(factory, owner, ids)
     return len(ids)
 
 
@@ -64,7 +67,7 @@ async def watch(owner_id: str) -> None:
         await asyncio.sleep(1800)
 
 
-async def recent(factory, owner: UUID) -> list[dict]:
+async def recent(factory, owner: UUID, ids: list[UUID] | None = None) -> list[dict]:
     async with factory() as session:
         rows = (
             (
@@ -73,9 +76,14 @@ async def recent(factory, owner: UUID) -> list[dict]:
             SELECT d.id,d.symbol,d.closed_at,d.selected_strategy,d.realized_pnl,d.close_reason,
                    d.reasoning #>> '{strategy_fit,winner,summary}' AS signal
             FROM exit_notices n JOIN agent_decisions d ON d.id=n.decision_id
-            WHERE d.user_id=:owner ORDER BY d.closed_at DESC LIMIT 5
+            WHERE d.user_id=:owner AND (:all_rows OR d.id = ANY(:ids)) ORDER BY d.closed_at DESC LIMIT :count
         """),
-                    {"owner": owner},
+                    {
+                        "owner": owner,
+                        "all_rows": ids is None,
+                        "ids": ids or [],
+                        "count": len(ids) if ids is not None else 5,
+                    },
                 )
             )
             .mappings()
