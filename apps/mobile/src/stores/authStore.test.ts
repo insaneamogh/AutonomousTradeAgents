@@ -72,6 +72,13 @@ beforeEach(() => {
 });
 
 describe('authStore.restore()', () => {
+  it('keeps a freshly verified session on a route remount', async () => {
+    useAuthStore.setState({ status: 'authenticated', accessToken: 'fresh' });
+    await useAuthStore.getState().restore();
+    expect(useAuthStore.getState().accessToken).toBe('fresh');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('goes straight to unauthenticated (no wipe) with no persisted refresh token', async () => {
     mockLoadRefreshToken.mockResolvedValue(null);
 

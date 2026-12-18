@@ -124,6 +124,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   accessToken: null,
 
   restore: async () => {
+    // A route remount immediately after verification already has a session.
+    if (get().status === 'authenticated') return;
     set({ status: 'restoring' });
 
     // Keychain may be unavailable after a device restart. Fail closed without
@@ -211,7 +213,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     };
 
-    inFlightRefresh = run().finally(() => {
+    // Other tabs share the rotating credential. Re-read it inside the lock.
+    const rotation =
+      typeof navigator !== 'undefined' && navigator.locks
+        ? navigator.locks.request('morrow-session-refresh', run).then((token) => token)
+        : run();
+    inFlightRefresh = rotation.finally(() => {
       inFlightRefresh = null;
     });
     return inFlightRefresh;

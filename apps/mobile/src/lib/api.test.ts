@@ -222,6 +222,17 @@ describe('request(): waits for auth bootstrap before firing', () => {
       text: () => Promise.resolve(JSON.stringify({ value: 1 })),
     }) as Response;
 
+  it('does not rotate credentials for an anonymous 401', async () => {
+    const refresh = jest.fn();
+    registerAuthSnapshot(() => ({
+      accessToken: null, refresh, isBootstrapping: false,
+      waitUntilBootstrapped: () => Promise.resolve(),
+    }));
+    global.fetch = jest.fn().mockResolvedValue({ ...ok(), ok: false, status: 401 });
+    await expect(request('/api/v1/account')).rejects.toThrow('HTTP 401');
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it('does not call fetch until waitUntilBootstrapped resolves', async () => {
     const fetchMock = jest.fn().mockResolvedValue(ok());
     global.fetch = fetchMock;

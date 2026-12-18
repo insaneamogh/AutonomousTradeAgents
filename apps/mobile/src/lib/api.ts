@@ -395,7 +395,8 @@ async function _request<T>(
   // have a refresh path available.
   if (res.status === 401 && !options.skipAuth && !retried) {
     const auth = currentAuth();
-    if (auth) {
+    // A late anonymous response must never rotate a newly signed-in session.
+    if (auth?.accessToken && headers.authorization === `Bearer ${auth.accessToken}`) {
       const fresh = await auth.refresh();
       if (fresh) {
         return _request<T>(path, options, /* retried */ true, networkRetryCount);
