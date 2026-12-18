@@ -135,13 +135,15 @@ def _local_login() -> bool:
 
 
 @router.get("/methods")
-def login_methods() -> dict[str, bool]:
+def login_methods() -> dict[str, bool | str]:
+    from app.services.auth.google_oauth import public_web_id
     from app.services.notifications.email import email_enabled
 
     return {
         "email": email_enabled(),
         "development": _local_login(),
-        "google": bool(get_settings().google_oauth_client_ids),
+        "google": bool(get_settings().google_oauth_client_ids or public_web_id()),
+        "googleWebClientId": public_web_id(),
     }
 
 
@@ -435,7 +437,12 @@ async def _verify_and_login_with_google(
     so #6 (direct) and #7 (exchange fallback) can never drift apart on
     what counts as "verified".
     """
-    if not settings.google_oauth_client_ids:
+    from app.services.auth.google_oauth import public_web_id
+
+    audience = list(settings.google_oauth_client_ids)
+    if web_id := public_web_id():
+        audience.append(web_id)
+    if not audience:
         # Deliberately NOT part of production_config_problems()'s hard-fail
         # boot check — magic-link alone must remain a valid production
         # config. This surfaces as a per-request 503 instead.
@@ -453,7 +460,7 @@ async def _verify_and_login_with_google(
     try:
         identity = await google_oauth.verify_google_id_token(
             id_token,
-            audience=settings.google_oauth_client_ids,
+            audience=audience,
         )
     except google_oauth.GoogleJWKSFetchError as exc:
         # Not the caller's fault — we simply couldn't reach/parse Google's

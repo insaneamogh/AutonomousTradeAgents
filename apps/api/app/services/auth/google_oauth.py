@@ -292,6 +292,16 @@ async def verify_google_id_token(
     if not isinstance(sub, str) or not sub:
         raise GoogleAuthError("token missing sub claim")
 
+    # Existing Morrow users are matched by email. A third-party address on
+    # a Google account may have changed hands since Google verified it.
+    from trading_agents.mode import hosted
+
+    domain = claims.get("hd")
+    if hosted() and not email.lower().endswith("@gmail.com") and not (
+        isinstance(domain, str) and domain.strip()
+    ):
+        raise GoogleAuthError("Use Gmail or a managed Google Workspace account")
+
     name = claims.get("name")
     return GoogleIdentity(
         email=email.strip().lower(),
@@ -316,14 +326,16 @@ def _env(name: str) -> str:
 
 
 def web_client_id() -> str:
-    """The confidential ('Web application'-type) Google OAuth client id
-    used ONLY for the server-side exchange fallback. Deliberately separate
-    from ``Settings.google_oauth_client_ids`` (the ID-token ``aud``
-    allow-list): a native iOS/Android client id has no secret to pair with
-    and exchanges directly on-device, so it never reaches this function —
-    only a Web-type client, which DOES have a secret, needs this path.
-    """
+    """Web application ID shared with the optional server-side code exchange."""
     return _env("GOOGLE_OAUTH_WEB_CLIENT_ID")
+
+
+def public_web_id() -> str:
+    """Only expose a Google client ID, even if a secret was pasted by mistake."""
+    import re
+
+    value = web_client_id()
+    return value if re.fullmatch(r"[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com", value) else ""
 
 
 def client_secret() -> str:

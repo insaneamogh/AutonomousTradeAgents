@@ -347,6 +347,13 @@ _CSP_WEB = (
     "img-src 'self' data:; font-src 'self' data:; "
     "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
+_CSP_GOOGLE = (
+    "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; "
+    "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; "
+    "img-src 'self' data:; font-src 'self' data:; "
+    "frame-src 'self' https://accounts.google.com/gsi/; "
+    "connect-src 'self' https://accounts.google.com/gsi/; frame-ancestors 'none'; base-uri 'none'"
+)
 _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 _API_PATH_PREFIX = "/api/"
 
@@ -366,7 +373,9 @@ async def _security_headers(request, call_next):
     elif path.startswith(_API_PATH_PREFIX) or path == "/health":
         csp = _CSP_API
     else:
-        csp = _CSP_WEB
+        from app.services.auth.google_oauth import public_web_id
+
+        csp = _CSP_GOOGLE if public_web_id() else _CSP_WEB
     response.headers.setdefault("Content-Security-Policy", csp)
     # The web app has no use for any of these either — deny every powerful
     # feature regardless of which policy branch served the response.
@@ -375,7 +384,10 @@ async def _security_headers(request, call_next):
         "accelerometer=(), camera=(), geolocation=(), gyroscope=(), "
         "magnetometer=(), microphone=(), payment=(), usb=()",
     )
-    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault(
+        "Cross-Origin-Opener-Policy",
+        "same-origin-allow-popups" if csp == _CSP_GOOGLE else "same-origin",
+    )
     if path.startswith(_NO_STORE_PREFIXES):
         # Access/refresh tokens and broker-account payloads must never be
         # held by an intermediary cache. setdefault would let a route's own

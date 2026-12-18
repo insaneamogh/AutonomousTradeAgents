@@ -480,3 +480,28 @@ def test_google_exchange_token_endpoint_failure_is_502(
         },
     )
     assert r.status_code == 502
+
+
+def test_web_id_alone_enables_google(client, monkeypatch, jwks_server):
+    monkeypatch.setenv("RAILWAY_PROJECT_ID", "test")
+    web = "123456-test.apps.googleusercontent.com"
+    monkeypatch.delenv("GOOGLE_OAUTH_CLIENT_IDS")
+    monkeypatch.setenv("GOOGLE_OAUTH_WEB_CLIENT_ID", web)
+    monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_SECRET", "never-public")
+    get_settings.cache_clear()
+    methods = client.get("/api/v1/auth/methods")
+    assert methods.json()["googleWebClientId"] == web
+    assert "never-public" not in methods.text
+    assert "accounts.google.com" not in methods.headers["content-security-policy"]
+    page = client.get("/auth/login")
+    assert "accounts.google.com/gsi/client" in page.headers["content-security-policy"]
+    assert page.headers["cross-origin-opener-policy"] == "same-origin-allow-popups"
+    private, pub = _new_rsa_keypair()
+    jwks_server.add_key("key", pub)
+    _patch_google_verify(monkeypatch, jwks_server)
+    token = _sign_google_token(private, kid="key", aud=web, email="owner@gmail.com")
+    assert client.post("/api/v1/auth/google", json={"idToken": token}).status_code == 200
+    external = _sign_google_token(private, kid="key", aud=web, email="third@example.com")
+    assert client.post("/api/v1/auth/google", json={"idToken": external}).status_code == 401
+    monkeypatch.setenv("GOOGLE_OAUTH_WEB_CLIENT_ID", "accidental-secret")
+    assert client.get("/api/v1/auth/methods").json()["googleWebClientId"] == ""

@@ -10,8 +10,7 @@ import { router } from 'expo-router';
 
 import { Button, Card, cn } from '@app/ui';
 
-import { GoogleSignInButton } from '@/components/GoogleSignInButton';
-import { useGoogleSignIn } from '@/hooks/useGoogleSignIn';
+import { GoogleLogin } from '@/components/GoogleLogin';
 import { authErrorMessage, request } from '@/lib/api';
 
 interface RequestLoginResponse {
@@ -47,31 +46,18 @@ export default function LoginScreen() {
   } = useQuery({
     queryKey: ['login-methods'],
     queryFn: () =>
-      request<{ email: boolean; development: boolean; google: boolean }>('/api/v1/auth/methods', {
+      request<{
+        email: boolean;
+        development: boolean;
+        google: boolean;
+        googleWebClientId?: string;
+      }>('/api/v1/auth/methods', {
         skipAuth: true,
       }),
     retry: 1,
   });
   const local = methods?.development && !methods.email;
-  const { isConfigured, signInAsync: googleSignInAsync } = useGoogleSignIn();
-  const [googleSubmitting, setGoogleSubmitting] = useState(false);
-  const [googleError, setGoogleError] = useState<string | null>(null);
-
-  async function onGooglePress() {
-    setGoogleError(null);
-    setGoogleSubmitting(true);
-    try {
-      await googleSignInAsync();
-      // On success, signInAsync() has already called authStore.signIn();
-      // the root layout's AuthRouteGuard reacts to status='authenticated'
-      // and redirects out of /auth on its own — no explicit push needed.
-    } catch (err) {
-      setGoogleError(err instanceof Error ? err.message : 'Google sign-in failed.');
-    } finally {
-      setGoogleSubmitting(false);
-    }
-  }
-
+  const google = Platform.OS === 'web' ? !!methods?.googleWebClientId : methods?.google;
   async function onSubmit() {
     setError(null);
     setChallenge(null);
@@ -136,6 +122,17 @@ export default function LoginScreen() {
               </Text>
             </View>
           </MotionReveal>
+          {google ? (
+            <Card variant="default" className="gap-3">
+              <Text className="font-serif text-[29px] text-text-primary dark:text-text-primary-dark">
+                Sign in to Morrow
+              </Text>
+              <Text className="font-sans text-[15px] text-text-secondary dark:text-text-secondary-dark">
+                Choose the Google account that matches your Morrow email.
+              </Text>
+              <GoogleLogin clientId={methods?.googleWebClientId} />
+            </Card>
+          ) : null}
           {methods?.email || local ? (
             <Card variant="default" className="gap-4">
               <Text className="font-serif text-[29px] text-text-primary dark:text-text-primary-dark">
@@ -189,7 +186,7 @@ export default function LoginScreen() {
                 </Text>
               ) : null}
             </Card>
-          ) : (
+          ) : google ? null : (
             <Card variant="default" className="gap-4">
               <Text className="font-serif text-[29px] text-text-primary dark:text-text-primary-dark">
                 {methods
@@ -208,20 +205,6 @@ export default function LoginScreen() {
               {isError ? <Button label="Try again" onPress={() => void refetch()} /> : null}
             </Card>
           )}
-          {methods?.google && isConfigured ? (
-            <View className="gap-2">
-              <GoogleSignInButton
-                onPress={onGooglePress}
-                loading={googleSubmitting}
-                testID="login-google"
-              />
-              {googleError ? (
-                <Text className="font-sans text-[14px] leading-[21px] text-danger dark:text-danger-dark">
-                  {googleError}
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
           {methods && !challenge ? (
             <Button
               label="Enter a sign-in code"
