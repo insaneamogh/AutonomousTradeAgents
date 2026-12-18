@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import Literal
 
-from app.services.broker.broker_store import BrokerStore, get_broker_store
-from app.services.broker.crypto import encrypt_for_storage
+from app.services.broker.broker_store import BrokerConnectionRecord, BrokerStore, get_broker_store
+from app.services.broker.crypto import decrypt_from_storage, encrypt_for_storage
 
 logger = logging.getLogger("api.services.broker.env_bootstrap")
 
@@ -47,6 +48,17 @@ def _is_paper_env() -> bool:
     """
     base = os.environ.get("ALPACA_BASE_URL", "").strip().lower()
     return "paper" in base if base else True
+
+
+def connection_source(rec: BrokerConnectionRecord) -> Literal["environment", "oauth"]:
+    """Identify only confirmed environment keys. Broker access still checks authorization."""
+    if rec.broker == "alpaca" and getattr(rec, "encrypted_access_token", None):
+        try:
+            if decrypt_from_storage(rec.encrypted_access_token) == ALPACA_ENV_SENTINEL:
+                return "environment"
+        except Exception:
+            pass  # Let normal broker validation report unreadable credentials.
+    return "oauth"
 
 
 def env_paper_allowed(user_id: str, *, is_paper: bool) -> bool:

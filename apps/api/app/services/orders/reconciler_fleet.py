@@ -268,7 +268,16 @@ class ReconcilerFleet:
         # PER USER here would let every user in the fleet escalate once,
         # defeating the point of the cap (bounding this WHOLE tick's added
         # latency, not each user's slice of it).
+        from app.services.broker.env_bootstrap import connection_source, env_paper_allowed
         from trading_agents.options.escalation import EscalationBudget
+
+        # Keep disabled rows visible in Settings, but never poll them. Filter
+        # after the empty-fleet check so this cannot enable the mock fallback.
+        eligible = {
+            (c.user_id, c.broker) for c in conns
+            if connection_source(c) != "environment"
+            or env_paper_allowed(str(c.user_id), is_paper=c.is_paper)
+        }
 
         escalation_budget = EscalationBudget()
         deferred_escalations = []
@@ -285,6 +294,8 @@ class ReconcilerFleet:
 
         reconciled = 0
         for uid, broker_name in pairs:
+            if (uid, broker_name) not in eligible:
+                continue
             market = market_for_broker(broker_name)
             if (uid, broker_name) in expired:
                 await self._note_expired_session(

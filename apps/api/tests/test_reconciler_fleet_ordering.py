@@ -117,3 +117,23 @@ class _FakeSession:
 
     async def commit(self) -> None:
         return None
+
+
+async def test_disabled_env_connection_never_polls_or_falls_back():
+    from app.services.broker import env_bootstrap
+
+    fleet = fleet_mod.ReconcilerFleet(
+        session_factory=lambda: _FakeSession(),
+        broker_store=SimpleNamespace(
+            list_active_connections_by_broker=AsyncMock(side_effect=_alpaca_only)
+        ),
+    )
+    with (
+        patch.object(env_bootstrap, "connection_source", return_value="environment"),
+        patch.object(env_bootstrap, "env_paper_allowed", return_value=False),
+        patch.object(fleet_mod, "with_broker_client") as broker,
+        patch.object(fleet, "_mock_fallback") as fallback,
+    ):
+        assert await fleet.tick() == 0
+        broker.assert_not_called()
+        fallback.assert_not_called()
