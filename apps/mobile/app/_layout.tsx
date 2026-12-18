@@ -209,7 +209,7 @@ function AuthBootstrap({
   const params = useGlobalSearchParams<{ email?: string; token?: string }>();
   const isRedeemingMagicLink =
     (segments as readonly string[]).join('/') === 'auth/verify' &&
-    Boolean(params.email && params.token);
+    Boolean((params.email && params.token) || (typeof window !== 'undefined' && window.location?.hash.includes('token=')));
 
   useEffect(() => {
     if (isRedeemingMagicLink || demoPending) return;

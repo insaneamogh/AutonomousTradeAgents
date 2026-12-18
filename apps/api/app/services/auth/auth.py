@@ -114,6 +114,7 @@ class LoginChallenge:
     magic_link_id: str
     expires_at: datetime
     dev_token: str | None
+    delivered: bool = False
 
 
 @dataclass(frozen=True)
@@ -177,7 +178,8 @@ async def request_login(
     return LoginChallenge(
         magic_link_id=record.id,
         expires_at=expires_at,
-        dev_token=None if is_production else raw_token,
+        dev_token=None if is_production or emailed else raw_token,
+        delivered=emailed,
     )
 
 

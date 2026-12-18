@@ -128,6 +128,23 @@ async def _bootstrap_broker_for_new_login(user_id: str) -> None:
         logger.exception("auth: env broker bootstrap failed for user=%s", user_id)
 
 
+def _local_login() -> bool:
+    from trading_agents.mode import hosted
+
+    return not hosted() and not get_settings().is_production
+
+
+@router.get("/methods")
+def login_methods() -> dict[str, bool]:
+    from app.services.notifications.email import email_enabled
+
+    return {
+        "email": email_enabled(),
+        "development": _local_login(),
+        "google": bool(get_settings().google_oauth_client_ids),
+    }
+
+
 @router.post(
     "/request-login",
     response_model=RequestLoginResponse,
@@ -139,20 +156,12 @@ async def request_login(
     request: Request,
     store: AuthStore = Depends(get_auth_store),
 ) -> RequestLoginResponse:
-    """Issue a magic-link token.
+    """Only local development may receive a raw token."""
+    from app.services.notifications.email import email_enabled
 
-    In production, this would hand off to an email service (e.g. Postmark,
-    SES). In Phase 3.1 dev mode we return the raw token in the response
-    payload — the mobile app picks it up from the verify screen.
-
-    Rate-limited: 5/hour/email + 30/hour/IP (in-process sliding window).
-    Over-limit → 429. A Redis-backed window is the multi-worker upgrade.
-    """
-    settings = get_settings()
-    # Single source of truth — ``_PRODUCTION_ENVS`` also includes "live". An
-    # inline tuple here previously omitted it, leaking the dev magic-link
-    # token in the response body under ENV=live (account takeover).
-    is_prod = settings.is_production
+    is_prod = not _local_login()
+    if is_prod and not email_enabled():
+        raise HTTPException(503, "Email sign-in is unavailable. Use a private sign-in code.")
 
     from app.services.auth.rate_limit import check_login_rate
 
@@ -176,6 +185,8 @@ async def request_login(
             detail=str(exc),
         ) from exc
 
+    if is_prod and not challenge.delivered:
+        raise HTTPException(503, "Could not send the sign-in email. Please try again later.")
     return RequestLoginResponse(
         expires_at=challenge.expires_at,
         dev_token=challenge.dev_token,

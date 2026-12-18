@@ -40,22 +40,23 @@ def email_enabled() -> bool:
 
 def _magic_link_url(email: str, token: str) -> str:
     base = os.environ.get("EMAIL_LINK_BASE", "").strip() or _DEFAULT_LINK_BASE
-    sep = "&" if "?" in base else "?"
+    sep = "#" if base.startswith("https://") else ("&" if "?" in base else "?")
     return f"{base}{sep}email={quote(email)}&token={quote(token)}"
 
 
 def _render(email: str, token: str) -> tuple[str, str, str]:
     """(subject, text, html) for the magic-link email."""
     url = _magic_link_url(email, token)
-    subject = "Your Autonomous Trader sign-in link"
+    subject = "Your Morrow sign-in link"
     text = (
         "Tap to sign in (expires in 15 minutes):\n\n"
-        f"{url}\n\n"
+        f"{url}\n\nOr paste this code in Morrow: {token}\n\n"
         "If you didn't request this, ignore this email."
     )
     html = (
         f'<p>Tap to sign in (expires in 15 minutes):</p>'
-        f'<p><a href="{url}">Sign in to Autonomous Trader</a></p>'
+        f'<p><a href="{url}">Sign in to Morrow</a></p>'
+        f'<p>Or paste this code in Morrow: <code>{token}</code></p>'
         f'<p style="color:#888;font-size:12px">If you didn\'t request this, ignore this email.</p>'
     )
     return subject, text, html

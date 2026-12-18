@@ -1,16 +1,8 @@
 import { EmailLinkFlight } from '@/components/daybook/EmailLinkFlight';
 import { Paper } from '@/components/daybook/Paper';
 import { MotionReveal } from '@/components/MotionReveal';
-// Login screen — email input → POST /api/v1/auth/request-login → "check your email".
-//
-// In dev (when the API returns ``devToken`` on the response), we surface a
-// "Continue with dev token" CTA that deep-links the user straight to the
-// verify screen with the token prefilled. In prod this branch never fires
-// because the API drops ``devToken`` from the response.
-//
-// "Continue with Google" is a second, independent login method below the
-// magic-link card — it doesn't replace or gate on the email flow above.
-
+import { useQuery } from '@tanstack/react-query';
+import { useAuthStore } from '@/stores/authStore';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -43,9 +35,25 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [challenge, setChallenge] = useState<(RequestLoginResponse & { email: string }) | null>(null);
+  const [challenge, setChallenge] = useState<(RequestLoginResponse & { email: string }) | null>(
+    null,
+  );
 
-  const { signInAsync: googleSignInAsync } = useGoogleSignIn();
+  const signIn = useAuthStore((state) => state.signIn);
+  const {
+    data: methods,
+    isError,
+    refetch,
+  } = useQuery({
+    queryKey: ['login-methods'],
+    queryFn: () =>
+      request<{ email: boolean; development: boolean; google: boolean }>('/api/v1/auth/methods', {
+        skipAuth: true,
+      }),
+    retry: 1,
+  });
+  const local = methods?.development && !methods.email;
+  const { isConfigured, signInAsync: googleSignInAsync } = useGoogleSignIn();
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
 
@@ -79,7 +87,16 @@ export default function LoginScreen() {
         body: { email: recipient },
         skipAuth: true,
       });
-      setChallenge({ ...res, email: recipient });
+      if (res.devToken) {
+        const issued = await request<Parameters<typeof signIn>[0]>('/api/v1/auth/verify', {
+          method: 'POST',
+          body: { email: recipient, token: res.devToken },
+          skipAuth: true,
+        });
+        await signIn(issued);
+      } else {
+        setChallenge({ ...res, email: recipient });
+      }
     } catch (err) {
       setError(
         authErrorMessage(err, "Couldn't reach the agent server. Make sure the API is running."),
@@ -89,18 +106,7 @@ export default function LoginScreen() {
     }
   }
 
-  function continueWithDevToken() {
-    if (!challenge?.devToken) return;
-    router.push({
-      pathname: '/auth/verify',
-      params: { email: challenge.email, token: challenge.devToken },
-    });
-  }
-
   function enterTokenManually() {
-    // Navigate to the verify screen WITHOUT a token → it shows the paste
-    // form, prefilled with the email. The path for prod deploys where the
-    // token comes via email / server logs rather than the response body.
     router.push({
       pathname: '/auth/verify',
       params: { email: challenge?.email ?? email.trim() },
@@ -130,132 +136,120 @@ export default function LoginScreen() {
               </Text>
             </View>
           </MotionReveal>
-          <Card variant="default" className="gap-4">
-            <Text className="font-serif text-[29px] text-text-primary dark:text-text-primary-dark">
-              Sign in
-            </Text>
-            <Text className="font-sans text-[15px] leading-[22px] text-text-secondary dark:text-text-secondary-dark">
-              We’ll email you a one-tap login link.
-            </Text>
-            <View className="gap-2">
-              <Text className="font-sans text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
-                Email
+          {methods?.email || local ? (
+            <Card variant="default" className="gap-4">
+              <Text className="font-serif text-[29px] text-text-primary dark:text-text-primary-dark">
+                Sign in
               </Text>
-              <TextInput
-                value={email}
-                onChangeText={(t) => {
-                  setEmail(t);
-                  setError(null);
-                }}
-                placeholder="you@example.com"
-                placeholderTextColor="#9CA3AF"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-                textContentType="emailAddress"
-                accessibilityLabel="Email"
-                editable={!submitting}
-                className={cn(
-                  'h-11 rounded-md border px-3 text-[15px]',
-                  'border-border-strong dark:border-border-strong-dark',
-                  'bg-bg-surface-elevated dark:bg-bg-surface-elevated-dark',
-                  'text-text-primary dark:text-text-primary-dark',
-                )}
+              <Text className="font-sans text-[15px] leading-[22px] text-text-secondary dark:text-text-secondary-dark">
+                {local
+                  ? 'Local development only. No email will be sent.'
+                  : 'We’ll email you a one-time link and code.'}
+              </Text>
+              <View className="gap-2">
+                <Text className="font-sans text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
+                  Email
+                </Text>
+                <TextInput
+                  value={email}
+                  onChangeText={(t) => {
+                    setEmail(t);
+                    setError(null);
+                  }}
+                  placeholder="you@example.com"
+                  placeholderTextColor="#9CA3AF"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="email-address"
+                  textContentType="emailAddress"
+                  accessibilityLabel="Email"
+                  editable={!submitting}
+                  className={cn(
+                    'h-11 rounded-md border px-3 text-[15px]',
+                    'border-border-strong dark:border-border-strong-dark',
+                    'bg-bg-surface-elevated dark:bg-bg-surface-elevated-dark',
+                    'text-text-primary dark:text-text-primary-dark',
+                  )}
+                />
+              </View>
+
+              <Button
+                label={local ? 'Sign in locally' : 'Send login link'}
+                onPress={onSubmit}
+                loading={submitting}
+                disabled={submitting || email.length === 0}
+                fullWidth
+                accessibilityLabel={local ? 'Sign in locally' : 'Send login link'}
+                testID="login-submit"
               />
+
+              {error ? (
+                <Text className="font-sans text-[14px] leading-[21px] text-danger dark:text-danger-dark">
+                  {error}
+                </Text>
+              ) : null}
+            </Card>
+          ) : (
+            <Card variant="default" className="gap-4">
+              <Text className="font-serif text-[29px] text-text-primary dark:text-text-primary-dark">
+                {methods
+                  ? 'Private sign-in'
+                  : isError
+                    ? 'Can’t reach Morrow'
+                    : 'Checking sign-in options…'}
+              </Text>
+              {methods ? (
+                <Text className="font-sans text-[15px] leading-[22px] text-text-secondary dark:text-text-secondary-dark">
+                  Email delivery is off. On your Mac, open scripts/morrow-login.command in the
+                  project to sign in. For another device, run it with --copy-code and enter the code
+                  below.
+                </Text>
+              ) : null}
+              {isError ? <Button label="Try again" onPress={() => void refetch()} /> : null}
+            </Card>
+          )}
+          {methods?.google && isConfigured ? (
+            <View className="gap-2">
+              <GoogleSignInButton
+                onPress={onGooglePress}
+                loading={googleSubmitting}
+                testID="login-google"
+              />
+              {googleError ? (
+                <Text className="font-sans text-[14px] leading-[21px] text-danger dark:text-danger-dark">
+                  {googleError}
+                </Text>
+              ) : null}
             </View>
-
+          ) : null}
+          {methods && !challenge ? (
             <Button
-              label={submitting ? 'Sending…' : 'Send login link'}
-              onPress={onSubmit}
-              loading={submitting}
-              disabled={submitting || email.length === 0}
-              fullWidth
-              accessibilityLabel="Send login link"
-              testID="login-submit"
-            />
-
-            {error ? (
-              <Text className="font-sans text-[14px] leading-[21px] text-danger dark:text-danger-dark">
-                {error}
-              </Text>
-            ) : null}
-          </Card>
-
-          <View className="flex-row items-center gap-3">
-            <View className="h-px flex-1 bg-border-strong dark:bg-border-strong-dark" />
-            <Text className="font-sans text-[14px] font-medium text-text-tertiary dark:text-text-tertiary-dark">
-              or
-            </Text>
-            <View className="h-px flex-1 bg-border-strong dark:bg-border-strong-dark" />
-          </View>
-
-          <View className="gap-2">
-            <GoogleSignInButton
-              onPress={onGooglePress}
-              loading={googleSubmitting}
-              testID="login-google"
-            />
-            {googleError ? (
-              <Text className="font-sans text-[14px] leading-[21px] text-danger dark:text-danger-dark">
-                {googleError}
-              </Text>
-            ) : null}
-          </View>
-
-          {challenge ? null : (
-            <Button
-              label="I already have a token"
+              label="Enter a sign-in code"
               variant="secondary"
               onPress={enterTokenManually}
               fullWidth
-              accessibilityLabel="Enter an access token you already have"
+              accessibilityLabel="Enter a sign-in code"
               testID="login-have-token"
             />
-          )}
+          ) : null}
 
           {challenge ? (
             <Card variant="inset" className="gap-3">
-              <Text accessibilityLiveRegion="polite" className="font-sans text-[14px] font-semibold text-text-primary dark:text-text-primary-dark">
+              <Text
+                accessibilityLiveRegion="polite"
+                className="font-sans text-[14px] font-semibold text-text-primary dark:text-text-primary-dark"
+              >
                 Check your email
               </Text>
               <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
-                {challenge.devToken
-                  ? `A development login token is ready for ${challenge.email}.`
-                  : `A magic link is on the way to ${challenge.email}. Tap it to sign in.`}
+                Open the link sent to {challenge.email} or paste the code here within 15 minutes.
               </Text>
-
-              {challenge.devToken ? (
-                <View className="gap-2 pt-2">
-                  <Text className="font-sans text-[13px] font-semibold text-warning dark:text-warning-dark">
-                    Dev mode
-                  </Text>
-                  <Text className="font-sans text-[14px] leading-[19px] text-text-tertiary dark:text-text-tertiary-dark">
-                    The API returned the token in the response. Continue directly:
-                  </Text>
-                  <Button
-                    label="Continue with dev token"
-                    variant="secondary"
-                    onPress={continueWithDevToken}
-                    fullWidth
-                    accessibilityLabel="Continue with dev token"
-                    testID="login-dev-continue"
-                  />
-                </View>
-              ) : (
-                <View className="gap-2 pt-2">
-                  <Text className="font-sans text-[14px] leading-[19px] text-text-tertiary dark:text-text-tertiary-dark">
-                    Got the token from your email or the server logs? Enter it manually:
-                  </Text>
-                  <Button
-                    label="Enter token manually"
-                    variant="secondary"
-                    onPress={enterTokenManually}
-                    fullWidth
-                    accessibilityLabel="Enter login token manually"
-                    testID="login-manual-token"
-                  />
-                </View>
-              )}
+              <Button
+                label="Enter email code"
+                variant="secondary"
+                onPress={enterTokenManually}
+                testID="login-manual-token"
+              />
             </Card>
           ) : null}
         </ScrollView>

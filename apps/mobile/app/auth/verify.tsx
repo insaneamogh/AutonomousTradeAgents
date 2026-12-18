@@ -1,16 +1,3 @@
-// Verify screen — exchanges a magic-link token for access + refresh tokens.
-//
-// Three ways in:
-//   1. Deep link: autotrader://auth/verify?email=...&token=...  → auto-submits.
-//   2. Dev-mode "Continue with dev token" button on the login screen.
-//   3. MANUAL: the user pastes a token (e.g. pulled from the server logs
-//      in production, where the API doesn't return it in the response).
-//      This is the path that makes testing against a prod Railway deploy
-//      painless — no need to hand-craft a deep-link URL.
-//
-// On success → authStore flips to 'authenticated' → root layout redirects
-// out of /auth → into /(tabs).
-
 import { useEffect, useState } from 'react';
 import {
   ScrollView,
@@ -38,27 +25,24 @@ interface IssuedTokensResponse {
   refreshExpiresInSeconds: number;
 }
 
-// Magic-link tokens are one-shot: the API invalidates a token the moment
-// it's redeemed. This screen can remount with the exact same (email, token)
-// URL params still in place — e.g. Fast Refresh in dev, or a re-render of
-// the router tree before navigation away from `/auth/verify` completes —
-// and a `useRef` guard does NOT survive a remount, so it silently stopped
-// protecting against exactly this. Module-level state does survive it
-// (it only resets on a real page reload, which starts the token fresh
-// from the URL too), so it's the one that actually stops a re-submit of
-// an already-consumed token.
-const redeemedPairs = new Set<string>();
+// A one-time link can mount twice during navigation. Share the whole exchange.
+let pending: { token: string; result: Promise<void> } | undefined;
 
 export default function VerifyScreen() {
-  const params = useLocalSearchParams<{ email?: string; token?: string }>();
+  const query = useLocalSearchParams<{ email?: string; token?: string }>();
+  const [params] = useState(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return query;
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    return { email: hash.get('email') || query.email, token: hash.get('token') || query.token };
+  });
   const signIn = useAuthStore((s) => s.signIn);
 
   // 'auto' = we arrived with a token (deep link / dev button) and auto-submit.
   // 'manual' = no token in params, show the paste form.
   const hasAutoToken = Boolean(params.email && params.token);
 
-  const [status, setStatus] = useState<'verifying' | 'manual' | 'error' | 'done'>(
-    () => hasAutoToken && !redeemedPairs.has(`${params.email}:${params.token}`) ? 'verifying' : 'manual',
+  const [status, setStatus] = useState<'verifying' | 'manual' | 'error' | 'done'>(() =>
+    hasAutoToken ? 'verifying' : 'manual',
   );
   const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState(params.email ?? '');
@@ -67,9 +51,9 @@ export default function VerifyScreen() {
 
   useEffect(() => {
     if (!hasAutoToken) return;
-    const pair = `${params.email}:${params.token}`;
-    if (redeemedPairs.has(pair)) return;
-    redeemedPairs.add(pair);
+    if (Platform.OS === 'web') {
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    }
     void verify(params.email as string, params.token as string);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.email, params.token]);
@@ -78,16 +62,20 @@ export default function VerifyScreen() {
     setSubmitting(true);
     setError(null);
     try {
-      const issued = await request<IssuedTokensResponse>('/api/v1/auth/verify', {
-        method: 'POST',
-        body: { email: emailArg.trim(), token: tokenArg.trim() },
-        skipAuth: true,
-      });
-      await signIn(issued);
-      setStatus('done');
-      // Root layout reacts to status='authenticated' + redirects; we also
-      // push directly so there's no flash of /auth. Expo Router dedupes.
-      router.replace('/');
+      const code = tokenArg.trim();
+      if (pending?.token !== code) {
+        const result = request<IssuedTokensResponse>('/api/v1/auth/verify', {
+          method: 'POST',
+          body: { email: emailArg.trim(), token: code },
+          skipAuth: true,
+        })
+          .then(signIn)
+          .finally(() => {
+            if (pending?.token === code) pending = undefined;
+          });
+        pending = { token: code, result };
+      }
+      await pending.result;
     } catch (err) {
       setStatus('manual'); // fall back to the form so the user can retry
       setError(
@@ -105,7 +93,7 @@ export default function VerifyScreen() {
       return;
     }
     if (token.trim().length < 8) {
-      setError('Paste the full login token.');
+      setError('Paste the full sign-in code.');
       return;
     }
     void verify(email, token);
@@ -128,7 +116,7 @@ export default function VerifyScreen() {
                 Signing you in…
               </Text>
               <Text className="text-center text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
-                Validating your login token with the agent server.
+                Validating your sign-in code with the agent server.
               </Text>
             </Card>
           ) : null}
@@ -137,11 +125,10 @@ export default function VerifyScreen() {
             <>
               <View className="gap-2">
                 <Text className="font-serif text-[32px] text-text-primary dark:text-text-primary-dark">
-                  Enter your token
+                  Enter your sign-in code
                 </Text>
                 <Text className="font-sans text-[14px] leading-[20px] text-text-secondary dark:text-text-secondary-dark">
-                  Paste the login token from your email - or, in a test deploy, from the server logs
-                  (search for &quot;magic-link issued&quot;).
+                  Enter your account email and the one-time code. Codes expire after 15 minutes.
                 </Text>
               </View>
 
@@ -175,7 +162,7 @@ export default function VerifyScreen() {
 
                 <View className="gap-2">
                   <Text className="font-sans text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
-                    Login token
+                    Sign-in code
                   </Text>
                   <TextInput
                     value={token}
@@ -183,12 +170,12 @@ export default function VerifyScreen() {
                       setToken(t);
                       setError(null);
                     }}
-                    placeholder="paste token here"
+                    placeholder="Paste code here"
                     placeholderTextColor="#9CA3AF"
                     autoCapitalize="none"
                     autoCorrect={false}
                     multiline
-                    accessibilityLabel="Login token"
+                    accessibilityLabel="Sign-in code"
                     editable={!submitting}
                     className={cn(
                       'min-h-11 rounded-md border px-3 py-2.5 text-[14px]',

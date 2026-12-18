@@ -64,11 +64,13 @@ def _dev_bypass_enabled() -> bool:
     forgets to set DEV_AUTH_BYPASS=0 must NEVER silently accept
     unauthenticated requests.
     """
+    from trading_agents.mode import hosted
+
     requested = env_flag("DEV_AUTH_BYPASS")
-    if get_settings().is_production:
+    if hosted() or get_settings().is_production:
         if requested:
             logger.warning(
-                "DEV_AUTH_BYPASS is set truthy but ENV is production — "
+                "DEV_AUTH_BYPASS is set truthy on a hosted instance — "
                 "IGNORING it. Unauthenticated access is never allowed in prod."
             )
         return False

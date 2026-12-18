@@ -249,3 +249,21 @@ def test_tampered_header_is_rejected() -> None:
 
     with pytest.raises(TokenError):
         verify_access(secret=settings.jwt_secret, token=tampered)
+
+
+@pytest.mark.parametrize("enabled,sent", [(False, False), (True, False), (True, True)])
+def test_railway_never_discloses_login_token(client, monkeypatch, enabled, sent):
+    from app.services.notifications import email
+
+    async def send(*args):
+        assert enabled
+        return sent
+
+    monkeypatch.setenv("RAILWAY_PROJECT_ID", "staging")
+    monkeypatch.setattr(email, "email_enabled", lambda: enabled)
+    monkeypatch.setattr(email, "send_magic_link", send)
+    methods = client.get("/api/v1/auth/methods").json()
+    assert not methods["development"] and methods["email"] == enabled
+    response = client.post("/api/v1/auth/request-login", json={"email": "rail@example.com"})
+    assert response.status_code == (200 if sent else 503)
+    assert not response.json().get("devToken")

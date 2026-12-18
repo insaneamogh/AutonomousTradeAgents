@@ -124,7 +124,7 @@ function Rail({ pathname }: { pathname: string }) {
                 accessibilityLabel={badge ? `${item.label}, ${badge} pending` : item.label}
                 onHoverIn={() => setHovered(item.label)}
                 onHoverOut={() => setHovered(null)}
-                style={[
+                style={StyleSheet.flatten([
                   styles.link,
                   {
                     minHeight: layout.minTarget,
@@ -134,7 +134,7 @@ function Rail({ pathname }: { pathname: string }) {
                         ? ink.bgSurfaceMuted
                         : 'transparent',
                   },
-                ]}
+                ])}
               >
                 <Icon size={20} color={current ? ink.textPrimary : ink.textSecondary} />
                 <Text
