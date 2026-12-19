@@ -59,7 +59,7 @@ function decision(d: DecisionSummaryDto): Card {
   const blocked = isBlocked(d);
   const held = d.finalAction.toUpperCase() === 'HOLD';
   const action = d.finalAction.toLowerCase();
-  const title = blocked
+  const title = d.fillQty ? d.finalAction + ' · ' + d.fillQty + ' filled' : blocked
     ? 'Trade blocked'
     : held
       ? 'Held back'
@@ -68,7 +68,7 @@ function decision(d: DecisionSummaryDto): Card {
     id: d.id,
     symbol: d.symbol,
     title,
-    status: blocked ? 'Risk check' : held ? 'Hold' : (d.userResponse ?? 'Decision'),
+    status: d.fillQty ? 'Filled' : blocked ? 'Risk check' : held ? 'Hold' : (d.userResponse ?? 'Decision'),
     copy: blocked
       ? [strategyLabel(d.riskVetoRule), ...fitReasons(d.selectorRationale)]
           .filter(Boolean)
@@ -96,9 +96,12 @@ interface Props {
 export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
   const pending = usePendingApprovals();
   const history = useDecisions({ limit: 10 });
+  const fills = useDecisions({action:'FILLED',limit:3});
+  const recent = history.data?.decisions ?? [];
   const cards = [
     ...(pending.data ?? []).map(proposal),
-    ...(history.data?.decisions ?? [])
+    ...(fills.data?.decisions ?? []).filter(d=>!recent.some(r=>r.id===d.id)).map(decision),
+    ...recent
       .filter(
         (d) =>
           !(d.riskApproved && !d.userResponse && pending.data?.some((p) => p.symbol === d.symbol)),
@@ -121,9 +124,10 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
   const chip = dark ? '#00000040' : '#FFFFFFB8';
   const fg = dark ? ink.textPrimary : '#112B59';
   const large = width > 960;
-  const loading = pending.isLoading || history.isLoading;
-  const failed = pending.isError || history.isError;
+  const loading = pending.isLoading || history.isLoading || fills.isLoading;
+  const failed = pending.isError || history.isError || fills.isError;
   const retry = () => {
+    void fills.refetch();
     void pending.refetch();
     void history.refetch();
   };
@@ -151,7 +155,7 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
       Animated.timing(lift, { toValue: 0, useNativeDriver: driver, duration: 230 }),
     ]).start(({ finished }) => {
       moving.current = false;
-      if (!finished) return;
+      if (!finished) { x.setValue(0); lift.setValue(1); return; }
       setKey(next.id);
       x.setValue(0);
       Animated.spring(lift, {

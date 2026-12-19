@@ -75,7 +75,7 @@ function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
   const date = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
   return `${date} · ${time}`;
 }
 
@@ -432,6 +432,9 @@ export default function PositionsScreen() {
                   </Text>
                 </View>
 
+                <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
+                  {p.entryFilledAt ? 'Filled' : p.managed ? 'Decision / approval' : 'Broker snapshot'} · {formatDateTime(p.entryFilledAt ?? p.openedAt)}
+                </Text>
                 {p.status !== 'pending_fill' && (
                   <View className="flex-row justify-between">
                     <TileLabel>Unrealized</TileLabel>
@@ -552,7 +555,7 @@ export default function PositionsScreen() {
 
               <View className="flex-row items-center justify-between">
                 <Text className="font-sans text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
-                  Opened {formatDateTime(p.openedAt)} · closed {formatDateTime(p.closedAt)}
+                  {p.entryFilledAt ? 'Filled' : 'Decision / approval'} · {formatDateTime(p.entryFilledAt ?? p.openedAt)}{'\n'}Closed · {formatDateTime(p.closedAt)}
                 </Text>
                 <View className="rounded-full border border-hairline px-2 py-0.5 dark:border-hairline-dark">
                   <Text className="font-sans text-[12px] text-text-secondary dark:text-text-secondary-dark">

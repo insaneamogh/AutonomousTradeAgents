@@ -192,3 +192,29 @@ async def test_paper_exit_monitor(monkeypatch: pytest.MonkeyPatch, outbox: list[
     assert len(notices) == 1 and notices[0]["pnl"] == 200
     assert notices[0]["exit"] == "Broker profit target filled"
     assert sum(msg.get("title") == "Morrow · Paper trade closed" for msg in outbox) == 1
+
+
+async def test_filled_ledger_and_saved_review(monkeypatch, outbox):
+    sim = SimBroker()
+    pid = await _buy_aapl(monkeypatch, sim)
+    async with api_client() as api:
+        ledger = (await api.get("/api/v1/decisions?action=FILLED")).json()
+        assert ledger["decisions"][0]["fillQty"] == 10
+        pid = str((await decision_row(pid)).id)
+        assert ledger["decisions"][0]["id"] == pid
+        positions = (await api.get("/api/v1/positions")).json()
+        filled_at = positions[0]["entryFilledAt"]
+        assert filled_at
+        sim.set_price("AAPL", 225)
+        await fleet_tick(monkeypatch, market_open=False)
+        history = (await api.get("/api/v1/positions/history")).json()
+        assert history["positions"][0]["entryFilledAt"] == filled_at
+        queue = "/api/v1/review/queue?windowDays=30"
+        assert (await api.get(queue)).json()["items"][0]["decisionId"] == pid
+        grade = await api.post("/api/v1/review/" + pid, json={"grade": "good"})
+        assert grade.status_code == 200
+        assert (await api.get(queue)).json()["items"] == []
+        audit = (await api.get("/api/v1/decisions/agent-activity")).json()
+        assert audit["grades"][0]["id"] == pid
+        assert audit["grades"][0]["grade"] == "good"
+        assert audit["filled"] == 1

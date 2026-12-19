@@ -125,6 +125,7 @@ export function EquityChart() {
         </Text>
       ) : (
         <>
+          <Text style={[type.label, {color:ink.textSecondary}]}>Account equity · {a.isPaper ? 'Paper' : 'Live'} · cash and holdings</Text>
           <Text style={[type.number, styles.balance, { color: ink.textPrimary }]}>
             {formatMoney(point?.equity ?? a.equity, a.currency, 2)}
           </Text>
@@ -138,7 +139,7 @@ export function EquityChart() {
           ) : (
             <Text style={[type.label, { color: a.todayPnl < 0 ? ink.rose : ink.accentPrimary }]}>
               {a.todayPnl > 0 ? '+' : ''}
-              {formatMoney(a.todayPnl, a.currency, 2)} today
+              {formatMoney(a.todayPnl, a.currency, 2)} P&L today
               {a.capturedAt ? ' · ' + new Date(a.capturedAt).toLocaleString() : ''}
             </Text>
           )}

@@ -43,7 +43,7 @@ export function GrossResult() {
                 style={[styles.figure, { color: w.realizedPnl < 0 ? ink.rose : ink.accentPrimary }]}
               >
                 {w.realizedPnl > 0 ? '+' : ''}
-                {formatMoney(w.realizedPnl, currency, 2)} gross P&amp;L
+                {formatMoney(w.realizedPnl, currency, 2)} realized P&amp;L
               </Text>{' '}
               · {w.completedTrades} closed · 24h
             </Text>

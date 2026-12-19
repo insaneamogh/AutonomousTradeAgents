@@ -25,6 +25,7 @@ returns [] (there is no position ledger).
 
 from __future__ import annotations
 
+from collections import Counter
 import logging
 import uuid as _uuid
 from typing import Any
@@ -83,6 +84,17 @@ async def list_open_positions(user_id: str) -> list[OpenPositionDto]:
             base.where(AgentDecision.fill_qty.is_(None))
             .order_by(desc(AgentDecision.triggered_at))
         )).scalars().all()
+
+        entry_times = {}
+        if filled:
+            sides = {d.id: (d.proposal or {}).get("side", "BUY") for d in filled}
+            entries = select(Order.agent_decision_id, Order.side, Order.filled_at).where(
+                Order.user_id == uid, Order.agent_decision_id.in_(list(sides)),
+                Order.filled_at.is_not(None), Order.filled_qty > 0,
+            ).order_by(Order.filled_at)
+            for decision_id, side, at in await session.execute(entries):
+                if side == sides.get(decision_id):
+                    entry_times.setdefault(decision_id, at)
 
         if awaiting:
             order_stmt = (
@@ -146,8 +158,14 @@ async def list_open_positions(user_id: str) -> list[OpenPositionDto]:
                 broker_pnl[sym] = float(upl)
 
     out: list[OpenPositionDto] = []
+    lots = Counter(_broker_key_for_decision(d) for d in filled)
     for d in filled:
-        out.append(_from_decision(d, marks, broker_pnl, status="open"))
+        key = _broker_key_for_decision(d)
+        # Alpaca reports combined P&L per instrument, never per entry lot.
+        exact = lots[key] == 1 and abs(float(broker_positions.get(key, {}).get("qty") or 0)) == d.fill_qty
+        item = _from_decision(d, marks, broker_pnl if exact else {}, status="open")
+        item.entry_filled_at = entry_times.get(d.id)
+        out.append(item)
     for d in awaiting:
         out.append(_from_decision(d, marks, broker_pnl, status="pending_fill"))
 
@@ -495,6 +513,7 @@ async def list_closed_positions(
         # AgentDecision directly; see its own docstring), so those decisions
         # fall back to `_closed_from_decision`'s realized_pnl back-solve.
         # One batched query for the whole page rather than N+1.
+        entry_times = {}
         close_orders: dict[_uuid.UUID, object] = {}
         if rows:
             entry_side_by_id = {d.id: str((d.proposal or {}).get("side", "BUY")) for d in rows}
@@ -502,12 +521,16 @@ async def list_closed_positions(
                 await session.execute(
                     select(Order)
                     .where(Order.agent_decision_id.in_(list(entry_side_by_id.keys())))
+                    .where(Order.user_id == uid)
                     .where(Order.status == "filled")
                     .order_by(Order.filled_at.asc())
                 )
             ).scalars().all()
             for o in order_rows:
-                if o.side != entry_side_by_id.get(o.agent_decision_id):
+                if o.side == entry_side_by_id.get(o.agent_decision_id):
+                    if o.filled_at:
+                        entry_times.setdefault(o.agent_decision_id, o.filled_at)
+                else:
                     # Ascending filled_at order → the last write here is
                     # the MOST RECENT closing fill for this decision, which
                     # is what we want (v1 is one entry / one exit per
@@ -516,7 +539,9 @@ async def list_closed_positions(
                     close_orders[o.agent_decision_id] = o
 
     return (
-        [_closed_from_decision(d, close_orders.get(d.id)) for d in rows],
+        [_closed_from_decision(d, close_orders.get(d.id)).model_copy(
+            update={"entry_filled_at": entry_times.get(d.id)}
+        ) for d in rows],
         int(total),
     )
 

@@ -86,6 +86,7 @@ def _row_to_entry(r: AgentDecision) -> DecisionEntry:
         fill_avg_price=float(r.fill_avg_price) if r.fill_avg_price is not None else None,
         realized_pnl=float(r.realized_pnl) if r.realized_pnl is not None else None,
         reviewed_at=r.reviewed_at,
+        closed_at=r.closed_at,
         degraded_nodes=list(r.degraded_nodes) if r.degraded_nodes else None,
         technical=r.technical,
         fundamental=r.fundamental,
@@ -292,6 +293,21 @@ class PostgresDecisionLog:
                 update(AgentDecision).where(AgentDecision.id == did).values(**values)
             )
             await session.commit()
+
+    async def realized_decisions(self, *, user_id: str) -> list[DecisionEntry]:
+        """Keep unfilled scans and large model payloads out of the review queue."""
+
+        try:
+            tenant = _tenant_uuid(user_id)
+        except _NoSuchTenant:
+            return []
+        stmt = select(AgentDecision).where(
+            AgentDecision.realized_pnl.is_not(None)
+        )
+        if tenant is not None:
+            stmt = stmt.where(AgentDecision.user_id == tenant)
+        async with self._session_factory() as session:
+            return [_row_to_entry(r) for r in (await session.scalars(stmt)).all()]
 
     async def all_decisions(self, *, user_id: str) -> list[DecisionEntry]:
         """Every decision for ``user_id`` — or the whole book under ALL_USERS.

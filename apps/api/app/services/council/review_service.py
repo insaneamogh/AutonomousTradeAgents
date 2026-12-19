@@ -67,10 +67,10 @@ async def build_queue(
     log = get_decision_log()
     cutoff = utc_now() - timedelta(days=window_days)
 
-    all_decisions = await log.all_decisions(user_id=operator_user_id)
+    all_decisions = await log.realized_decisions(user_id=operator_user_id)
     in_window_completed = [
         d for d in all_decisions
-        if d.triggered_at >= cutoff
+        if (d.closed_at or d.triggered_at) >= cutoff
         and d.realized_pnl is not None
     ]
 
@@ -81,11 +81,14 @@ async def build_queue(
     for d in in_window_completed:
         if d.id in graded_ids:
             continue
-        proposal = d.raw_state.get("proposal") if isinstance(d.raw_state, dict) else None
+        # Postgres stores the proposal directly, while in-memory runs wrap it.
+        raw = d.raw_state if isinstance(d.raw_state, dict) else {}
+        proposal = raw.get("proposal") if isinstance(raw.get("proposal"), dict) else raw
         queue_items.append(
             ReviewQueueItem(
                 decision_id=d.id,
                 triggered_at=d.triggered_at,
+                closed_at=d.closed_at,
                 symbol=d.symbol,
                 side=d.final_action,
                 qty=(proposal or {}).get("qty") if proposal else None,
@@ -94,15 +97,13 @@ async def build_queue(
                 realized_pnl=d.realized_pnl,
                 selected_strategy=d.selected_strategy,
                 selector_confidence=d.selector_confidence,
-                bull_case=str((proposal or {}).get("bull_case", "")) if proposal else "",
-                bear_case=str((proposal or {}).get("bear_case", "")) if proposal else "",
+                bull_case=str(d.bull_case or proposal.get("bull_case") or proposal.get("bullCase") or ""),
+                bear_case=str(d.bear_case or proposal.get("bear_case") or proposal.get("bearCase") or ""),
                 regime=d.regime,
             )
         )
 
-    # Stable order: oldest first so the operator works chronologically
-    # — easier to reason about correlated days.
-    queue_items.sort(key=lambda x: x.triggered_at)
+    queue_items.sort(key=lambda x: x.closed_at or x.triggered_at)
 
     return ReviewQueueResponse(
         items=queue_items,
@@ -140,14 +141,10 @@ async def apply_grade(
 
     # Confirm the decision actually exists + is reviewable (has a fill).
     log = get_decision_log()
-    decisions = await log.all_decisions(user_id=operator_user_id)
+    decisions = await log.realized_decisions(user_id=operator_user_id)
     target = next((d for d in decisions if d.id == decision_id), None)
     if target is None:
-        raise DecisionNotReviewable(f"no decision with id={decision_id!r}")
-    if target.realized_pnl is None:
-        raise DecisionNotReviewable(
-            f"decision {decision_id} has no realized_pnl yet — not reviewable"
-        )
+        raise DecisionNotReviewable("No matching closed decision with realized_pnl.")
 
     rec = await rs.upsert_review(
         decision_id=decision_id,
@@ -179,7 +176,7 @@ async def build_agreement(
 
     # Index decisions by id for fast strategy lookup.
     log = get_decision_log()
-    decisions_by_id = {d.id: d for d in await log.all_decisions(user_id=operator_user_id)}
+    decisions_by_id = {d.id: d for d in await log.realized_decisions(user_id=operator_user_id)}
 
     confidence_store = get_confidence_store()
     priors_by_strategy = {row.strategy_id: row.confidence for row in await confidence_store.all()}
@@ -282,7 +279,7 @@ async def build_scorecard(
     ]
 
     log = get_decision_log()
-    decisions_by_id = {d.id: d for d in await log.all_decisions(user_id=operator_user_id)}
+    decisions_by_id = {d.id: d for d in await log.realized_decisions(user_id=operator_user_id)}
     confidence_store = get_confidence_store()
     priors_by_strategy = {row.strategy_id: row.confidence for row in await confidence_store.all()}
 

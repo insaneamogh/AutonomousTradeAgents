@@ -16,6 +16,7 @@ export type Grade = 'good' | 'bad' | 'skip';
 export interface ReviewQueueItem {
   decisionId: string;
   triggeredAt: string;
+  closedAt?: string | null;
   symbol: string;
   side: string;
   qty: number | null;
@@ -117,6 +118,7 @@ export function useGradeDecision(windowDays = 30) {
       });
       void queryClient.invalidateQueries({ queryKey: ['review', 'queue', userId ?? 'anon'] });
       void queryClient.invalidateQueries({ queryKey: ['review', 'agreement', userId ?? 'anon'] });
+      void queryClient.invalidateQueries({ queryKey: ['agent-activity', userId] });
       void queryClient.invalidateQueries({ queryKey: ['calibrationScorecard', userId ?? 'anon'] });
     },
   });

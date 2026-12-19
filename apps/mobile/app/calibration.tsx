@@ -1,3 +1,4 @@
+import { AgentActivity } from '@/components/daybook/AgentActivity';
 import { goBack } from '@/lib/navigation';
 import { MonthlyCalibration } from '@/components/daybook/MonthlyCalibration';
 //
@@ -33,10 +34,12 @@ export default function CalibrationScreen() {
         </Pressable>
 
         <View>
-          <HeroHeadline>Calibration</HeroHeadline>
-          <HeroSub>You vs. the council, over the last {data?.windowDays ?? 180} days</HeroSub>
+          <HeroHeadline>My grades</HeroHeadline>
+          <HeroSub>Your grades record the quality of a decision. A good decision can still lose money.</HeroSub>
         </View>
 
+        <AgentActivity reviews />
+        <HeroSub>Calibration compares your grade with the strategy review. Skips and unscored trades do not count.</HeroSub>
         {isLoading ? (
           <>
             <Skeleton className="h-16 w-full" />
@@ -47,8 +50,8 @@ export default function CalibrationScreen() {
         ) : !data || data.months.length === 0 ? (
           <Tile>
             <EmptyState
-              title="No graded trades yet"
-              description="Grade closed trades in the Review tab - the scorecard builds itself from there."
+              title="No comparisons yet"
+              description="Your saved grades appear above. Comparisons need a matching strategy review."
             />
           </Tile>
         ) : (
@@ -56,7 +59,7 @@ export default function CalibrationScreen() {
             <MonthlyCalibration months={data.months} />
             <Tile inset className="gap-1">
               <TileLabel>Overall agreement</TileLabel>
-              <TileValue>{data.totalScored === 0 ? '—' : `${Math.round(data.agreementPct)}%`}</TileValue>
+              <TileValue>{data.totalScored === 0 ? 'No scored trades' : `${Math.round(data.agreementPct)}%`}</TileValue>
             </Tile>
 
             <Tile className="gap-2">

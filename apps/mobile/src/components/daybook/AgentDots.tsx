@@ -164,7 +164,7 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
           {marked && (
             <>
               <Text style={[type.body, { color: ink.textPrimary }]}>
-                Estimated benefit so far {formatMoney(avoided - missed, currency, 2)}
+                Hypothetical net impact · excluded from P&L · {formatMoney(avoided - missed, currency, 2)}
               </Text>
               <Text style={[type.label, { color: ink.textSecondary }]}>
                 {formatMoney(avoided, currency, 2)} avoided · {formatMoney(missed, currency, 2)}{' '}

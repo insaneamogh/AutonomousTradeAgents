@@ -97,7 +97,7 @@ async def _realized_by_market(user_id: str, window_days: int) -> dict[str, dict[
         "IN": dict(_EMPTY_REALIZED),
     }
     try:
-        decisions = await get_decision_log().all_decisions(user_id=user_id)
+        decisions = await get_decision_log().realized_decisions(user_id=user_id)
     except Exception as exc:  # noqa: BLE001 — telemetry read must not break the route
         logger.warning("portfolio: decision log read failed — %s", exc)
         return buckets
@@ -107,7 +107,7 @@ async def _realized_by_market(user_id: str, window_days: int) -> dict[str, dict[
             continue
         if d.user_id is not None and d.user_id != user_id:
             continue
-        if d.triggered_at < cutoff:
+        if (d.closed_at or d.triggered_at) < cutoff:
             continue
         b = buckets[market_of(d.symbol)]
         b["realized_pnl"] = float(b["realized_pnl"]) + float(d.realized_pnl)

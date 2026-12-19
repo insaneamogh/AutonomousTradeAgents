@@ -273,6 +273,7 @@ export interface OpenPositionDto {
   timeStopDays: number | null;
   /** ISO 8601 string. */
   openedAt: string;
+  entryFilledAt?: string | null;
   // ── Options facts (Phase A) — all optional/absent for an equity
   // position. Mirrors packages/broker/broker/types.py's Position.is_option
   // /.multiplier; contractType/strike/expiryDate/occSymbol are derived
@@ -350,6 +351,7 @@ export interface ClosedPositionDto {
   realizedPnl: number | null;
   /** ISO 8601 string. */
   openedAt: string;
+  entryFilledAt?: string | null;
   /** ISO 8601 string. */
   closedAt: string;
   /** agent_time / agent_signal / agent_expiry / option_take_profit /
@@ -772,6 +774,7 @@ export interface ScorecardResponse {
 // ─────────────────────────────────────────────────────────────────────
 
 export interface DecisionSummaryDto {
+  fillQty?: number | null;
   id: string;
   symbol: string;
   finalAction: string;

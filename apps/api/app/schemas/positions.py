@@ -64,6 +64,7 @@ class OpenPositionDto(CamelCaseModel):
     stop_loss: float | None = None
     target_price: float | None = None
     time_stop_days: int | None = None
+    entry_filled_at: datetime | None = None
     opened_at: datetime
     # ── Options facts (Phase A) — all optional, absent for an equity
     # position. Mirrors packages/broker/broker/types.py's Position
@@ -141,6 +142,7 @@ class ClosedPositionDto(CamelCaseModel):
     exit_price: float | None = None
     exit_price_source: Literal["order_fill", "estimated_from_pnl"] | None = None
     realized_pnl: float | None = None
+    entry_filled_at: datetime | None = None
     opened_at: datetime
     closed_at: datetime
     # agent_time / agent_signal / agent_expiry / option_take_profit /

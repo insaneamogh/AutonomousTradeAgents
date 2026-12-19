@@ -35,6 +35,7 @@ class DecisionSummaryDto(CamelCaseModel):
     id: str
     symbol: str
     final_action: str
+    fill_qty: float | None = None
     triggered_at: datetime
     risk_approved: bool
     risk_veto_rule: str | None

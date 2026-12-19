@@ -34,7 +34,7 @@ import { runErrorMessage } from '@/lib/api';
 
 import { SymbolTypeahead } from '@/components/SymbolTypeahead';
 
-const filters = ['All', 'Pending', 'Held', 'Blocked', 'Activity'] as const;
+const filters = ['Filled', 'All', 'Buy', 'Sell', 'Pending', 'Held', 'Blocked', 'Activity'] as const;
 type Filter = (typeof filters)[number];
 
 export default function LedgerScreen() {
@@ -48,7 +48,7 @@ export default function LedgerScreen() {
     Keyboard.dismiss();
     setBlockedId(id);
   };
-  const [filter, setFilter] = useState<Filter>('All');
+  const [filter, setFilter] = useState<Filter>('Filled');
 
   const [query, setQuery] = useState('');
   const [q, setQ] = useState('');
@@ -56,7 +56,7 @@ export default function LedgerScreen() {
   const scroll = useRef<ScrollView>(null);
   const history = useDecisions({
     q: q || undefined,
-    action: filter === 'Held' ? 'HOLD' : filter === 'Blocked' ? 'VETOED' : undefined,
+    action: filter === 'Filled' ? 'FILLED' : filter === 'Buy' ? 'BUY' : filter === 'Sell' ? 'SELL' : filter === 'Held' ? 'HOLD' : filter === 'Blocked' ? 'VETOED' : undefined,
     offset,
     limit: 15,
   });
@@ -76,8 +76,8 @@ export default function LedgerScreen() {
     (e) =>
       [e.headline, decisionText(e.headline), e.symbol, e.kind].some((x) => x.toLowerCase().includes(q.toLowerCase())),
   );
-  const showHistory = filter === 'All' || filter === 'Held' || filter === 'Blocked';
-  const showPending = filter === 'Pending' || (filter === 'All' && !offset);
+  const showHistory = filter !== 'Pending' && filter !== 'Activity';
+  const showPending = filter === 'Pending' || ((filter === 'All' || filter === 'Filled') && !offset);
   const page = (next: number) => {
     setOffset(next);
     scroll.current?.scrollTo({ y: 0 });
@@ -186,7 +186,7 @@ export default function LedgerScreen() {
             />
           ) : history.data?.decisions.length ? (
             <>
-              <TileLabel>{history.data.total.toLocaleString()} council decisions</TileLabel>
+              <TileLabel>{history.data.total.toLocaleString()} {filter === 'Filled' ? 'filled decisions' : 'decisions'}</TileLabel>
               <MotionReveal key={filter + offset + q}>
                 <Tile className="py-1">
                   {history.data.decisions.map((d, index) => (
@@ -213,7 +213,7 @@ export default function LedgerScreen() {
               <EmptyState
                 title="No matching decisions"
                 description={
-                  q ? 'Clear your search to see more.' : 'Every council run leaves a record here.'
+                  q ? 'Clear your search to see more.' : filter === 'Filled' ? 'No fills yet. Choose All to see proposals, holds and risk checks.' : 'Every council run leaves a record here.'
                 }
               />
               {offset > 0 && <BentoQuiet label="Back to latest" onPress={() => page(0)} />}
@@ -447,7 +447,7 @@ function DecisionRow({
   first: boolean;
   onPress: () => void;
 }) {
-  const outcome = isBlocked(d) ? 'Blocked' : strategyLabel(d.userResponse) || d.finalAction;
+  const outcome = d.fillQty ? d.finalAction + ' · ' + d.fillQty + ' filled' : isBlocked(d) ? 'Blocked' : d.finalAction === 'HOLD' ? 'Held' : d.finalAction + ' · ' + (strategyLabel(d.userResponse) || 'Proposed');
   return (
     <Pressable
       onPress={onPress}
@@ -467,7 +467,7 @@ function DecisionRow({
             {formatRelative(d.triggeredAt)} · {d.approvalMode === 'auto' ? 'Auto' : 'Ask'}
           </Text>
         </View>
-        <DirectionPill label={outcome} tone={isBlocked(d) ? 'rose' : 'muted'} />
+        <DirectionPill label={outcome} tone={d.fillQty ? 'mint' : isBlocked(d) ? 'rose' : 'muted'} />
       </View>
       <Text
         numberOfLines={2}

@@ -94,3 +94,12 @@ async def timeline(
             for e in bio.events
         ],
     )
+
+
+@router.get("/agent-activity")
+async def activity_summary(user: AuthedUser = Depends(get_current_user)) -> dict:
+    from app.services.council.agent_activity import agent_activity
+
+    if not env_flag("USE_POSTGRES"):
+        raise HTTPException(503, "Agent history requires a connected database.")
+    return await agent_activity(str(user.id))

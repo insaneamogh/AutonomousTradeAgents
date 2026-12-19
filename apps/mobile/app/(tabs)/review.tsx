@@ -3,8 +3,14 @@ import { CompanyLogo } from '@/components/daybook/CompanyLogo';
 import { Paper } from '@/components/daybook/Paper';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { MotionReveal } from '@/components/MotionReveal';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
 import { currencyOf, money, signedMoney } from '@/lib/format';
 // Review — Phase 4 month-1 hand-grading.
@@ -17,7 +23,7 @@ import { currencyOf, money, signedMoney } from '@/lib/format';
 // the caller yet). Day-1-of-Phase-4 reality is the operator opens this
 // tab and sees the empty state until trades start closing.
 
-import { Text, View, useWindowDimensions } from 'react-native';
+import { Text, View, ScrollView, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -40,10 +46,16 @@ const WINDOW_DAYS = 30;
 export default function ReviewScreen() {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
-      <View className="flex-1 px-5 pb-4 pt-5 gap-3">
-        <Header />
-        <Body />
-      </View>
+      <ScrollView
+        contentContainerClassName="grow w-full max-w-[760px] self-center px-5 pt-5 pb-12 gap-4"
+      >
+        <View className="gap-3">
+          <Header />
+        </View>
+        <View className="grow min-h-[480px]">
+          <Body />
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -65,8 +77,12 @@ function Header() {
     <View className="gap-3">
       <View className="flex-row items-center justify-between">
         <HeroHeadline>Trade review</HeroHeadline>
-        <BentoQuiet label="Calibration" onPress={() => router.push('/calibration')} />
+        <BentoQuiet label="My grades" onPress={() => router.push('/calibration')} />
       </View>
+      <Text className="font-sans text-[14px] leading-[20px] text-text-secondary dark:text-text-secondary-dark">
+        Was the decision sound given what was known at entry? Your grade records feedback. It never
+        places an order.
+      </Text>
       {total > 0 ? (
         <View className="flex-row gap-2">
           <Tile inset className="flex-1 gap-0.5 p-2.5">
@@ -83,14 +99,20 @@ function Header() {
           </Tile>
         </View>
       ) : null}
-      {total > 0 ? (
-        <ReviewProgress total={total} graded={graded} percentage={pct} />
-      ) : null}
+      {total > 0 ? <ReviewProgress total={total} graded={graded} percentage={pct} /> : null}
     </View>
   );
 }
 
-function ReviewProgress({ total, graded, percentage }: { total: number; graded: number; percentage: number }) {
+function ReviewProgress({
+  total,
+  graded,
+  percentage,
+}: {
+  total: number;
+  graded: number;
+  percentage: number;
+}) {
   const progress = useSharedValue(percentage);
   useEffect(() => {
     progress.value = withTiming(percentage, {
@@ -107,7 +129,10 @@ function ReviewProgress({ total, graded, percentage }: { total: number; graded: 
       accessibilityValue={{ min: 0, max: total, now: graded }}
       className="h-2 overflow-hidden rounded-full bg-bg-tile-inset dark:bg-bg-tile-inset-dark"
     >
-      <Animated.View style={progressStyle} className="h-2 rounded-full bg-accent-primary dark:bg-accent-primary-dark" />
+      <Animated.View
+        style={progressStyle}
+        className="h-2 rounded-full bg-accent-primary dark:bg-accent-primary-dark"
+      />
     </View>
   );
 }
@@ -146,23 +171,33 @@ function Body() {
     );
   }
 
-  const items = data?.items ?? [];
+  const items = (data?.items ?? []).filter((i) => i.decisionId !== saved?.id);
   const requested = items.find((item) => item.decisionId === decisionId);
   const deck = requested ? [requested, ...items.filter((item) => item !== requested)] : items;
   const targetUnavailable = decisionId && !requested && reviewedTarget !== decisionId;
   const handOff = targetUnavailable ? (
     <Tile inset className="gap-2">
       <TileLabel>This decision is outside the current review queue</TileLabel>
-      <BentoQuiet label="View decision history" onPress={() => router.push(`/decision/${decisionId}`)} />
+      <BentoQuiet
+        label="View decision history"
+        onPress={() => router.push(`/decision/${decisionId}`)}
+      />
     </Tile>
   ) : null;
   const refreshNotice = isError ? (
     <BentoQuiet label="Couldn’t refresh queue · Retry" onPress={() => void refetch()} />
   ) : null;
   const savedNotice = saved ? (
-    <MotionReveal key={saved.id}>
-      <Tile inset><Text accessibilityLiveRegion="polite" className="text-text-primary dark:text-text-primary-dark">✓ {saved.symbol} review saved</Text></Tile>
-    </MotionReveal>
+    <View key={saved.id}>
+      <Tile inset>
+        <Text
+          accessibilityLiveRegion="polite"
+          className="text-text-primary dark:text-text-primary-dark"
+        >
+          ✓ {saved.symbol} review saved
+        </Text>
+      </Tile>
+    </View>
   ) : null;
 
   if (items.length === 0) {
@@ -170,30 +205,30 @@ function Body() {
     if ((data?.totalInWindow ?? 0) === 0) {
       return (
         <>
-        {refreshNotice}
-        {handOff}
-        <Card variant="default" className="flex-1 items-center justify-center overflow-hidden">
-          <Paper tone="cyan" />
-          <EmptyState
-            title="Nothing to review yet"
-            description={`Closed trades from the last ${WINDOW_DAYS} days show up here. Grade a decision once the trade closes.`}
-          />
-        </Card>
+          {refreshNotice}
+          {handOff}
+          <Card variant="default" className="flex-1 items-center justify-center overflow-hidden">
+            <Paper tone="cyan" />
+            <EmptyState
+              title="Nothing to review yet"
+              description={`Closed trades from the last ${WINDOW_DAYS} days show up here. Grade a decision once the trade closes.`}
+            />
+          </Card>
         </>
       );
     }
     return (
       <>
-      {refreshNotice}
-      {handOff}
-      {savedNotice}
-      <Card variant="default" className="flex-1 items-center justify-center overflow-hidden">
-        <Paper tone="cyan" />
-        <EmptyState
-          title="All caught up"
-          description={`You've graded all ${graded} closed trades in the last ${WINDOW_DAYS} days. Come back tomorrow.`}
-        />
-      </Card>
+        {refreshNotice}
+        {handOff}
+        {savedNotice}
+        <Card variant="default" className="flex-1 items-center justify-center overflow-hidden">
+          <Paper tone="cyan" />
+          <EmptyState
+            title="All caught up"
+            description={`You've graded all ${graded} closed trades in the last ${WINDOW_DAYS} days. Come back tomorrow.`}
+          />
+        </Card>
       </>
     );
   }
@@ -203,55 +238,72 @@ function Body() {
     if (inFlight.current || isDemo) return;
     inFlight.current = true;
     setSaved(null);
-    grade.mutate({ decisionId: item.decisionId, grade: g }, {
-      onSuccess: () => {
-        setSaved({ id: item.decisionId, symbol: item.symbol });
-        if (item.decisionId === decisionId) setReviewedTarget(decisionId);
+    grade.mutate(
+      { decisionId: item.decisionId, grade: g },
+      {
+        onSuccess: () => {
+          setSaved({ id: item.decisionId, symbol: item.symbol });
+          if (item.decisionId === decisionId) setReviewedTarget(decisionId);
+        },
+        onSettled: () => {
+          inFlight.current = false;
+        },
       },
-      onSettled: () => { inFlight.current = false; },
-    });
+    );
   };
 
   return (
     <>
-    {refreshNotice}
-    {handOff}
-    <SwipeDeck
-      items={deck}
-      awaitAction
-      disabled={grade.isPending || isDemo}
-      keyFor={(i) => i.decisionId}
-      renderItem={(i) => <ReviewCardBody item={i} />}
-      onAction={onAction}
-      actions={[
-        {
-          direction: 'left',
-          label: 'Bad call',
-          tone: 'loss',
-          icon: '✗',
-          accessibilityLabel: 'Mark as bad call',
-        },
-        {
-          direction: 'up',
-          label: 'Skip',
-          tone: 'neutral',
-          icon: '↻',
-          accessibilityLabel: 'Skip this trade',
-        },
-        {
-          direction: 'right',
-          label: 'Good call',
-          tone: 'gain',
-          icon: '✓',
-          accessibilityLabel: 'Mark as good call',
-        },
-      ]}
-    />
-    {grade.isPending || grade.isError || isDemo ? (
-      <Text accessibilityLiveRegion="polite" className="text-[14px] text-text-secondary dark:text-text-secondary-dark">
-        {isDemo ? DEMO_DISABLED_REASON : grade.isPending ? 'Saving review…' : 'Couldn’t save this review. Try again.'}
-      </Text>
-    ) : savedNotice}
+      {refreshNotice}
+      {handOff}
+      <SwipeDeck
+        key={deck[0]?.decisionId}
+        items={deck}
+        awaitAction
+        disabled={grade.isPending || isDemo}
+        keyFor={(i) => i.decisionId}
+        renderItem={(i) => <ReviewCardBody item={i} />}
+        onAction={onAction}
+        actions={[
+          {
+            direction: 'left',
+            label: 'Bad call',
+            tone: 'loss',
+            icon: '✗',
+            accessibilityLabel: 'Mark as bad call',
+          },
+          {
+            direction: 'up',
+            label: 'Skip',
+            tone: 'neutral',
+            icon: '↻',
+            accessibilityLabel: 'Skip this trade',
+          },
+          {
+            direction: 'right',
+            label: 'Good call',
+            tone: 'gain',
+            icon: '✓',
+            accessibilityLabel: 'Mark as good call',
+          },
+        ]}
+      />
+      <View className="min-h-[46px]">
+        {grade.isPending || grade.isError || isDemo ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            className="text-[14px] text-text-secondary dark:text-text-secondary-dark"
+          >
+            {isDemo
+              ? DEMO_DISABLED_REASON
+              : grade.isPending
+                ? 'Saving ' + deck[0]?.symbol + '…'
+                : 'Couldn’t save this review. Try again.'}
+          </Text>
+        ) : (
+          savedNotice
+        )}
+      </View>
     </>
   );
 }
@@ -290,7 +342,7 @@ function ReviewCardBody({ item }: { item: ReviewQueueItem }) {
           </Text>
         </View>
         <Text className="font-sans text-[13px] text-text-tertiary dark:text-text-tertiary-dark">
-          {formatRelative(item.triggeredAt)}
+          {item.closedAt ? 'Closed ' : 'Decided '}{formatRelative(item.closedAt ?? item.triggeredAt)}
         </Text>
       </View>
 
@@ -312,6 +364,9 @@ function ReviewCardBody({ item }: { item: ReviewQueueItem }) {
         ) : null}
       </View>
 
+      <Text className="font-sans text-[13px] text-text-secondary dark:text-text-secondary-dark">
+        Decided {new Date(item.triggeredAt).toLocaleString()}
+      </Text>
       {/* Strategy + confidence */}
       {item.selectedStrategy ? (
         <View className="gap-1.5 pt-1">

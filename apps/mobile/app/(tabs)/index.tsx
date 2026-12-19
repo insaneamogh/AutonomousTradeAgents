@@ -85,7 +85,7 @@ export default function HomeScreen() {
                   if (!wide) scroll.current?.scrollTo({ y: checksOffset.current, animated: false });
                 }}
               />
-              <Text accessibilityRole="header" style={[type.title, { color: ink.textPrimary }]}>Today’s decisions</Text>
+              <Text accessibilityRole="header" style={[type.title, { color: ink.textPrimary }]}>Latest decisions</Text>
               <DecisionDeck
                 onPick={(id) => router.push(`/pick/${id}`)}
                 onDecision={(id) => router.push(`/decision/${id}`)}
@@ -150,9 +150,9 @@ function AgreementTile() {
     >
       <Tile className="flex-row items-center justify-between">
         <View className="flex-1 gap-0.5 pr-3">
-          <TileLabel>Calibration · 30d</TileLabel>
+          <TileLabel>Review agreement · 30d</TileLabel>
           <Text className="text-[12px] leading-[17px] text-text-secondary dark:text-text-secondary-dark">
-            Your grades match Reflection over {data.totalReviewed} review
+            Compared with strategy feedback across {data.totalReviewed} review
             {data.totalReviewed === 1 ? '' : 's'}.
           </Text>
         </View>

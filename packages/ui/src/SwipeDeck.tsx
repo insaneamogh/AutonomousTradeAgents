@@ -25,8 +25,6 @@
 import { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated, {
-  FadeInDown,
-  ReduceMotion,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -164,9 +162,8 @@ function TopDeckCard<T>({ item, renderItem, onAction, disabled, awaitAction }: T
   return (
     <GestureDetector gesture={gesture}>
       <Animated.View
-        className="absolute inset-x-0 top-0 bottom-0"
-        style={animStyle}
-        entering={awaitAction ? FadeInDown.duration(240).reduceMotion(ReduceMotion.System) : undefined}
+        style={[{width:'100%',flex:1},animStyle]}
+
         accessibilityRole="button"
         accessibilityLabel="Swipe to grade — left for bad, right for good, up to skip"
       >
@@ -184,7 +181,8 @@ function DeckCard({ children, peek = false }: { children: React.ReactNode; peek?
   return (
     <View
       className={cn(
-        'absolute inset-x-0 top-0 bottom-0 overflow-hidden rounded-[24px] border p-4',
+        'overflow-hidden rounded-[24px] border p-4',
+        peek ? 'absolute inset-x-0 top-0 bottom-0' : 'flex-1 w-full',
         'bg-bg-surface dark:bg-bg-surface-dark',
         'border-border-subtle dark:border-border-subtle-dark',
         peek && 'scale-95 opacity-60',
@@ -209,7 +207,7 @@ function ActionBar({
   onAction: (direction: SwipeDirection) => void;
 }) {
   return (
-    <View className="flex-row gap-3">
+    <View className="flex-row gap-2">
       {actions.map((a) => (
         <Pressable
           key={a.direction}
@@ -219,7 +217,7 @@ function ActionBar({
           accessibilityRole="button"
           accessibilityLabel={a.accessibilityLabel ?? a.label}
           className={cn(
-            'min-h-[50px] flex-1 items-center justify-center rounded-full',
+            'min-h-[54px] flex-1 items-center justify-center rounded-2xl active:opacity-70',
             disabled && 'opacity-60',
             a.tone === 'gain' && 'bg-gain-subtle dark:bg-gain-subtle-dark',
             a.tone === 'loss' && 'bg-loss-subtle dark:bg-loss-subtle-dark',

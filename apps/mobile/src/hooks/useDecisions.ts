@@ -16,19 +16,25 @@ import { useAuthStore } from '@/stores/authStore';
 export interface DecisionsFilter {
   q?: string;
   symbol?: string;
-  action?: 'BUY' | 'SELL' | 'HOLD' | 'VETOED';
+  action?: 'FILLED' | 'BUY' | 'SELL' | 'HOLD' | 'VETOED';
   limit?: number;
   offset?: number;
 }
 
-export const decisionsKey = (
-  userId: string | null | undefined,
-  filter: DecisionsFilter,
-) => ['decisions', 'list', userId ?? 'anon', filter] as const;
+export const decisionsKey = (userId: string | null | undefined, filter: DecisionsFilter) =>
+  ['decisions', 'list', userId ?? 'anon', filter] as const;
 
 /** One decision changes the ledger, timeline, dot totals and recent activity. */
 export function invalidateDecisionFeeds(client: QueryClient) {
-  for (const key of ['portfolio','decisions', 'decisionTimeline', 'vetoLedger', 'ghostSummary', 'vetoExemplar', 'activity']) {
+  for (const key of [
+    'portfolio',
+    'decisions',
+    'decisionTimeline',
+    'vetoLedger',
+    'ghostSummary',
+    'vetoExemplar',
+    'activity',
+  ]) {
     void client.invalidateQueries({ queryKey: [key] });
   }
 }
@@ -47,9 +53,23 @@ export function useDecisions(filter: DecisionsFilter = {}) {
 
   return useQuery({
     queryKey: decisionsKey(userId, { symbol, action, q, limit, offset }),
-    queryFn: ({ signal }) =>
-      request<DecisionListResponse>(`/api/v1/decisions?${params.toString()}`, { signal }),
+    queryFn: async ({ signal }) => {
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      const timeout = setTimeout(cancel, 15000);
+      signal.addEventListener('abort', cancel);
+      try {
+        return await request<DecisionListResponse>(`/api/v1/decisions?${params.toString()}`, {
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeout);
+        signal.removeEventListener('abort', cancel);
+      }
+    },
+    retry: 1,
     enabled: Boolean(userId),
-    staleTime: 30_000, refetchInterval: 60000,
+    staleTime: 30_000,
+    refetchInterval: 60000,
   });
 }

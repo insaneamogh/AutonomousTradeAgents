@@ -155,7 +155,7 @@ export function JournalOverview({
                   {entry.symbol} · {activityLabel[entry.kind]}
                 </Text>
                 <Text className="text-[12px] text-text-secondary dark:text-text-secondary-dark" numberOfLines={1}>
-                  {decisionText(entry.headline)}
+                  {decisionText(entry.headline).replace(/\s*—\s*/g, ' · ')}
                 </Text>
               </View>
               <Text className="text-[11px] text-text-secondary dark:text-text-secondary-dark">

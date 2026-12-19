@@ -1,5 +1,5 @@
 import {MarketScan} from '@/components/daybook/AgentProgress';
-import { Paper } from '@/components/daybook/Paper';
+import { AgentActivity } from '@/components/daybook/AgentActivity';
 import { MotionReveal } from '@/components/MotionReveal';
 import { useRouter } from 'expo-router';
 import { PaperComparison } from '@/components/daybook/PaperComparison';
@@ -30,24 +30,13 @@ export default function StrategiesScreen() {
       <ScrollView contentContainerClassName="px-5 pb-20 pt-5 gap-3">
         <View>
           <HeroHeadline>Agents</HeroHeadline>
-          <HeroSub>Review the council’s strategies and test your own rules.</HeroSub>
+          <HeroSub>Follow each stage from strategy selection to a broker fill.</HeroSub>
         </View>
-        <MotionReveal>
-          <Tile className="gap-4 overflow-hidden p-5">
-            <Paper tone="lilac" />
-            <Text className="font-serif text-[27px] text-text-primary dark:text-text-primary-dark">
-              Agent council
-            </Text>
-            <Text className="font-sans text-[15px] leading-[22px] text-text-secondary dark:text-text-secondary-dark">
-              Analysts study your watchlist. The council weighs each case, then checks risk before
-              sending a proposal.
-            </Text>
-            <View className="flex-row flex-wrap gap-2">
-              <BentoQuiet label="Watchlist" onPress={() => router.push('/watchlist')} />
-              <BentoQuiet label="Decisions" onPress={() => router.push('/approvals')} />
-            </View>
-          </Tile>
-        </MotionReveal>
+        <AgentActivity />
+        <View className="flex-row flex-wrap gap-2">
+          <BentoQuiet label="Watchlist" onPress={() => router.push('/watchlist')} />
+          <BentoQuiet label="Decisions" onPress={() => router.push('/approvals')} />
+        </View>
         <MarketScan />
         <StrategyLab />
         <PaperComparison />

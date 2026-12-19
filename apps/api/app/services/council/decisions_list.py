@@ -52,7 +52,9 @@ async def list_decisions(
     filters = [AgentDecision.user_id == uid]
     if symbol:
         filters.append(AgentDecision.symbol == symbol)
-    if action and action in _VALID_ACTIONS:
+    if action == "FILLED":
+        filters.append(AgentDecision.fill_qty > 0)
+    elif action and action in _VALID_ACTIONS:
         filters.append(final_action == action)
     if q and (term := q.strip()):
         # Users can type the human-readable version of a snake_case rule.
@@ -89,6 +91,7 @@ async def list_decisions(
         [
             DecisionSummaryDto(
                 id=str(r.id),
+                fill_qty=getattr(r, "fill_qty", None),
                 symbol=r.symbol,
                 final_action=ledger_action,
                 triggered_at=r.triggered_at,

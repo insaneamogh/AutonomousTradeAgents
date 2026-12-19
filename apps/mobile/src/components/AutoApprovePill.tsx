@@ -155,9 +155,9 @@ export function AutoApprovePill({ compact = false, permissions = false }: { comp
       accessibilityState={{ disabled: busy || isDemo, selected: armed }}
       testID="auto-approve-pill"
       className={cn(
-        'min-h-[44px] flex-row flex-wrap items-center justify-center gap-2',
-        compact ? 'self-center' : 'self-start',
-        'rounded-full border px-4',
+        'min-h-[44px] flex-row items-center justify-center gap-2',
+        compact ? 'self-center shrink-0 px-3' : 'self-start px-4',
+        'rounded-full border',
         armed
           ? 'border-warning/40 bg-warning-subtle dark:border-warning-dark/40 dark:bg-warning-subtle-dark'
           : 'border-hairline bg-bg-tile dark:border-hairline-dark dark:bg-bg-tile-dark',
@@ -165,10 +165,10 @@ export function AutoApprovePill({ compact = false, permissions = false }: { comp
         busy && 'opacity-70',
       )}
     >
-      {armed && !busy ? <Zap size={12} color={iconColor} fill={iconColor} /> : null}
+      {armed && !busy ? <Zap size={16} strokeWidth={2} color={iconColor} /> : null}
       <Text
         className={cn(
-          'text-[13px] font-bold uppercase tracking-[1.2px]',
+          'text-[13px] font-bold uppercase tracking-[0.6px] leading-[18px]',
           armed
             ? 'text-warning dark:text-warning-dark'
             : 'text-text-secondary dark:text-text-secondary-dark',

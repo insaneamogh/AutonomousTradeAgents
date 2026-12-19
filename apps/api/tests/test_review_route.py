@@ -331,3 +331,18 @@ def test_scorecard_identifies_a_month_with_only_skips(client: TestClient) -> Non
     assert body["totalScored"] == 1
     assert body["months"][0]["totalReviewed"] == 2
     assert body["months"][0]["totalScored"] == 1
+
+
+def test_recent_close_from_older_entry_in_review_and_realized_window(client):
+    from datetime import timedelta
+    from app.services.orders.portfolio_service import _realized_by_market
+
+    token, uid = _login(client, "recent-close@example.com")
+    entry = _seed_completed("CAT", "sma_crossover", -92.28, user_id=uid)
+    entry.closed_at = datetime.now(timezone.utc)
+    entry.triggered_at = entry.closed_at - timedelta(days=45)
+    entry.raw_state = {"bullCase": "Recovery", "bearCase": "Weak trend"}
+    response = client.get("/api/v1/review/queue?windowDays=30", headers=_bearer(token))
+    item = response.json()["items"][0]
+    assert item["closedAt"] and item["bearCase"] == "Weak trend"
+    assert asyncio.run(_realized_by_market(uid, 1))["US"]["realized_pnl"] == -92.28

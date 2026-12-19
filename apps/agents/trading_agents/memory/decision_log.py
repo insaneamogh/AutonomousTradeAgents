@@ -97,6 +97,7 @@ class DecisionEntry:
     fill_avg_price: float | None = None
     realized_pnl: float | None = None
     reviewed_at: datetime | None = None
+    closed_at: datetime | None = None
 
 
 def _visible_to(entry: DecisionEntry, user_id: str) -> bool:
@@ -157,6 +158,8 @@ class DecisionLog(Protocol):
         fill_avg_price: float | None = None,
         realized_pnl: float | None = None,
     ) -> None: ...
+
+    async def realized_decisions(self, *, user_id: str) -> list[DecisionEntry]: ...
 
     async def all_decisions(self, *, user_id: str) -> list[DecisionEntry]:
         """Every decision belonging to ``user_id``. Not for the hot path.
@@ -252,6 +255,9 @@ class InMemoryDecisionLog:
                 if realized_pnl is not None:
                     r.realized_pnl = realized_pnl
                 return
+
+    async def realized_decisions(self, *, user_id: str) -> list[DecisionEntry]:
+        return [r for r in self._rows if _visible_to(r, user_id) and r.realized_pnl is not None]
 
     async def all_decisions(self, *, user_id: str) -> list[DecisionEntry]:
         return [r for r in self._rows if _visible_to(r, user_id)]
