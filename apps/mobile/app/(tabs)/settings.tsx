@@ -1,6 +1,7 @@
 import {
   Bell,
   ChevronRight,
+  Compass,
   Landmark,
   Layers,
   ListFilter,
@@ -15,7 +16,6 @@ import {
 import { useState, type ComponentType } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -24,11 +24,18 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
-import { HapticPressable, Toggle } from '@app/ui';
+import { Toggle } from '@app/ui';
+import { paperTones, type PaperTone } from '@app/ui/tokens';
 
 import { HeroHeadline } from '@/components/bento';
-import { Paper } from '@/components/daybook/Paper';
-import { useInk } from '@/components/daybook/style';
+import {
+  IconSquircle,
+  Paper,
+  PressScale,
+  SlidingSegmentedControl,
+} from '@/components/daybook';
+import { useInk, useIsDark } from '@/components/daybook/style';
+import { MotionReveal } from '@/components/MotionReveal';
 import { useAuthStore } from '@/stores/authStore';
 import { useBiometricStore } from '@/stores/biometricStore';
 import type { ThemePreference } from '@/stores/themeStore';
@@ -37,95 +44,135 @@ import { useThemeStore } from '@/stores/themeStore';
 export default function SettingsScreen() {
   const router = useRouter();
   const ink = useInk();
+  const dark = useIsDark();
+  const blueTone = paperTones[dark ? 'dark' : 'light'].blue;
 
   return (
     <SafeAreaView edges={['top']} style={[styles.canvas, { backgroundColor: ink.bgCanvas }]}>
-      <ScrollView contentContainerStyle={styles.page}>
-        <HeroHeadline>Settings</HeroHeadline>
+      <ScrollView
+        contentContainerStyle={styles.page}
+        showsVerticalScrollIndicator={false}
+      >
+        <MotionReveal delay={0}>
+          <View style={styles.heroWrap}>
+            <HeroHeadline>Settings</HeroHeadline>
 
-        {/* Editorial desk hero card */}
-        <View style={[styles.heroCard, { borderColor: ink.hairline }]}>
-          <Paper tone="blue" />
-          <Text style={[styles.heroTitle, { color: ink.textPrimary }]}>Your trading desk</Text>
-          <Text style={[styles.heroSub, { color: ink.textSecondary }]}>
-            Manage broker access, safety controls, appearance, and account security.
-          </Text>
-        </View>
+            {/* Luminous Daybook desk hero banner */}
+            <View style={[styles.heroCard, { borderColor: blueTone.border }]}>
+              <Paper tone="blue" variant="banner" />
+              <View pointerEvents="none" style={styles.heroWatermark}>
+                <Compass size={96} color={blueTone.ink} strokeWidth={1.25} />
+              </View>
+              <View style={styles.heroHeaderRow}>
+                <View
+                  style={[
+                    styles.heroBadge,
+                    { backgroundColor: blueTone.badgeBg, borderColor: blueTone.border },
+                  ]}
+                >
+                  <Compass size={18} color={blueTone.badgeInk} strokeWidth={2} />
+                </View>
+                <Text style={[styles.heroEyebrow, { color: blueTone.badgeInk }]}>
+                  Preferences
+                </Text>
+              </View>
+              <Text style={[styles.heroTitle, { color: blueTone.ink }]}>
+                Your trading desk
+              </Text>
+              <Text style={[styles.heroSub, { color: blueTone.muted }]}>
+                Manage broker access, safety controls, appearance, and account security.
+              </Text>
+            </View>
+          </View>
+        </MotionReveal>
 
         {/* Desk group */}
-        <View style={styles.section}>
-          <SectionLabel>Desk</SectionLabel>
-          <View style={[styles.group, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}>
-            <GroupRow
-              icon={Landmark}
-              iconColor={ink.accentPrimary}
-              iconBg={ink.bgTileInset}
-              title="Broker connections"
-              hint="Link accounts and verify access"
-              onPress={() => router.push('/settings/brokers')}
-            />
-            <GroupDivider />
-            <GroupRow
-              icon={ShieldCheck}
-              iconColor={ink.mint}
-              iconBg={ink.mintSubtle}
-              title="Trading controls"
-              hint="Paper & live mode, approvals, and operations"
-              onPress={() => router.push('/settings/risk')}
-            />
-            <GroupDivider />
-            <GroupRow
-              icon={Bell}
-              iconColor={ink.warning}
-              iconBg={ink.warningSubtle}
-              title="Notifications"
-              hint="Proposal alerts and device permissions"
-              onPress={() => router.push('/settings/notifications')}
-            />
+        <MotionReveal delay={50}>
+          <View style={styles.section}>
+            <SectionLabel>Desk</SectionLabel>
+            <View
+              style={[
+                styles.group,
+                { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+              ]}
+            >
+              <GroupRow
+                icon={Landmark}
+                tone="blue"
+                title="Broker connections"
+                hint="Link accounts and verify access"
+                onPress={() => router.push('/settings/brokers')}
+              />
+              <GroupDivider />
+              <GroupRow
+                icon={ShieldCheck}
+                tone="mint"
+                title="Trading controls"
+                hint="Paper & live mode, approvals, and operations"
+                onPress={() => router.push('/settings/risk')}
+              />
+              <GroupDivider />
+              <GroupRow
+                icon={Bell}
+                tone="gold"
+                title="Notifications"
+                hint="Proposal alerts and device permissions"
+                onPress={() => router.push('/settings/notifications')}
+              />
+            </View>
           </View>
-        </View>
+        </MotionReveal>
 
         {/* Appearance group */}
-        <View style={styles.section}>
-          <SectionLabel>Appearance</SectionLabel>
-          <AppearanceCard />
-        </View>
+        <MotionReveal delay={100}>
+          <View style={styles.section}>
+            <SectionLabel>Appearance</SectionLabel>
+            <AppearanceCard />
+          </View>
+        </MotionReveal>
 
         {/* Agent group */}
-        <View style={styles.section}>
-          <SectionLabel>Agent</SectionLabel>
-          <View style={[styles.group, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}>
-            <GroupRow
-              icon={ListFilter}
-              iconColor={ink.accentPrimary}
-              iconBg={ink.bgTileInset}
-              title="Watchlist"
-              hint="US stocks & ETFs evaluated on Alpaca"
-              trailing="Manage"
-              onPress={() => router.push('/watchlist')}
-              accessibilityLabel="Manage the agent watchlist"
-              testID="manage-watchlist"
-            />
-            <GroupDivider />
-            <GroupRow
-              icon={Layers}
-              iconColor={ink.accentPrimary}
-              iconBg={ink.bgTileInset}
-              title="Positions"
-              hint="Open holdings, exit plans, and manual closes"
-              trailing="View"
-              onPress={() => router.push('/positions')}
-              accessibilityLabel="View open positions"
-              testID="view-positions"
-            />
+        <MotionReveal delay={150}>
+          <View style={styles.section}>
+            <SectionLabel>Agent</SectionLabel>
+            <View
+              style={[
+                styles.group,
+                { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+              ]}
+            >
+              <GroupRow
+                icon={ListFilter}
+                tone="lavender"
+                title="Watchlist"
+                hint="US stocks & ETFs evaluated on Alpaca"
+                trailing="Manage"
+                onPress={() => router.push('/watchlist')}
+                accessibilityLabel="Manage the agent watchlist"
+                testID="manage-watchlist"
+              />
+              <GroupDivider />
+              <GroupRow
+                icon={Layers}
+                tone="cyan"
+                title="Positions"
+                hint="Open holdings, exit plans, and manual closes"
+                trailing="View"
+                onPress={() => router.push('/positions')}
+                accessibilityLabel="View open positions"
+                testID="view-positions"
+              />
+            </View>
           </View>
-        </View>
+        </MotionReveal>
 
         {/* Security group */}
-        <View style={styles.section}>
-          <SectionLabel>Security</SectionLabel>
-          <SecurityCard />
-        </View>
+        <MotionReveal delay={200}>
+          <View style={styles.section}>
+            <SectionLabel>Security</SectionLabel>
+            <SecurityCard />
+          </View>
+        </MotionReveal>
 
         {/* Account group */}
         <AccountSection />
@@ -136,18 +183,25 @@ export default function SettingsScreen() {
 
 function SectionLabel({ children }: { children: string }) {
   const ink = useInk();
-  return <Text style={[styles.sectionLabel, { color: ink.textTertiary }]}>{children}</Text>;
+  return (
+    <Text style={[styles.sectionLabel, { color: ink.textTertiary }]}>
+      {children}
+    </Text>
+  );
 }
 
-function GroupDivider() {
+function GroupDivider({ inset = 70 }: { inset?: number }) {
   const ink = useInk();
-  return <View style={[styles.divider, { backgroundColor: ink.hairline }]} />;
+  return (
+    <View
+      style={[styles.divider, { backgroundColor: ink.hairline, marginLeft: inset }]}
+    />
+  );
 }
 
 function GroupRow({
   icon: Icon,
-  iconColor,
-  iconBg,
+  tone,
   title,
   hint,
   trailing,
@@ -155,9 +209,8 @@ function GroupRow({
   accessibilityLabel,
   testID,
 }: {
-  icon: ComponentType<{ size?: number; color?: string }>;
-  iconColor: string;
-  iconBg: string;
+  icon: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
+  tone: PaperTone;
   title: string;
   hint: string;
   trailing?: string;
@@ -166,32 +219,41 @@ function GroupRow({
   testID?: string;
 }) {
   const ink = useInk();
+  const dark = useIsDark();
+  const p = paperTones[dark ? 'dark' : 'light'][tone];
+
   return (
-    <HapticPressable
+    <PressScale
       haptic="selection"
+      scaleTo={0.985}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       testID={testID}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        { backgroundColor: pressed ? ink.bgTileInset : 'transparent' },
-      ]}
+      style={styles.row}
     >
-      <View style={[styles.iconBadge, { backgroundColor: iconBg }]}>
-        <Icon size={17} color={iconColor} />
-      </View>
+      <IconSquircle
+        icon={Icon}
+        color={p.badgeInk}
+        bg={p.start}
+        borderColor={p.border}
+        size={40}
+        iconSize={19}
+        radius={13}
+      />
       <View style={styles.rowText}>
         <Text style={[styles.rowTitle, { color: ink.textPrimary }]}>{title}</Text>
         <Text style={[styles.rowHint, { color: ink.textSecondary }]}>{hint}</Text>
       </View>
       <View style={styles.rowTrailing}>
         {trailing ? (
-          <Text style={[styles.trailingText, { color: ink.textTertiary }]}>{trailing}</Text>
+          <Text style={[styles.trailingText, { color: ink.textTertiary }]}>
+            {trailing}
+          </Text>
         ) : null}
         <ChevronRight size={18} color={ink.textTertiary} />
       </View>
-    </HapticPressable>
+    </PressScale>
   );
 }
 
@@ -211,17 +273,29 @@ const THEME_OPTIONS: {
 
 function AppearanceCard() {
   const ink = useInk();
+  const dark = useIsDark();
+  const p = paperTones[dark ? 'dark' : 'light'].pink;
   const preference = useThemeStore((s) => s.preference);
   const setPreference = useThemeStore((s) => s.setPreference);
 
   return (
     <View
-      style={[styles.group, styles.cardPad, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
+      style={[
+        styles.group,
+        styles.cardPad,
+        { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+      ]}
     >
       <View style={styles.cardHeader}>
-        <View style={[styles.iconBadge, { backgroundColor: ink.bgTileInset }]}>
-          <Palette size={17} color={ink.accentPrimary} />
-        </View>
+        <IconSquircle
+          icon={Palette}
+          color={p.badgeInk}
+          bg={p.start}
+          borderColor={p.border}
+          size={40}
+          iconSize={19}
+          radius={13}
+        />
         <View style={styles.rowText}>
           <Text style={[styles.rowTitle, { color: ink.textPrimary }]}>Theme</Text>
           <Text style={[styles.rowHint, { color: ink.textSecondary }]}>
@@ -230,47 +304,12 @@ function AppearanceCard() {
         </View>
       </View>
 
-      <View
-        style={[
-          styles.segmentedTrack,
-          { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
-        ]}
-      >
-        {THEME_OPTIONS.map((opt) => {
-          const active = preference === opt.value;
-          const Icon = opt.icon;
-          return (
-            <HapticPressable
-              key={opt.value}
-              haptic="selection"
-              onPress={() => setPreference(opt.value)}
-              accessibilityRole="button"
-              accessibilityLabel={`Set theme to ${opt.label}`}
-              accessibilityState={{ selected: active }}
-              testID={`theme-${opt.value}`}
-              style={[
-                styles.segment,
-                active && styles.segmentActive,
-                active && {
-                  backgroundColor: ink.bgTile,
-                  borderColor: ink.borderStrong,
-                },
-              ]}
-            >
-              <Icon size={14} color={active ? ink.textPrimary : ink.textTertiary} />
-              <Text
-                style={[
-                  styles.segmentLabel,
-                  active ? styles.segmentLabelActive : styles.segmentLabelIdle,
-                  { color: active ? ink.textPrimary : ink.textSecondary },
-                ]}
-              >
-                {opt.label}
-              </Text>
-            </HapticPressable>
-          );
-        })}
-      </View>
+      <SlidingSegmentedControl<ThemePreference>
+        options={THEME_OPTIONS}
+        value={preference}
+        onChange={setPreference}
+        testIDPrefix="theme"
+      />
     </View>
   );
 }
@@ -281,6 +320,8 @@ function AppearanceCard() {
 
 function SecurityCard() {
   const ink = useInk();
+  const dark = useIsDark();
+  const p = paperTones[dark ? 'dark' : 'light'].mint;
   const requireOnLaunch = useBiometricStore((s) => s.requireOnLaunch);
   const setRequireOnLaunch = useBiometricStore((s) => s.setRequireOnLaunch);
   const [confirmingOff, setConfirmingOff] = useState(false);
@@ -301,12 +342,22 @@ function SecurityCard() {
 
   return (
     <View
-      style={[styles.group, styles.cardPad, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
+      style={[
+        styles.group,
+        styles.cardPad,
+        { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+      ]}
     >
       <View style={styles.cardHeader}>
-        <View style={[styles.iconBadge, { backgroundColor: ink.bgTileInset }]}>
-          <Lock size={17} color={ink.accentPrimary} />
-        </View>
+        <IconSquircle
+          icon={Lock}
+          color={p.badgeInk}
+          bg={p.start}
+          borderColor={p.border}
+          size={40}
+          iconSize={19}
+          radius={13}
+        />
         <View style={styles.rowText}>
           <Text style={[styles.rowTitle, { color: ink.textPrimary }]}>
             Require Face ID on launch
@@ -330,45 +381,47 @@ function SecurityCard() {
             { backgroundColor: ink.warningSubtle, borderColor: ink.warning },
           ]}
         >
-          <Text style={[styles.confirmTitle, { color: ink.warning }]}>Disable biometric lock?</Text>
+          <Text style={[styles.confirmTitle, { color: ink.warning }]}>
+            Disable biometric lock?
+          </Text>
           <Text style={[styles.rowHint, { color: ink.textSecondary }]}>
-            Anyone who can unlock your phone can view open positions and approve trades. Your
-            refresh token remains encrypted at rest.
+            Anyone who can unlock your phone can view open positions and approve
+            trades. Your refresh token remains encrypted at rest.
           </Text>
           <View style={styles.confirmActions}>
-            <Pressable
+            <PressScale
+              haptic="selection"
+              scaleTo={0.97}
               accessibilityRole="button"
               accessibilityLabel="Keep biometric enabled"
               onPress={() => setConfirmingOff(false)}
-              style={({ pressed }) => [
+              containerStyle={styles.flex}
+              style={[
                 styles.confirmBtn,
-                {
-                  backgroundColor: ink.bgTile,
-                  borderColor: ink.borderStrong,
-                  opacity: pressed ? 0.78 : 1,
-                },
+                { backgroundColor: ink.bgTile, borderColor: ink.borderStrong },
               ]}
             >
               <Text style={[styles.confirmBtnLabel, { color: ink.textPrimary }]}>
                 Keep enabled
               </Text>
-            </Pressable>
-            <Pressable
+            </PressScale>
+            <PressScale
+              haptic="medium"
+              scaleTo={0.97}
               accessibilityRole="button"
               accessibilityLabel="Confirm disabling biometric"
               testID="confirm-biometric-off"
               onPress={confirmDisable}
-              style={({ pressed }) => [
+              containerStyle={styles.flex}
+              style={[
                 styles.confirmBtn,
-                {
-                  backgroundColor: ink.roseSubtle,
-                  borderColor: ink.rose,
-                  opacity: pressed ? 0.78 : 1,
-                },
+                { backgroundColor: ink.roseSubtle, borderColor: ink.rose },
               ]}
             >
-              <Text style={[styles.confirmBtnLabel, { color: ink.rose }]}>Disable</Text>
-            </Pressable>
+              <Text style={[styles.confirmBtnLabel, { color: ink.rose }]}>
+                Disable
+              </Text>
+            </PressScale>
           </View>
         </View>
       ) : null}
@@ -382,6 +435,8 @@ function SecurityCard() {
 
 function AccountSection() {
   const ink = useInk();
+  const dark = useIsDark();
+  const blueTone = paperTones[dark ? 'dark' : 'light'].blue;
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
   const [signingOut, setSigningOut] = useState(false);
@@ -391,93 +446,144 @@ function AccountSection() {
   const initial = (user.email?.trim()[0] ?? 'A').toUpperCase();
 
   return (
-    <View style={styles.section}>
-      <SectionLabel>Account</SectionLabel>
-      <View style={[styles.group, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}>
-        <View style={styles.profileRow}>
-          <View style={[styles.avatar, { backgroundColor: ink.bgTileInset, borderColor: ink.hairline }]}>
-            <Text style={[styles.avatarInitial, { color: ink.accentPrimary }]}>{initial}</Text>
-          </View>
-          <View style={styles.rowText}>
-            <Text
-              numberOfLines={1}
-              ellipsizeMode="middle"
-              style={[styles.profileEmail, { color: ink.textPrimary }]}
+    <MotionReveal delay={250}>
+      <View style={styles.section}>
+        <SectionLabel>Account</SectionLabel>
+        <View
+          style={[
+            styles.group,
+            { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+          ]}
+        >
+          <View style={styles.profileRow}>
+            <View
+              style={[
+                styles.avatar,
+                { backgroundColor: blueTone.start, borderColor: blueTone.border },
+              ]}
             >
-              {user.email}
-            </Text>
-            <Text style={[styles.rowHint, { color: ink.textTertiary }]}>Signed in session</Text>
+              <Text style={[styles.avatarInitial, { color: blueTone.badgeInk }]}>
+                {initial}
+              </Text>
+            </View>
+            <View style={styles.rowText}>
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="middle"
+                style={[styles.profileEmail, { color: ink.textPrimary }]}
+              >
+                {user.email}
+              </Text>
+              <Text style={[styles.rowHint, { color: ink.textTertiary }]}>
+                Signed in session
+              </Text>
+            </View>
           </View>
-        </View>
 
-        <View style={[styles.fullDivider, { backgroundColor: ink.hairline }]} />
+          <GroupDivider inset={76} />
 
-        <View style={styles.signOutWrap}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Sign out"
-            testID="sign-out"
-            disabled={signingOut}
-            onPress={async () => {
-              setSigningOut(true);
-              try {
-                await signOut();
-              } finally {
-                setSigningOut(false);
-              }
-            }}
-            style={({ pressed }) => [
-              styles.signOutBtn,
-              {
-                backgroundColor: ink.roseSubtle,
-                borderColor: ink.rose,
-                opacity: signingOut ? 0.6 : pressed ? 0.8 : 1,
-              },
-            ]}
-          >
-            {signingOut ? (
-              <ActivityIndicator size="small" color={ink.rose} />
-            ) : (
-              <LogOut size={16} color={ink.rose} />
-            )}
-            <Text style={[styles.signOutLabel, { color: ink.rose }]}>
-              {signingOut ? 'Signing out…' : 'Sign out'}
-            </Text>
-          </Pressable>
+          <View style={styles.signOutWrap}>
+            <PressScale
+              haptic="medium"
+              scaleTo={0.978}
+              accessibilityRole="button"
+              accessibilityLabel="Sign out"
+              testID="sign-out"
+              disabled={signingOut}
+              onPress={async () => {
+                setSigningOut(true);
+                try {
+                  await signOut();
+                } finally {
+                  setSigningOut(false);
+                }
+              }}
+              style={[
+                styles.signOutBtn,
+                signingOut && styles.signOutBusy,
+                {
+                  backgroundColor: ink.roseSubtle,
+                  borderColor: ink.rose,
+                },
+              ]}
+            >
+              {signingOut ? (
+                <ActivityIndicator size="small" color={ink.rose} />
+              ) : (
+                <LogOut size={16} color={ink.rose} />
+              )}
+              <Text style={[styles.signOutLabel, { color: ink.rose }]}>
+                {signingOut ? 'Signing out…' : 'Sign out'}
+              </Text>
+            </PressScale>
+          </View>
         </View>
       </View>
-    </View>
+    </MotionReveal>
   );
 }
 
 const styles = StyleSheet.create({
   canvas: { flex: 1 },
+  flex: { flex: 1, minWidth: 0 },
   page: {
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
     paddingHorizontal: 20,
     paddingTop: 18,
-    paddingBottom: 96,
+    paddingBottom: 120,
     gap: 20,
+  },
+  heroWrap: {
+    gap: 16,
   },
   heroCard: {
     overflow: 'hidden',
-    borderRadius: 22,
+    position: 'relative',
+    borderRadius: 24,
     borderWidth: 1,
-    padding: 20,
-    gap: 6,
+    padding: 22,
+    gap: 8,
+  },
+  heroWatermark: {
+    position: 'absolute',
+    right: -14,
+    bottom: -20,
+    opacity: 0.08,
+  },
+  heroHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 2,
+  },
+  heroBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroEyebrow: {
+    fontFamily: 'Figtree',
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
   },
   heroTitle: {
     fontFamily: 'Newsreader',
-    fontSize: 27,
-    lineHeight: 33,
-    letterSpacing: -0.5,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.6,
   },
   heroSub: {
     fontFamily: 'Figtree',
     fontSize: 14,
     lineHeight: 20,
+    maxWidth: '88%',
   },
   section: { gap: 8 },
   sectionLabel: {
@@ -489,33 +595,26 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   group: {
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
     overflow: 'hidden',
   },
   cardPad: {
     padding: 16,
-    gap: 14,
+    gap: 16,
   },
   row: {
-    minHeight: 64,
+    minHeight: 68,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-  },
-  iconBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
+    gap: 14,
   },
   rowText: {
     flex: 1,
@@ -537,6 +636,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    flexShrink: 0,
   },
   trailingText: {
     fontFamily: 'Figtree',
@@ -545,46 +645,12 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: StyleSheet.hairlineWidth,
-    marginLeft: 64,
-  },
-  fullDivider: {
-    height: StyleSheet.hairlineWidth,
-  },
-  segmentedTrack: {
-    flexDirection: 'row',
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 4,
-    gap: 4,
-  },
-  segment: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 8,
-  },
-  segmentActive: {
-    borderWidth: 1,
-  },
-  segmentLabelActive: {
-    fontWeight: '600',
-  },
-  segmentLabelIdle: {
-    fontWeight: '500',
-  },
-  segmentLabel: {
-    fontFamily: 'Figtree',
-    fontSize: 13,
   },
   confirmBox: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 14,
-    gap: 10,
+    gap: 12,
   },
   confirmTitle: {
     fontFamily: 'Figtree',
@@ -593,16 +659,15 @@ const styles = StyleSheet.create({
   },
   confirmActions: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
   },
   confirmBtn: {
-    flex: 1,
     minHeight: 44,
-    borderRadius: 12,
+    borderRadius: 999,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
   },
   confirmBtnLabel: {
     fontFamily: 'Figtree',
@@ -612,20 +677,22 @@ const styles = StyleSheet.create({
   profileRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 16,
+    gap: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   avatarInitial: {
     fontFamily: 'Newsreader',
-    fontSize: 20,
+    fontSize: 21,
     fontWeight: '600',
   },
   profileEmail: {
@@ -635,21 +702,24 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   signOutWrap: {
-    padding: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   signOutBtn: {
-    minHeight: 46,
-    borderRadius: 13,
+    width: '100%',
+    minHeight: 48,
+    borderRadius: 999,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
   },
+  signOutBusy: { opacity: 0.6 },
   signOutLabel: {
     fontFamily: 'Figtree',
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600',
   },
 });

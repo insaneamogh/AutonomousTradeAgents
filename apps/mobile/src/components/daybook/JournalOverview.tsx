@@ -1,5 +1,5 @@
-import { ArrowUpRight } from 'lucide-react-native';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ArrowUpRight, ChevronRight } from 'lucide-react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { ActivityEntryDto } from '@app/shared-types';
 import { formatRelative } from '@app/ui';
 
@@ -10,6 +10,7 @@ import { useOpenPositions } from '@/hooks/usePositions';
 import { decisionText } from '@/lib/decisionText';
 
 import { CompanyLogo } from './CompanyLogo';
+import { PressScale } from './MotionPrimitives';
 import { useInk } from './style';
 
 const stateLabel = { running: 'Running', idle: 'Idle', blocked: 'Blocked' } as const;
@@ -31,7 +32,7 @@ type JournalOverviewProps = {
 
 /**
  * Compact, unboxed, hairline-divided 3-metric Desk strip.
- * Replaces three heavy nested rounded tiles with calm editorial rhythm.
+ * Calm editorial rhythm with Fabric-safe spring pressables.
  */
 export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalOverviewProps) {
   const ink = useInk();
@@ -77,11 +78,13 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
         },
       ]}
     >
-      <Pressable
+      <PressScale
         accessibilityRole="button"
         accessibilityLabel={`View pending approvals, ${pending?.length ?? 'unavailable'}`}
         onPress={onApprovals}
-        style={({ pressed }) => [styles.cell, { opacity: pressed ? 0.6 : 1 }]}
+        haptic="light"
+        containerStyle={styles.cellFlex}
+        style={styles.cell}
       >
         <View style={styles.labelRow}>
           <Text style={[styles.eyebrow, { color: ink.textTertiary }]}>PENDING</Text>
@@ -107,15 +110,17 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
                     .join(' · ')
                 : '0 waiting'}
         </Text>
-      </Pressable>
+      </PressScale>
 
       <View style={[styles.divider, { backgroundColor: ink.hairline }]} />
 
-      <Pressable
+      <PressScale
         accessibilityRole="button"
         accessibilityLabel={`View open positions, ${held?.length ?? 'unavailable'}`}
         onPress={onPortfolio}
-        style={({ pressed }) => [styles.cell, { opacity: pressed ? 0.6 : 1 }]}
+        haptic="light"
+        containerStyle={styles.cellFlex}
+        style={styles.cell}
       >
         <View style={styles.labelRow}>
           <Text style={[styles.eyebrow, { color: ink.textTertiary }]}>OPEN</Text>
@@ -134,15 +139,17 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
                     .join(' · ')
                 : 'None open'}
         </Text>
-      </Pressable>
+      </PressScale>
 
       <View style={[styles.divider, { backgroundColor: ink.hairline }]} />
 
-      <Pressable
+      <PressScale
         accessibilityRole="button"
         accessibilityLabel={`View agent autonomy and sweep schedule, ${agent ? stateLabel[agent.state] : 'unavailable'}`}
         onPress={onAgents}
-        style={({ pressed }) => [styles.cell, { opacity: pressed ? 0.6 : 1 }]}
+        haptic="light"
+        containerStyle={styles.cellFlex}
+        style={styles.cell}
       >
         <View style={styles.labelRow}>
           <Text style={[styles.eyebrow, { color: ink.textTertiary }]}>AUTONOMY</Text>
@@ -170,7 +177,7 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
         <Text style={[styles.hint, { color: ink.textSecondary }]} numberOfLines={1}>
           {sweepShort}
         </Text>
-      </Pressable>
+      </PressScale>
     </View>
   );
 }
@@ -209,20 +216,21 @@ export function RecentActivity({
                 : ink.textSecondary;
 
           return (
-            <Pressable
+            <PressScale
               key={entry.id}
               accessibilityRole="button"
               accessibilityLabel={`${entry.symbol} ${activityLabel[entry.kind]}, ${decisionText(entry.headline)}`}
+              haptic="light"
+              scaleTo={0.985}
               onPress={() =>
                 entry.id.startsWith('act-') ? onDecision(entry.id.slice(4)) : onLedger()
               }
-              style={({ pressed }) => [
+              style={[
                 styles.activityRow,
                 idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ink.hairline },
-                { opacity: pressed ? 0.65 : 1 },
               ]}
             >
-              <CompanyLogo symbol={entry.symbol} size={32} />
+              <CompanyLogo symbol={entry.symbol} size={34} />
               <View style={styles.activityBody}>
                 <View style={styles.activityTitleRow}>
                   <Text style={[styles.activitySymbol, { color: ink.textPrimary }]}>
@@ -239,21 +247,27 @@ export function RecentActivity({
                   {decisionText(entry.headline).replace(/\s*—\s*/g, ' · ')}
                 </Text>
               </View>
-              <Text style={[styles.activityTime, { color: ink.textTertiary }]}>
-                {formatRelative(entry.timestamp)}
-              </Text>
-            </Pressable>
+              <View style={styles.activityRight}>
+                <Text style={[styles.activityTime, { color: ink.textTertiary }]}>
+                  {formatRelative(entry.timestamp)}
+                </Text>
+                <ChevronRight size={15} color={ink.textTertiary} />
+              </View>
+            </PressScale>
           );
         })
       )}
-      <Pressable
+      <PressScale
         accessibilityRole="button"
         accessibilityLabel="View all agent activity in the ledger"
         onPress={onLedger}
-        style={({ pressed }) => [styles.ledgerLink, { opacity: pressed ? 0.6 : 1 }]}
+        haptic="light"
+        containerStyle={styles.ledgerLinkWrap}
+        style={styles.ledgerLink}
       >
-        <Text style={[styles.ledgerLinkText, { color: ink.accentText }]}>Open full ledger ↗</Text>
-      </Pressable>
+        <Text style={[styles.ledgerLinkText, { color: ink.accentText }]}>Open full ledger</Text>
+        <ArrowUpRight size={15} color={ink.accentText} />
+      </PressScale>
     </View>
   );
 }
@@ -266,9 +280,12 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingVertical: 14,
   },
-  cell: {
+  cellFlex: {
     flex: 1,
-    minHeight: 54,
+    minWidth: 0,
+  },
+  cell: {
+    minHeight: 58,
     paddingHorizontal: 10,
     justifyContent: 'center',
     gap: 3,
@@ -329,13 +346,13 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   activityRow: {
-    minHeight: 56,
+    minHeight: 58,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingVertical: 10,
   },
-  activityBody: { flex: 1, gap: 2 },
+  activityBody: { flex: 1, minWidth: 0, gap: 2 },
   activityTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   activitySymbol: {
     fontFamily: 'Figtree',
@@ -354,17 +371,27 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
+  activityRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 0,
+  },
   activityTime: {
     fontFamily: 'Figtree',
     fontSize: 12,
     lineHeight: 16,
     fontVariant: ['tabular-nums'],
   },
+  ledgerLinkWrap: {
+    alignSelf: 'flex-start',
+  },
   ledgerLink: {
     minHeight: 44,
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
-    paddingTop: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingTop: 4,
   },
   ledgerLinkText: {
     fontFamily: 'Figtree',

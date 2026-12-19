@@ -1,18 +1,20 @@
-import { StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ArrowUpRight, Check, CheckCircle2, ChevronsRight, X } from 'lucide-react-native';
-import { useRef } from 'react';
-import { Animated, Pressable, Text, View } from 'react-native';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Ellipse } from 'react-native-svg';
+import { paperTones } from '@app/ui/tokens';
+
+import { Tile, TileLabel } from '@/components/bento';
 import type { Grade, ReviewQueueItem } from '@/hooks/useReview';
 import { decisionText, fitReasons, strategyLabel } from '@/lib/decisionText';
 import { currencyOf, money, signedMoney } from '@/lib/format';
-import { Tile, TileLabel } from '@/components/bento';
 import { CompanyLogo } from './CompanyLogo';
+import { instrument } from './companies';
+import { PressScale } from './MotionPrimitives';
 import { Paper } from './Paper';
-import { driver, ease, type, useInk, useReduced, useReveal } from './style';
+import { type, useInk, useIsDark, useReduced, useReveal } from './style';
 
 export function Progress({ graded, total }: { graded: number; total: number }) {
   const ink = useInk();
@@ -23,10 +25,10 @@ export function Progress({ graded, total }: { graded: number; total: number }) {
   return (
     <View style={styles.progress}>
       <View style={type.row}>
-        <Text style={[type.body, { color: ink.textPrimary }]}>
+        <Text style={[styles.progressText, { color: ink.textPrimary }]}>
           {graded} of {total} reviewed
         </Text>
-        <Text style={[type.label, { color: ink.textSecondary }]}>
+        <Text style={[styles.progressMeta, { color: ink.textSecondary }]}>
           {total - graded} left · {pct}%
         </Text>
       </View>
@@ -40,7 +42,13 @@ export function Progress({ graded, total }: { graded: number; total: number }) {
           const fraction = Math.min(1, Math.max(0, (graded * count) / total - i));
           const start = (i / count) * 0.65;
           return (
-            <View key={i} style={[styles.segment, { backgroundColor: ink.borderStrong }]}>
+            <View
+              key={i}
+              style={[
+                styles.segment,
+                { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
+              ]}
+            >
               <Animated.View
                 style={[
                   styles.fill,
@@ -75,13 +83,20 @@ const exits: Record<string, string> = {
   option_trail_stop: 'Trailing stop reached',
   external_close: 'Closed at broker',
 };
+
 function stamp(s: string) {
-  return new Date(s).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  try {
+    const d = new Date(s);
+    if (!Number.isFinite(d.getTime())) return '—';
+    return d.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return '—';
+  }
 }
 
 export function TradeSummary({
@@ -94,6 +109,7 @@ export function TradeSummary({
   submit: (grade: Grade) => void;
 }) {
   const ink = useInk();
+  const dark = useIsDark();
   const router = useRouter();
   const reduced = useReduced();
   const x = useSharedValue(0);
@@ -136,49 +152,56 @@ export function TradeSummary({
   const move = useAnimatedStyle(() => ({
     transform: [{ translateX: x.value }, { translateY: y.value }],
   }));
+
   const pnl = item.realizedPnl;
   const currency = currencyOf(item.symbol);
-  const color = pnl == null || pnl === 0 ? ink.textPrimary : pnl < 0 ? ink.rose : ink.mint;
+  const company = instrument(item.symbol).company;
+  const tone = pnl != null && pnl < 0 ? 'peach' : 'gold';
+  const p = paperTones[dark ? 'dark' : 'light'][tone];
   const signals = fitReasons(item.selectorRationale);
   const fit = Math.max(0, Math.min(100, Math.round(item.selectorConfidence * 100)));
   const reveal = useReveal(item.decisionId, 240);
+  const exitLabel = item.closeReason
+    ? (exits[item.closeReason] ?? strategyLabel(item.closeReason))
+    : null;
   const muted = [type.label, { color: ink.textSecondary }];
+
   return (
     <Tile className="gap-4 p-5">
       <View style={type.row}>
         <View style={styles.identity}>
-          <CompanyLogo size={46} symbol={item.symbol} />
+          <CompanyLogo size={44} symbol={item.symbol} />
           <View style={styles.ticker}>
-            <Text selectable style={[type.number, styles.symbol, { color: ink.textPrimary }]}>
-              {item.symbol}
+            <Text selectable numberOfLines={1} style={[styles.symbol, { color: ink.textPrimary }]}>
+              {company?.name ?? item.symbol}
             </Text>
-            <Text style={muted}>
+            <Text style={[styles.subTicker, { color: ink.textSecondary }]} numberOfLines={1}>
+              {company ? `${item.symbol} · ` : ''}
               {strategyLabel(item.side.toLowerCase())}
               {item.fillQty != null ? ' · ' + item.fillQty.toLocaleString() : ''}
               {item.fillAvgPrice != null ? ' @ ' + money(item.fillAvgPrice, currency, 2) : ''}
             </Text>
           </View>
         </View>
-        <Pressable
+        <PressScale
           accessibilityRole="button"
           accessibilityLabel="Full decision"
+          haptic="light"
           onPress={() => router.push('/decision/' + item.decisionId)}
-          style={({ pressed }) => [
-            type.button,
-            {
-              paddingHorizontal: 12,
-              backgroundColor: ink.bgTileInset,
-              opacity: pressed ? 0.65 : 1,
-            },
+          style={[
+            styles.fullBtn,
+            { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
           ]}
         >
-          <Text style={[type.label, { color: ink.textPrimary }]}>Full decision</Text>
-          <ArrowUpRight size={16} color={ink.textPrimary} />
-        </Pressable>
+          <Text style={[styles.fullBtnLabel, { color: ink.textPrimary }]}>Trace</Text>
+          <ArrowUpRight size={15} color={ink.textPrimary} />
+        </PressScale>
       </View>
+
+      {/* Daybook Page 14 luminous warm gold/peach summary wave card */}
       <GestureDetector gesture={Gesture.Race(pan, skip)} touchAction="pan-y">
-        <Reanimated.View style={[styles.result, move]}>
-          <Paper tone={pnl == null || pnl === 0 ? 'lilac' : pnl < 0 ? 'peach' : 'cyan'} />
+        <Reanimated.View style={[styles.result, { borderColor: p.border }, move]}>
+          <Paper tone={tone} variant="waveA" />
           <Animated.View
             pointerEvents="none"
             style={[
@@ -190,62 +213,61 @@ export function TradeSummary({
               },
             ]}
           >
-            <Svg width={214} height={260} aria-hidden>
-              {Array.from({ length: 17 }, (_, i) => (
+            <Svg width={214} height={240} aria-hidden>
+              {Array.from({ length: 14 }, (_, i) => (
                 <Ellipse
                   key={i}
                   cx={145}
                   cy={118}
                   rx={46 + i * 4}
-                  ry={60 + i * 6}
+                  ry={58 + i * 6}
                   rotation={i * 3}
                   origin="145,118"
-                  stroke={color}
+                  stroke={p.ink}
+                  strokeOpacity={dark ? 0.14 : 0.12}
                   strokeWidth={1}
                   fill="none"
                 />
               ))}
             </Svg>
           </Animated.View>
-          <TileLabel>Gross realized P&amp;L</TileLabel>
+          <Text style={[styles.resultEyebrow, { color: p.muted }]}>Gross realized P&amp;L</Text>
           <Text
             adjustsFontSizeToFit
             numberOfLines={1}
-            style={[type.number, styles.amount, { color }]}
+            style={[styles.amount, { color: p.ink }]}
           >
             {signedMoney(pnl, currency, 2)}
           </Text>
-          {item.closeReason && (
-            <Text style={[type.body, { color: ink.textPrimary }]}>
-              {exits[item.closeReason] ?? strategyLabel(item.closeReason)}
-            </Text>
-          )}
+          {exitLabel ? (
+            <View style={[styles.exitChip, { backgroundColor: p.badgeBg, borderColor: p.border }]}>
+              <Text style={[styles.exitChipText, { color: p.badgeInk }]}>{exitLabel}</Text>
+            </View>
+          ) : null}
         </Reanimated.View>
       </GestureDetector>
-      <View style={styles.times}>
-        <View style={styles.time}>
-          <Text style={muted}>Decision</Text>
-          <Text style={[type.body, { color: ink.textPrimary }]}>{stamp(item.triggeredAt)}</Text>
-        </View>
-        {item.closedAt && (
-          <View style={styles.time}>
-            <Text style={muted}>Closed</Text>
-            <Text style={[type.body, { color: ink.textPrimary }]}>{stamp(item.closedAt)}</Text>
-          </View>
-        )}
+
+      {/* Clean hairline-divided profit & exit breakdown rows */}
+      <View style={[styles.breakdown, { borderTopColor: ink.hairline, borderBottomColor: ink.hairline }]}>
+        <BreakdownRow label="Decision" value={stamp(item.triggeredAt)} first />
+        {item.closedAt ? <BreakdownRow label="Closed" value={stamp(item.closedAt)} /> : null}
+        {exitLabel ? <BreakdownRow label="Exit" value={exitLabel} /> : null}
+        {item.selectedStrategy ? (
+          <BreakdownRow
+            label="Strategy fit"
+            value={`${strategyLabel(item.selectedStrategy)} · ${fit}%`}
+            accent
+          />
+        ) : null}
+        {item.regime ? (
+          <BreakdownRow label="Market" value={strategyLabel(item.regime)} />
+        ) : null}
       </View>
-      {item.selectedStrategy && (
-        <View style={[styles.strategy, { borderColor: ink.hairline }]}>
-          <View style={[type.row, styles.wrap]}>
-            <Text style={[type.title, styles.heading, { color: ink.textPrimary }]}>
-              {strategyLabel(item.selectedStrategy)}
-            </Text>
-            <Text style={[type.label, { color: ink.accentText }]}>{fit}% strategy fit</Text>
-          </View>
-          {item.regime && <Text style={muted}>Market · {strategyLabel(item.regime)}</Text>}
-          {signals.length > 0 && <Text style={muted}>{signals.join(' · ')}</Text>}
-        </View>
-      )}
+
+      {signals.length > 0 ? (
+        <Text style={[styles.signals, { color: ink.textSecondary }]}>{signals.join(' · ')}</Text>
+      ) : null}
+
       {(
         [
           ['Bull case', item.bullCase],
@@ -262,6 +284,39 @@ export function TradeSummary({
         ) : null,
       )}
     </Tile>
+  );
+}
+
+function BreakdownRow({
+  label,
+  value,
+  first = false,
+  accent = false,
+}: {
+  label: string;
+  value: string;
+  first?: boolean;
+  accent?: boolean;
+}) {
+  const ink = useInk();
+  return (
+    <View
+      style={[
+        styles.breakdownRow,
+        !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ink.hairline },
+      ]}
+    >
+      <Text style={[styles.breakdownLabel, { color: ink.textTertiary }]}>{label}</Text>
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.breakdownValue,
+          { color: accent ? ink.accentText : ink.textPrimary },
+        ]}
+      >
+        {value}
+      </Text>
+    </View>
   );
 }
 
@@ -291,8 +346,6 @@ function GradeButton({
   onPress: () => void;
 }) {
   const ink = useInk();
-  const reduced = useReduced();
-  const scale = useRef(new Animated.Value(1)).current;
   const isGood = grade === 'good';
   const isBad = grade === 'bad';
   const Icon = isGood ? Check : isBad ? X : ChevronsRight;
@@ -301,45 +354,36 @@ function GradeButton({
   const backgroundColor = isGood ? ink.mintSubtle : isBad ? ink.roseSubtle : ink.bgTileInset;
   const borderColor = isGood ? ink.mint : isBad ? ink.rose : ink.borderStrong;
 
-  function press(toValue: number) {
-    Animated.timing(scale, {
-      toValue,
-      duration: reduced === false ? 120 : 0,
-      easing: ease,
-      useNativeDriver: driver,
-    }).start();
-  }
   return (
-    <Animated.View style={[styles.verdict, { transform: [{ scale }] }]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={grade === 'skip' ? 'Skip this trade' : 'Mark as ' + label.toLowerCase()}
-        disabled={disabled}
-        onPress={onPress}
-        onPressIn={() => press(0.96)}
-        onPressOut={() => press(1)}
-        style={({ pressed }) => [
-          styles.action,
-          {
-            backgroundColor,
-            borderColor,
-            opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
-          },
-        ]}
+    <PressScale
+      accessibilityRole="button"
+      accessibilityLabel={grade === 'skip' ? 'Skip this trade' : 'Mark as ' + label.toLowerCase()}
+      disabled={disabled}
+      onPress={onPress}
+      haptic={grade === 'skip' ? 'selection' : 'medium'}
+      scaleTo={0.95}
+      containerStyle={styles.verdict}
+      style={[
+        styles.action,
+        disabled && styles.actionDisabled,
+        {
+          backgroundColor,
+          borderColor,
+        },
+      ]}
+    >
+      <View style={styles.iconSlot}>
+        <Icon size={18} color={color} strokeWidth={2.2} />
+      </View>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
+        style={[styles.label, { color }]}
       >
-        <View style={styles.iconSlot}>
-          <Icon size={18} color={color} strokeWidth={2.2} />
-        </View>
-        <Text
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.85}
-          style={[styles.label, { color }]}
-        >
-          {label}
-        </Text>
-      </Pressable>
-    </Animated.View>
+        {label}
+      </Text>
+    </PressScale>
   );
 }
 
@@ -367,48 +411,156 @@ export function Receipt({ symbol }: { symbol: string }) {
 
 const styles = StyleSheet.create({
   progress: { gap: 10 },
+  progressText: {
+    fontFamily: 'Figtree',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  progressMeta: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+  },
   track: { flexDirection: 'row', gap: 5 },
-  segment: { flex: 1, height: 7, borderRadius: 6, overflow: 'hidden' },
-  fill: { height: 7, borderRadius: 6 },
-  identity: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  ticker: { flex: 1 },
-  symbol: { fontWeight: '600' },
-  result: { padding: 20, gap: 6, borderRadius: 18, overflow: 'hidden' },
-  art: { position: 'absolute', right: -68, top: -60, opacity: 0.32 },
-  amount: { fontSize: 40, letterSpacing: -1.5 },
-  times: { flexDirection: 'row', gap: 14, flexWrap: 'wrap' },
-  time: { flexGrow: 1, gap: 4 },
-  strategy: { gap: 8, borderTopWidth: 1, paddingTop: 14 },
-  wrap: { flexWrap: 'wrap' },
-  heading: { fontSize: 23 },
+  segment: {
+    flex: 1,
+    height: 7,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  fill: { height: 7, borderRadius: 999 },
+  identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  ticker: { flex: 1, minWidth: 0, gap: 2 },
+  symbol: {
+    fontFamily: 'Figtree',
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  subTicker: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontVariant: ['tabular-nums'],
+  },
+  fullBtn: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  fullBtnLabel: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  result: {
+    padding: 22,
+    gap: 8,
+    borderRadius: 22,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  art: { position: 'absolute', right: -64, top: -54, opacity: 0.45 },
+  resultEyebrow: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  amount: {
+    fontFamily: 'Newsreader',
+    fontSize: 44,
+    lineHeight: 48,
+    letterSpacing: -1.4,
+    fontVariant: ['tabular-nums'],
+    paddingTop: 2,
+  },
+  exitChip: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginTop: 2,
+  },
+  exitChipText: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  breakdown: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  breakdownRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 10,
+  },
+  breakdownLabel: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+  },
+  breakdownValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontFamily: 'Figtree',
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  signals: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 19,
+  },
   thesis: { gap: 4 },
   controls: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
-  verdict: { flex: 1, minWidth: 0 },
+  verdict: { flex: 1, flexBasis: 0, minWidth: 0 },
   action: {
-    minHeight: 72,
-    paddingVertical: 12,
+    minHeight: 58,
+    paddingVertical: 10,
     paddingHorizontal: 8,
-    borderRadius: 16,
+    borderRadius: 999,
     borderWidth: 1,
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 4,
   },
   iconSlot: {
-    width: 24,
-    height: 24,
+    width: 22,
+    height: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
   label: {
     fontFamily: 'Figtree',
     fontSize: 13,
-    lineHeight: 17,
+    lineHeight: 16,
     fontWeight: '600',
     textAlign: 'center',
     width: '100%',
     includeFontPadding: false,
   },
+  actionDisabled: { opacity: 0.5 },
   receipt: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });

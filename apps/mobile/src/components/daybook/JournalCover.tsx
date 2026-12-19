@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { paperTones } from '@app/ui/tokens';
 
 import { useAccount } from '@/hooks/useAccount';
 import { usePendingApprovals } from '@/hooks/useApprovals';
@@ -11,20 +12,21 @@ import { GrossResult } from './GrossResult';
 import { useInk, useIsDark, useReveal } from './style';
 
 /**
- * Editorial Journal masthead.
+ * Editorial Journal masthead inspired by Daybook Light Page 01.
  *
- * Communicates what Morrow is doing right now in one crisp glance:
- * broker/mode status, 24h realized P&L (with currency and window), and a
- * calm 1-line supervision summary. All colors derive strictly from
- * `palette[mode]` tokens so contrast stays guaranteed in both themes.
- * The twin ridgelines and rising sun remain purely decorative.
+ * Luminous sunlit horizon gradient with twin layered waves and rising sun,
+ * communicating broker/mode status, 24h realized P&L, and a calm 1-line
+ * supervision summary. All colors derive strictly from `palette` & `paperTones`.
  */
 export function JournalCover() {
   const dark = useIsDark();
   const ink = useInk();
+  const mode = dark ? 'dark' : 'light';
+  const warm = paperTones[mode].gold;
+  const sky = paperTones[mode].blue;
   const isDemo = useIsDemoSession();
   const id = 'sky' + useId().replace(/[^a-z0-9]/gi, '');
-  const sunrise = useReveal('journal', 520);
+  const sunrise = useReveal('journal', 540);
 
   const account = useAccount();
   const positions = useOpenPositions();
@@ -54,131 +56,116 @@ export function JournalCover() {
     loadingApprovals: approvals.isLoading,
   });
 
+  const pillBg = isLive
+    ? ink.roseSubtle
+    : connected
+      ? ink.mintSubtle
+      : warm.badgeBg;
+  const pillBorder = isLive ? ink.rose : connected ? ink.mint : warm.border;
+  const pillDot = isLive ? ink.rose : connected ? ink.mint : ink.textTertiary;
+  const pillText = isLive ? ink.rose : connected ? ink.mint : warm.muted;
+
   return (
     <View
       style={[
         styles.cover,
         {
-          backgroundColor: ink.bgSurface,
-          borderColor: ink.hairline,
+          backgroundColor: ink.bgTile,
+          borderColor: dark ? warm.border : ink.hairline,
         },
       ]}
     >
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Svg width="100%" height="100%" aria-hidden>
+        <Svg width="100%" height="100%" viewBox="0 0 400 180" preserveAspectRatio="none" aria-hidden>
           <Defs>
-            <LinearGradient id={id + 'wash'} x1="0%" x2="100%" y1="100%" y2="0%">
-              <Stop offset="0" stopColor={ink.bgSurface} stopOpacity={1} />
-              <Stop offset="0.58" stopColor={ink.bgSurfaceMuted} stopOpacity={dark ? 0.55 : 0.72} />
-              <Stop offset="1" stopColor={ink.warning} stopOpacity={dark ? 0.12 : 0.09} />
+            <LinearGradient id={id + 'wash'} x1="0%" y1="0%" x2="100%" y2="100%">
+              <Stop offset="0%" stopColor={ink.bgTile} stopOpacity={1} />
+              <Stop offset="56%" stopColor={warm.start} stopOpacity={dark ? 0.65 : 0.92} />
+              <Stop offset="100%" stopColor={warm.mid} stopOpacity={dark ? 0.5 : 0.72} />
             </LinearGradient>
+            <RadialGradient id={id + 'halo'} cx="84%" cy="32%" r="46%">
+              <Stop offset="0%" stopColor={warm.end} stopOpacity={dark ? 0.28 : 0.36} />
+              <Stop offset="100%" stopColor={warm.start} stopOpacity={0} />
+            </RadialGradient>
           </Defs>
-          <Rect height="100%" width="100%" fill={`url(#${id}wash)`} />
+          <Rect width="400" height="180" fill={`url(#${id}wash)`} />
+          <Rect width="400" height="180" fill={`url(#${id}halo)`} />
         </Svg>
+
         <Animated.View
           style={[
             styles.sun,
             {
-              opacity: sunrise.interpolate({ inputRange: [0, 1], outputRange: [0.65, 1] }),
+              opacity: sunrise.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }),
               transform: [
-                { translateY: sunrise.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) },
+                { translateY: sunrise.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) },
               ],
             },
           ]}
         >
-          <Svg width={84} height={84} aria-hidden>
+          <Svg width={82} height={82} aria-hidden>
             <Circle
-              cx={42}
-              cy={42}
-              r={40}
-              stroke={ink.warning}
-              strokeOpacity={dark ? 0.24 : 0.2}
+              cx={41}
+              cy={41}
+              r={39}
+              stroke={warm.end}
+              strokeOpacity={dark ? 0.35 : 0.4}
               strokeWidth={1}
               fill="none"
             />
             <Circle
-              cx={42}
-              cy={42}
-              r={30}
-              fill={ink.warning}
-              fillOpacity={dark ? 0.26 : 0.18}
+              cx={41}
+              cy={41}
+              r={28}
+              fill={warm.end}
+              fillOpacity={dark ? 0.38 : 0.34}
             />
           </Svg>
         </Animated.View>
-        <View style={styles.ridges}>
+
+        <View style={styles.waves}>
           <Svg
             width="100%"
             height="100%"
-            viewBox="0 0 520 110"
+            viewBox="0 0 420 100"
             preserveAspectRatio="none"
             aria-hidden
           >
             <Path
-              d="M0 110 Q90 105 190 67 T345 55 Q395 82 457 34 T540 11V112H0Z"
-              fill={ink.accentPrimary}
-              fillOpacity={dark ? 0.12 : 0.07}
+              d="M0 98 C72 62 146 88 228 52 C300 22 362 46 420 16 L420 100 L0 100 Z"
+              fill={sky.mid}
+              fillOpacity={dark ? 0.26 : 0.36}
             />
             <Path
-              d="M45 110 Q110 78 213 89 T395 61 Q447 35 521 50V111H45Z"
-              fill={ink.accentPrimary}
-              fillOpacity={dark ? 0.18 : 0.11}
+              d="M40 100 C118 68 188 86 274 58 C338 38 384 52 420 34 L420 100 Z"
+              fill={warm.waveA}
+              fillOpacity={dark ? 0.6 : 0.85}
             />
-            {Array.from({ length: 8 }, (_, i) => (
-              <Path
-                key={i}
-                d={`M65 ${110 + i * 5} Q130 ${82 + i * 5} 220 ${93 + i * 5} T400 ${65 + i * 5} Q447 ${41 + i * 5} 521 ${56 + i * 5}`}
-                fill="none"
-                stroke={ink.textPrimary}
-                strokeOpacity={dark ? 0.07 : 0.05}
-                strokeWidth={0.8}
-              />
-            ))}
+            <Path
+              d="M0 100 C92 78 168 92 252 68 C322 48 372 62 420 44"
+              fill="none"
+              stroke={warm.waveLine}
+              strokeWidth={1.4}
+              opacity={dark ? 0.5 : 0.85}
+            />
           </Svg>
         </View>
-        <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} aria-hidden>
-          <Defs>
-            <LinearGradient id={id + 'fade'} x1="0%" x2="82%" y1="0%" y2="0%">
-              <Stop offset="0.48" stopColor={ink.bgSurface} stopOpacity={1} />
-              <Stop offset="0.78" stopColor={ink.bgSurface} stopOpacity={0.78} />
-              <Stop offset="1" stopColor={ink.bgSurface} stopOpacity={0} />
-            </LinearGradient>
-          </Defs>
-          <Rect height="100%" width="100%" fill={`url(#${id}fade)`} />
-        </Svg>
       </View>
 
       <View style={styles.content}>
         <View style={styles.eyebrowRow}>
-          <Text style={[styles.eyebrow, { color: ink.textTertiary }]}>MORROW</Text>
+          <Text style={[styles.eyebrow, { color: warm.muted }]}>MORROW</Text>
           <View
             style={[
               styles.statusPill,
               {
-                backgroundColor: isLive ? ink.roseSubtle : ink.bgSurfaceMuted,
-                borderColor: isLive ? ink.rose : ink.hairline,
+                backgroundColor: pillBg,
+                borderColor: pillBorder,
               },
             ]}
           >
-            <View
-              style={[
-                styles.statusDot,
-                {
-                  backgroundColor: isLive
-                    ? ink.rose
-                    : connected
-                      ? ink.mint
-                      : ink.textTertiary,
-                },
-              ]}
-            />
-            <Text
-              style={[
-                styles.statusText,
-                { color: isLive ? ink.rose : ink.textSecondary },
-              ]}
-            >
-              {statusLabel}
-            </Text>
+            <View style={[styles.statusDot, { backgroundColor: pillDot }]} />
+            <Text style={[styles.statusText, { color: pillText }]}>{statusLabel}</Text>
           </View>
         </View>
 
@@ -220,7 +207,7 @@ function buildSummary({
   }
   const openPart =
     openCount === undefined
-      ? `Holdings unavailable`
+      ? 'Holdings unavailable'
       : openCount === 0
         ? `No open ${modeWord} positions`
         : `Supervising ${openCount} open ${modeWord} position${openCount === 1 ? '' : 's'}`;
@@ -238,31 +225,31 @@ function buildSummary({
 const styles = StyleSheet.create({
   cover: {
     overflow: 'hidden',
-    borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
-    minHeight: 158,
-    paddingHorizontal: 20,
-    paddingVertical: 18,
+    borderRadius: 24,
+    borderWidth: 1,
+    minHeight: 168,
+    paddingHorizontal: 22,
+    paddingVertical: 20,
     justifyContent: 'center',
   },
-  sun: { position: 'absolute', right: '9%', bottom: 42 },
-  ridges: { position: 'absolute', width: '62%', right: 0, bottom: 0, height: 102 },
-  content: { gap: 6, maxWidth: '88%' },
+  sun: { position: 'absolute', right: '7%', top: 18 },
+  waves: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 84 },
+  content: { gap: 7, maxWidth: '88%' },
   eyebrowRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   eyebrow: {
     fontFamily: 'Figtree',
     fontSize: 11,
     lineHeight: 14,
-    fontWeight: '600',
-    letterSpacing: 1.2,
+    fontWeight: '700',
+    letterSpacing: 1.4,
   },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    borderRadius: 9999,
+    borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 3,
   },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
@@ -274,15 +261,15 @@ const styles = StyleSheet.create({
   },
   heading: {
     fontFamily: 'Newsreader',
-    fontSize: 38,
-    lineHeight: 42,
-    letterSpacing: -1.3,
+    fontSize: 40,
+    lineHeight: 44,
+    letterSpacing: -1.4,
     paddingTop: 2,
   },
   summary: {
     fontFamily: 'Figtree',
     fontSize: 13,
     lineHeight: 19,
-    marginTop: 2,
+    marginTop: 1,
   },
 });

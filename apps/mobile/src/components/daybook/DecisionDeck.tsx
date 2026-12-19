@@ -1,25 +1,27 @@
-import { decisionText, fitReasons, isBlocked, strategyLabel } from '@/lib/decisionText';
+import * as Haptics from 'expo-haptics';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Clock3 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  StyleSheet,
   Animated,
-  Platform,
   PanResponder,
-  Pressable,
+  Platform,
+  StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
-import { ArrowLeft, ArrowRight, ArrowUpRight, Clock3 } from 'lucide-react-native';
 import type { ApprovalProposalDto, DecisionSummaryDto } from '@app/shared-types';
+import { paperTones } from '@app/ui/tokens';
+
 import { usePendingApprovals } from '@/hooks/useApprovals';
 import { useDecisions } from '@/hooks/useDecisions';
+import { decisionText, fitReasons, isBlocked, strategyLabel } from '@/lib/decisionText';
 import { formatMoney } from '../home/format';
 import { CompanyLogo } from './CompanyLogo';
-import { instrument } from './companies';
+import { PressScale } from './MotionPrimitives';
 import { Paper, type PaperTone } from './Paper';
-import { useReduced, useInk, useIsDark, driver, ease, type } from './style';
+import { instrument } from './companies';
+import { driver, ease, type, useInk, useIsDark, useReduced } from './style';
 
 interface Card {
   id: string;
@@ -32,6 +34,7 @@ interface Card {
   review: boolean;
   tone: PaperTone;
 }
+
 function proposal(p: ApprovalProposalDto): Card {
   const action = p.isOption
     ? p.optionAction === 'sell_to_close'
@@ -56,6 +59,7 @@ function proposal(p: ApprovalProposalDto): Card {
     tone: p.side === 'SELL' ? 'peach' : 'blue',
   };
 }
+
 function safeTimeLabel(value: string | undefined): string {
   if (!value) return '—';
   const d = new Date(value);
@@ -74,19 +78,28 @@ function safeTimeLabel(value: string | undefined): string {
 
 function decision(d: DecisionSummaryDto): Card {
   const blocked = isBlocked(d);
-  const finalAction = typeof d.finalAction === 'string' && d.finalAction ? d.finalAction : 'DECISION';
+  const finalAction =
+    typeof d.finalAction === 'string' && d.finalAction ? d.finalAction : 'DECISION';
   const held = finalAction.toUpperCase() === 'HOLD';
   const action = finalAction.toLowerCase();
-  const title = d.fillQty ? finalAction + ' · ' + d.fillQty + ' filled' : blocked
-    ? 'Trade blocked'
-    : held
-      ? 'Held back'
-      : action.charAt(0).toUpperCase() + action.slice(1) + ' proposal';
+  const title = d.fillQty
+    ? finalAction + ' · ' + d.fillQty + ' filled'
+    : blocked
+      ? 'Trade blocked'
+      : held
+        ? 'Held back'
+        : action.charAt(0).toUpperCase() + action.slice(1) + ' proposal';
   return {
     id: d.id,
     symbol: d.symbol ?? '—',
     title,
-    status: d.fillQty ? 'Filled' : blocked ? 'Risk check' : held ? 'Hold' : (d.userResponse ?? 'Decision'),
+    status: d.fillQty
+      ? 'Filled'
+      : blocked
+        ? 'Risk check'
+        : held
+          ? 'Hold'
+          : (d.userResponse ?? 'Decision'),
     copy: blocked
       ? [strategyLabel(d.riskVetoRule), ...fitReasons(d.selectorRationale)]
           .filter(Boolean)
@@ -97,7 +110,7 @@ function decision(d: DecisionSummaryDto): Card {
     caption: 'Recorded',
     value: safeTimeLabel(d.triggeredAt),
     review: false,
-    tone: blocked ? 'peach' : held ? 'lilac' : 'cyan',
+    tone: blocked ? 'peach' : d.fillQty ? 'gold' : held ? 'lavender' : 'cyan',
   };
 }
 
@@ -106,10 +119,11 @@ interface Props {
   onLedger: () => void;
   onDecision: (id: string) => void;
 }
+
 export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
   const pending = usePendingApprovals();
   const history = useDecisions({ limit: 10 });
-  const fills = useDecisions({action:'FILLED',limit:3});
+  const fills = useDecisions({ action: 'FILLED', limit: 3 });
   const cards = useMemo(() => {
     const pendingList = Array.isArray(pending.data) ? pending.data : [];
     const recent = Array.isArray(history.data?.decisions) ? history.data.decisions : [];
@@ -132,14 +146,15 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
   );
   const card = cards[index];
   const ink = useInk();
+  const dark = useIsDark();
+  const mode = dark ? 'dark' : 'light';
+  const activeTone: PaperTone = card?.tone ?? 'blue';
+  const p = paperTones[mode][activeTone];
   const reduced = useReduced();
   const x = useRef(new Animated.Value(0)).current;
   const lift = useRef(new Animated.Value(1)).current;
   const moving = useRef(false);
   const { width } = useWindowDimensions();
-  const dark = useIsDark();
-  const chip = dark ? ink.bgBase + '66' : ink.bgSurface + 'B8';
-  const fg = dark ? ink.textPrimary : ink.cta;
   const large = width > 960;
   const loading = pending.isLoading || history.isLoading || fills.isLoading;
   const failed = pending.isError || history.isError || fills.isError;
@@ -148,39 +163,46 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
     void pending.refetch();
     void history.refetch();
   };
-  const go = useCallback((delta: number) => {
-    if (cards.length < 2 || moving.current) return;
-    const next = cards[(index + delta + cards.length) % cards.length];
-    if (!next) return;
-    if (Platform.OS === 'ios' && reduced === false) {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    }
-    if (reduced !== false) {
-      setKey(next.id);
-      return;
-    }
-    moving.current = true;
-    Animated.parallel([
-      Animated.timing(x, {
-        toValue: -delta * 145,
-        useNativeDriver: driver,
-        duration: 280,
-        easing: ease,
-      }),
-      Animated.timing(lift, { toValue: 0, useNativeDriver: driver, duration: 230 }),
-    ]).start(({ finished }) => {
-      moving.current = false;
-      if (!finished) { x.setValue(0); lift.setValue(1); return; }
-      setKey(next.id);
-      x.setValue(0);
-      Animated.spring(lift, {
-        toValue: 1,
-        useNativeDriver: driver,
-        stiffness: 320,
-        damping: 28,
-      }).start();
-    });
-  }, [cards, index, lift, reduced, x]);
+  const go = useCallback(
+    (delta: number) => {
+      if (cards.length < 2 || moving.current) return;
+      const next = cards[(index + delta + cards.length) % cards.length];
+      if (!next) return;
+      if (Platform.OS === 'ios' && reduced === false) {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      }
+      if (reduced !== false) {
+        setKey(next.id);
+        return;
+      }
+      moving.current = true;
+      Animated.parallel([
+        Animated.timing(x, {
+          toValue: -delta * 145,
+          useNativeDriver: driver,
+          duration: 240,
+          easing: ease,
+        }),
+        Animated.timing(lift, { toValue: 0, useNativeDriver: driver, duration: 200 }),
+      ]).start(({ finished }) => {
+        moving.current = false;
+        if (!finished) {
+          x.setValue(0);
+          lift.setValue(1);
+          return;
+        }
+        setKey(next.id);
+        x.setValue(0);
+        Animated.spring(lift, {
+          toValue: 1,
+          useNativeDriver: driver,
+          stiffness: 340,
+          damping: 26,
+        }).start();
+      });
+    },
+    [cards, index, lift, reduced, x],
+  );
   const goRef = useRef(go);
   const countRef = useRef(cards.length);
   const reducedRef = useRef(reduced);
@@ -222,37 +244,59 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
       onPanResponderRelease: (_, g) =>
         Math.abs(g.dx) > 48
           ? goRef.current(g.dx > 0 ? -1 : 1)
-          : Animated.spring(x, { toValue: 0, overshootClamping: true, useNativeDriver: driver }).start(),
+          : Animated.spring(x, {
+              toValue: 0,
+              overshootClamping: true,
+              useNativeDriver: driver,
+            }).start(),
       onPanResponderTerminate: () => {
-        Animated.spring(x, { toValue: 0, overshootClamping: true, useNativeDriver: driver }).start();
+        Animated.spring(x, {
+          toValue: 0,
+          overshootClamping: true,
+          useNativeDriver: driver,
+        }).start();
       },
     }),
   ).current;
+
   const { company } = instrument(card?.symbol ?? '');
   const length = cards.length;
+  const backTone2: PaperTone = 'lavender';
+  const backTone1: PaperTone = activeTone === 'peach' ? 'cyan' : 'peach';
+
   return (
     <View>
       <View style={[styles.stack, length > 1 ? styles.stackStacked : styles.stackSingle]}>
-        {[2, 1].map(
-          (offset) =>
-            length > offset && (
-              <View
-                key={offset}
-                style={[
-                  styles.shadowCard,
-                  { top: 20 - offset * 10, left: offset * 18, right: offset * 18 },
-                ]}
-              >
-                <Paper tone={offset === 2 ? 'lilac' : card?.tone === 'peach' ? 'cyan' : 'peach'} />
-              </View>
-            ),
-        )}
+        {[2, 1].map((offset) => {
+          if (length <= offset) return null;
+          const bTone = offset === 2 ? backTone2 : backTone1;
+          const bp = paperTones[mode][bTone];
+          return (
+            <View
+              key={offset}
+              style={[
+                styles.shadowCard,
+                offset === 2 ? styles.shadowBackFar : styles.shadowBackNear,
+                {
+                  top: 22 - offset * 10,
+                  left: offset * 16,
+                  right: offset * 16,
+                  borderColor: bp.border,
+                },
+              ]}
+            >
+              <Paper tone={bTone} variant={offset === 2 ? 'waveC' : 'waveB'} intensity="soft" />
+            </View>
+          );
+        })}
+
         <Animated.View
           {...pan.panHandlers}
           style={[
             styles.card,
             large ? styles.cardLarge : styles.cardSmall,
             {
+              borderColor: p.border,
               opacity: lift,
               transform: [
                 { translateX: x },
@@ -262,39 +306,45 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
                     outputRange: ['-4deg', '4deg'],
                   }),
                 },
-                { translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) },
+                { translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) },
                 { scale: lift.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) },
               ],
             },
           ]}
         >
-          <Paper tone={card?.tone ?? 'blue'} />
+          <Paper tone={activeTone} variant="waveA" />
+
           {card ? (
             <View style={type.row}>
               <CompanyLogo symbol={card.symbol} size={large ? 46 : 42} />
               <View style={styles.identity}>
-                <Text numberOfLines={1} style={[type.body, styles.symbol, { color: fg }]}>
+                <Text numberOfLines={1} style={[styles.symbol, { color: p.ink }]}>
                   {company?.name ?? card.symbol}
                 </Text>
-                <Text numberOfLines={1} style={[type.label, { color: fg }]}>
+                <Text numberOfLines={1} style={[styles.subSymbol, { color: p.muted }]}>
                   {company ? card.symbol : card.review ? 'Proposal' : 'Decision'}
                 </Text>
               </View>
-              <View style={[type.row, styles.chip, { backgroundColor: chip }]}>
-                {card.review && <Clock3 size={14} color={fg} />}
-                <Text style={[type.label, styles.status, { color: fg }]}>{card.status}</Text>
+              <View
+                style={[
+                  styles.chip,
+                  { backgroundColor: p.badgeBg, borderColor: p.border },
+                ]}
+              >
+                {card.review ? <Clock3 size={13} color={p.badgeInk} /> : null}
+                <Text style={[styles.status, { color: p.badgeInk }]}>{card.status}</Text>
               </View>
             </View>
           ) : (
-            <Text style={[type.label, { color: fg }]}>Agent journal</Text>
+            <Text style={[styles.emptyEyebrow, { color: p.muted }]}>Agent journal</Text>
           )}
+
           <View style={styles.copy}>
             <Text
               style={[
-                type.title,
                 styles.headline,
                 large ? styles.headlineLarge : styles.headlineSmall,
-                { color: fg },
+                { color: p.ink },
               ]}
             >
               {card?.title ??
@@ -304,7 +354,7 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
                     ? 'Journal unavailable'
                     : 'Your first decision')}
             </Text>
-            <Text numberOfLines={3} style={[type.body, styles.description, { color: fg }]}>
+            <Text numberOfLines={3} style={[styles.description, { color: p.muted }]}>
               {card?.copy ??
                 (loading
                   ? 'Loading recent activity.'
@@ -313,58 +363,63 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
                     : 'When agents run, you’ll see their picks, holds and blocked trades here.')}
             </Text>
           </View>
+
           <View style={[type.row, styles.actions]}>
-            {card && (
-              <View>
-                <Text style={[type.label, { color: fg }]}>{card.caption}</Text>
+            {card ? (
+              <View style={styles.metaCol}>
+                <Text style={[styles.metaLabel, { color: p.muted }]}>{card.caption}</Text>
                 <Text
                   style={[
-                    type.number,
                     card.review ? styles.amountReview : styles.amountStandard,
-                    { color: fg },
+                    { color: p.ink },
                   ]}
                 >
                   {card.value}
                 </Text>
               </View>
-            )}
-            <Pressable
+            ) : null}
+            <PressScale
               accessibilityRole="button"
               disabled={loading && !card}
+              haptic="medium"
               onPress={() => {
                 if (moving.current) return;
                 if (!card) return failed ? retry() : onLedger();
                 if (card.review) onPick(card.id);
                 else onDecision(card.id);
               }}
-              className="active:opacity-80"
-              style={[type.button, { backgroundColor: ink.cta }]}
+              style={[styles.ctaBtn, { backgroundColor: ink.cta }]}
             >
-              <Text style={[type.body, { color: ink.ctaLabel }]}>
+              <Text style={[styles.ctaLabel, { color: ink.ctaLabel }]}>
                 {card ? (card.review ? 'Review' : 'See why') : failed ? 'Retry' : 'Open ledger'}
               </Text>
-              <ArrowUpRight size={17} color={ink.ctaLabel} />
-            </Pressable>
+              <ArrowUpRight size={16} color={ink.ctaLabel} strokeWidth={2.2} />
+            </PressScale>
           </View>
         </Animated.View>
       </View>
-      {length > 1 && (
+
+      {length > 1 ? (
         <View style={[type.row, styles.controls]}>
-          <Pressable
+          <PressScale
             accessibilityRole="button"
             accessibilityLabel="Previous decision"
             onPress={() => go(-1)}
-            style={type.button}
+            haptic="selection"
+            style={[
+              styles.arrowBtn,
+              { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+            ]}
           >
-            <ArrowLeft size={18} color={ink.textPrimary} />
-          </Pressable>
+            <ArrowLeft size={17} color={ink.textPrimary} />
+          </PressScale>
           <View
             accessibilityLabel={`Decision ${index + 1} of ${length}`}
             accessible
             style={styles.pages}
           >
             {length > 7 ? (
-              <Text style={[type.label, { color: ink.textSecondary }]}>
+              <Text style={[styles.counterText, { color: ink.textSecondary }]}>
                 {index + 1} / {length}
               </Text>
             ) : (
@@ -380,51 +435,170 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
               ))
             )}
           </View>
-          <Pressable
+          <PressScale
             accessibilityRole="button"
             accessibilityLabel="Next decision"
             onPress={() => go(1)}
-            style={type.button}
+            haptic="selection"
+            style={[
+              styles.arrowBtn,
+              { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+            ]}
           >
-            <ArrowRight size={18} color={ink.textPrimary} />
-          </Pressable>
+            <ArrowRight size={17} color={ink.textPrimary} />
+          </PressScale>
         </View>
-      )}
-      {card && failed && (
-        <Pressable onPress={retry} accessibilityRole="button">
-          <Text style={[type.label, styles.error, { color: ink.rose }]}>
+      ) : null}
+
+      {card && failed ? (
+        <PressScale onPress={retry} accessibilityRole="button" style={styles.errorWrap}>
+          <Text style={[styles.errorText, { color: ink.rose }]}>
             {pending.isError ? 'Approval queue' : 'Decision history'} unavailable · Retry
           </Text>
-        </Pressable>
-      )}
+        </PressScale>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  stack: { overflow: 'hidden' },
-  stackStacked: { paddingTop: 20 },
+  stack: { overflow: 'visible' },
+  stackStacked: { paddingTop: 22 },
   stackSingle: { paddingTop: 0 },
-  shadowCard: { position: 'absolute', height: 132, borderRadius: 24, overflow: 'hidden' },
-  card: { borderRadius: 24, overflow: 'hidden', justifyContent: 'space-between', gap: 22 },
-  cardLarge: { minHeight: 315, padding: 26 },
-  cardSmall: { minHeight: 268, padding: 19 },
-  identity: { flex: 1, gap: 2 },
-  symbol: { fontSize: 18 },
-  chip: { gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20 },
-  status: { textTransform: 'capitalize' },
-  copy: { gap: 6 },
-  headline: { letterSpacing: -1.2 },
-  headlineLarge: { fontSize: 42 },
-  headlineSmall: { fontSize: 34 },
-  description: { maxWidth: 440 },
-  actions: { flexWrap: 'wrap', gap: 10 },
-  amountReview: { fontSize: 24 },
-  amountStandard: { fontSize: 17 },
-  controls: { justifyContent: 'center', gap: 12 },
-  pages: { flexDirection: 'row', gap: 6 },
+  shadowCard: {
+    position: 'absolute',
+    height: 124,
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  card: {
+    borderRadius: 26,
+    borderWidth: 1,
+    overflow: 'hidden',
+    justifyContent: 'space-between',
+    gap: 20,
+  },
+  cardLarge: { minHeight: 312, padding: 26 },
+  cardSmall: { minHeight: 268, padding: 20 },
+  identity: { flex: 1, minWidth: 0, gap: 2 },
+  symbol: {
+    fontFamily: 'Figtree',
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  subSymbol: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '500',
+  },
+  emptyEyebrow: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  status: {
+    fontFamily: 'Figtree',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    textTransform: 'capitalize',
+  },
+  copy: { gap: 8 },
+  headline: {
+    fontFamily: 'Newsreader',
+    letterSpacing: -1.1,
+    paddingTop: 2,
+  },
+  headlineLarge: { fontSize: 40, lineHeight: 44 },
+  headlineSmall: { fontSize: 34, lineHeight: 38 },
+  description: {
+    fontFamily: 'Figtree',
+    fontSize: 15,
+    lineHeight: 22,
+    maxWidth: 440,
+  },
+  actions: { flexWrap: 'wrap', gap: 12 },
+  metaCol: { gap: 2 },
+  metaLabel: {
+    fontFamily: 'Figtree',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+  },
+  amountReview: {
+    fontFamily: 'Figtree',
+    fontSize: 23,
+    lineHeight: 28,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.5,
+  },
+  amountStandard: {
+    fontFamily: 'Figtree',
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  ctaBtn: {
+    minHeight: 46,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  ctaLabel: {
+    fontFamily: 'Figtree',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  controls: {
+    justifyContent: 'center',
+    gap: 14,
+    marginTop: 14,
+  },
+  arrowBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pages: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  counterText: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
   marker: { height: 6, borderRadius: 6 },
-  markerCurrent: { width: 21 },
+  markerCurrent: { width: 22 },
   markerIdle: { width: 6 },
-  error: { paddingVertical: 12 },
+  shadowBackFar: { opacity: 0.72 },
+  shadowBackNear: { opacity: 0.9 },
+  errorWrap: { paddingVertical: 10, alignSelf: 'center' },
+  errorText: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+  },
 });

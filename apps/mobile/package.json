@@ -24,6 +24,7 @@
     "@tanstack/react-query": "^5.59.0",
     "expo": "~58.1.4",
     "expo-auth-session": "~58.0.20",
+    "expo-blur": "~58.0.7",
     "expo-constants": "~58.0.16",
     "expo-font": "~58.0.12",
     "expo-haptics": "~58.0.8",

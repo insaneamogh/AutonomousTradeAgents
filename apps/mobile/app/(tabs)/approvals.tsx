@@ -1,20 +1,25 @@
-import { decisionText, fitReasons, isBlocked, strategyLabel } from '@/lib/decisionText';
-import { CompanyLogo } from '@/components/daybook/CompanyLogo';
-import { useDecisions } from '@/hooks/useDecisions';
-import { MotionReveal } from '@/components/MotionReveal';
-import { RiskExplanation } from '@/components/daybook/DecisionMotion';
-import { useDecisionTimeline } from '@/hooks/useDecisionTimeline';
-import { useApprovalWindow } from '@/hooks/useApprovalWindow';
-import { riskVerdict } from '@/lib/decisionMotion';
-import { Paper } from '@/components/daybook/Paper';
-import { type ComponentRef, useEffect, useRef, useState } from 'react';
-import { Keyboard, Modal, Pressable, RefreshControl, ScrollView, TextInput, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { ChevronRight, Search } from 'lucide-react-native';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
+import {
+  Keyboard,
+  Modal,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { ActivityEntryDto, ApprovalProposalDto, DecisionSummaryDto } from '@app/shared-types';
-import { EmptyState, ErrorState, Skeleton, cn, formatRelative } from '@app/ui';
+import { EmptyState, ErrorState, Skeleton, formatRelative } from '@app/ui';
+import { paperTones } from '@app/ui/tokens';
 
+import { CircuitBreakerBanner } from '@/components/CircuitBreakerBanner';
+import { MotionReveal } from '@/components/MotionReveal';
+import { SymbolTypeahead } from '@/components/SymbolTypeahead';
 import {
   BentoCTA,
   BentoQuiet,
@@ -25,20 +30,29 @@ import {
   TileLabel,
   levelLabel,
 } from '@/components/bento';
-import { CircuitBreakerBanner } from '@/components/CircuitBreakerBanner';
-import { usePendingApprovals } from '@/hooks/useApprovals';
+import { CompanyLogo } from '@/components/daybook/CompanyLogo';
+import { RiskExplanation } from '@/components/daybook/DecisionMotion';
+import { PressScale } from '@/components/daybook/MotionPrimitives';
+import { Paper } from '@/components/daybook/Paper';
+import { instrument } from '@/components/daybook/companies';
+import { useInk, useIsDark } from '@/components/daybook/style';
 import { useActivity } from '@/hooks/useActivity';
+import { useApprovalWindow } from '@/hooks/useApprovalWindow';
+import { usePendingApprovals } from '@/hooks/useApprovals';
 import { useStartCouncilRun } from '@/hooks/useCouncilRun';
+import { useDecisionTimeline } from '@/hooks/useDecisionTimeline';
+import { useDecisions } from '@/hooks/useDecisions';
 import { useWatchlist } from '@/hooks/useWatchlist';
 import { runErrorMessage } from '@/lib/api';
-
-import { SymbolTypeahead } from '@/components/SymbolTypeahead';
+import { riskVerdict } from '@/lib/decisionMotion';
+import { decisionText, fitReasons, isBlocked, strategyLabel } from '@/lib/decisionText';
 
 const filters = ['Filled', 'All', 'Buy', 'Sell', 'Pending', 'Held', 'Blocked', 'Activity'] as const;
 type Filter = (typeof filters)[number];
 
 export default function LedgerScreen() {
   const router = useRouter();
+  const ink = useInk();
   const approvals = usePendingApprovals();
   const activity = useActivity(30);
   const startRun = useStartCouncilRun();
@@ -56,7 +70,18 @@ export default function LedgerScreen() {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const history = useDecisions({
     q: q || undefined,
-    action: filter === 'Filled' ? 'FILLED' : filter === 'Buy' ? 'BUY' : filter === 'Sell' ? 'SELL' : filter === 'Held' ? 'HOLD' : filter === 'Blocked' ? 'VETOED' : undefined,
+    action:
+      filter === 'Filled'
+        ? 'FILLED'
+        : filter === 'Buy'
+          ? 'BUY'
+          : filter === 'Sell'
+            ? 'SELL'
+            : filter === 'Held'
+              ? 'HOLD'
+              : filter === 'Blocked'
+                ? 'VETOED'
+                : undefined,
     offset,
     limit: 15,
   });
@@ -72,9 +97,10 @@ export default function LedgerScreen() {
       x?.toLowerCase().includes(q.toLowerCase()),
     ),
   );
-  const events = (activity.data ?? []).filter(
-    (e) =>
-      [e.headline, decisionText(e.headline), e.symbol, e.kind].some((x) => x.toLowerCase().includes(q.toLowerCase())),
+  const events = (activity.data ?? []).filter((e) =>
+    [e.headline, decisionText(e.headline), e.symbol, e.kind].some((x) =>
+      x.toLowerCase().includes(q.toLowerCase()),
+    ),
   );
   const showHistory = filter !== 'Pending' && filter !== 'Activity';
   const showPending = filter === 'Pending' || ((filter === 'All' || filter === 'Filled') && !offset);
@@ -95,12 +121,13 @@ export default function LedgerScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
+    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: ink.bgCanvas }]}>
       <ScrollView
         ref={scroll}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerClassName="px-5 pb-20 pt-5 gap-4"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
             refreshing={history.isRefetching || approvals.isRefetching || activity.isRefetching}
@@ -113,29 +140,39 @@ export default function LedgerScreen() {
         }
       >
         <CircuitBreakerBanner />
-        <View className="flex-row items-center justify-between gap-2">
+        <View style={styles.headerRow}>
           <HeroHeadline>Ledger</HeroHeadline>
           <BentoQuiet label="Ghost P&L" onPress={() => router.push('/vetoes')} />
         </View>
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          accessibilityLabel="Search ledger"
-          maxLength={120}
-          autoCorrect={false}
-          autoCapitalize="none"
-          returnKeyType="search"
-          clearButtonMode="while-editing"
-          placeholder={
-            showHistory ? 'Search symbols, strategies or reasons' : 'Search symbols or reasons'
-          }
-          placeholderTextColor="#818898"
-          className="min-h-[50px] rounded-full bg-bg-tile-inset px-5 font-sans text-[16px] text-text-primary dark:bg-bg-tile-dark dark:text-text-primary-dark"
-        />
+
+        <View
+          style={[
+            styles.searchWrap,
+            { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+          ]}
+        >
+          <Search size={17} color={ink.textTertiary} strokeWidth={2} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            accessibilityLabel="Search ledger"
+            maxLength={120}
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+            clearButtonMode="while-editing"
+            placeholder={
+              showHistory ? 'Search symbols, strategies or reasons' : 'Search symbols or reasons'
+            }
+            placeholderTextColor={ink.textTertiary}
+            style={[styles.searchInput, { color: ink.textPrimary }]}
+          />
+        </View>
+
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerClassName="gap-2"
+          contentContainerStyle={styles.filtersRow}
         >
           {filters.map((f) => (
             <FilterChip
@@ -151,9 +188,10 @@ export default function LedgerScreen() {
             />
           ))}
         </ScrollView>
+
         {showPending &&
           (approvals.isLoading ? (
-            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-20 w-full rounded-[22px]" />
           ) : approvals.isError ? (
             <ErrorState
               title="Couldn’t load pending trades"
@@ -161,12 +199,14 @@ export default function LedgerScreen() {
               onRetry={() => approvals.refetch()}
             />
           ) : pending.length ? (
-            <>
-              <TileLabel>Needs your approval</TileLabel>
+            <View style={styles.sectionStack}>
+              <Text style={[styles.sectionEyebrow, { color: ink.textTertiary }]}>
+                NEEDS YOUR APPROVAL
+              </Text>
               {pending.map((p) => (
                 <PendingTile key={p.id} p={p} onPress={() => router.push(`/pick/${p.id}`)} />
               ))}
-            </>
+            </View>
           ) : filter === 'Pending' ? (
             <EmptyState
               title="No pending trades"
@@ -175,9 +215,10 @@ export default function LedgerScreen() {
               }
             />
           ) : null)}
+
         {showHistory ? (
           history.isLoading ? (
-            <Skeleton className="h-32 w-full" />
+            <Skeleton className="h-32 w-full rounded-[22px]" />
           ) : history.isError ? (
             <ErrorState
               title="Couldn’t load decisions"
@@ -185,44 +226,60 @@ export default function LedgerScreen() {
               onRetry={() => history.refetch()}
             />
           ) : history.data?.decisions.length ? (
-            <>
-              <TileLabel>{history.data.total.toLocaleString()} {filter === 'Filled' ? 'filled decisions' : 'decisions'}</TileLabel>
+            <View style={styles.sectionStack}>
+              <Text style={[styles.sectionEyebrow, { color: ink.textTertiary }]}>
+                {history.data.total.toLocaleString()}{' '}
+                {filter === 'Filled' ? 'FILLED DECISIONS' : 'DECISIONS'}
+              </Text>
               <MotionReveal key={filter + offset + q}>
-                <Tile className="py-1">
+                <View
+                  style={[
+                    styles.ledgerList,
+                    { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+                  ]}
+                >
                   {history.data.decisions.map((d, index) => (
                     <DecisionRow
                       key={d.id}
                       d={d}
                       first={index === 0}
-                      onPress={() => isBlocked(d) ? openBlocked(d.id) : router.push(`/decision/${d.id}`)}
+                      onPress={() =>
+                        isBlocked(d) ? openBlocked(d.id) : router.push(`/decision/${d.id}`)
+                      }
                     />
                   ))}
-                </Tile>
+                </View>
               </MotionReveal>
-              <View className="flex-row justify-between">
-                {offset > 0 && (
+              <View style={styles.paginationRow}>
+                {offset > 0 ? (
                   <BentoQuiet label="Newer" onPress={() => page(Math.max(0, offset - 15))} />
+                ) : (
+                  <View />
                 )}
-                {offset + 15 < history.data.total && (
+                {offset + 15 < history.data.total ? (
                   <BentoQuiet label="Older decisions" onPress={() => page(offset + 15)} />
-                )}
+                ) : null}
               </View>
-            </>
+            </View>
           ) : (
-            <>
+            <View style={styles.sectionStack}>
               <EmptyState
                 title="No matching decisions"
                 description={
-                  q ? 'Clear your search to see more.' : filter === 'Filled' ? 'No fills yet. Choose All to see proposals, holds and risk checks.' : 'Every council run leaves a record here.'
+                  q
+                    ? 'Clear your search to see more.'
+                    : filter === 'Filled'
+                      ? 'No fills yet. Choose All to see proposals, holds and risk checks.'
+                      : 'Every council run leaves a record here.'
                 }
               />
-              {offset > 0 && <BentoQuiet label="Back to latest" onPress={() => page(0)} />}
-            </>
+              {offset > 0 ? <BentoQuiet label="Back to latest" onPress={() => page(0)} /> : null}
+            </View>
           )
         ) : (
           filter !== 'Pending' &&
           (activity.isLoading ? (
-            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-20 w-full rounded-[22px]" />
           ) : activity.isError ? (
             <ErrorState
               title="Couldn’t load activity"
@@ -230,22 +287,38 @@ export default function LedgerScreen() {
               onRetry={() => activity.refetch()}
             />
           ) : (
-            <>
-              <HeroSub>Last 30 events</HeroSub>
-              {!events.length && (
+            <View style={styles.sectionStack}>
+              <Text style={[styles.sectionEyebrow, { color: ink.textTertiary }]}>
+                LAST 30 EVENTS
+              </Text>
+              {!events.length ? (
                 <EmptyState title="No matching activity" description="Try another filter." />
+              ) : (
+                <View
+                  style={[
+                    styles.ledgerList,
+                    { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+                  ]}
+                >
+                  {events.map((e, index) =>
+                    e.kind === 'vetoed' ? (
+                      <VetoTile
+                        key={e.id}
+                        e={e}
+                        first={index === 0}
+                        onPress={() => openBlocked(e.id.replace(/^act-/, ''))}
+                      />
+                    ) : (
+                      <DecidedTile key={e.id} e={e} first={index === 0} />
+                    ),
+                  )}
+                </View>
               )}
-              {events.map((e) =>
-                e.kind === 'vetoed' ? (
-                  <VetoTile key={e.id} e={e} onPress={() => openBlocked(e.id.replace(/^act-/, ''))} />
-                ) : (
-                  <DecidedTile key={e.id} e={e} />
-                ),
-              )}
-            </>
+            </View>
           ))
         )}
-        <Tile inset className="gap-2">
+
+        <Tile inset className="gap-3">
           <TileLabel>Run council</TileLabel>
           <HeroSub>Choose a ticker to start a new analysis.</HeroSub>
           <SymbolTypeahead
@@ -254,34 +327,36 @@ export default function LedgerScreen() {
             isPending={startRun.isPending}
           />
           {(watchlist.data ?? []).length > 0 ? (
-            <View className="flex-row flex-wrap gap-2" accessibilityLabel="Watchlist">
+            <View style={styles.watchlistWrap} accessibilityLabel="Watchlist">
               {(watchlist.data ?? []).map((item) => (
-                <Pressable
+                <PressScale
                   key={item.id}
                   onPress={() => handleRunCouncil(item.symbol)}
                   disabled={startRun.isPending}
+                  haptic="light"
                   accessibilityRole="button"
                   accessibilityLabel={`Run the council on ${item.symbol}`}
-                  className="min-h-[44px] justify-center rounded-full border border-hairline px-4 dark:border-hairline-dark"
+                  style={[
+                    styles.watchChip,
+                    { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+                  ]}
                 >
-                  <Text
-                    className="font-sans text-[14px] font-medium text-text-primary dark:text-text-primary-dark"
-                    style={{ fontVariant: ['tabular-nums'] }}
-                  >
+                  <Text style={[styles.watchChipText, { color: ink.textPrimary }]}>
                     {item.symbol}
                   </Text>
-                </Pressable>
+                </PressScale>
               ))}
             </View>
           ) : null}
-          {startRun.isError && (
-            <Text className="font-sans text-[14px] text-rose dark:text-rose-dark">
+          {startRun.isError ? (
+            <Text style={[styles.runError, { color: ink.rose }]}>
               {runErrorMessage(startRun.error)}
             </Text>
-          )}
+          ) : null}
         </Tile>
       </ScrollView>
-      {blockedId && (
+
+      {blockedId ? (
         <BlockedDecisionSheet
           id={blockedId}
           onClose={() => setBlockedId(null)}
@@ -290,7 +365,7 @@ export default function LedgerScreen() {
             router.push(`/decision/${blockedId}`);
           }}
         />
-      )}
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -304,86 +379,117 @@ function FilterChip({
   active: boolean;
   onPress: () => void;
 }) {
+  const ink = useInk();
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
+      haptic="selection"
+      scaleTo={0.94}
       accessibilityRole="button"
       accessibilityLabel={`Filter: ${label}`}
       accessibilityState={{ selected: active }}
-      className={cn(
-        // 44pt minimum tap target (CLAUDE.md / HIG).
-        'min-h-[44px] items-center justify-center rounded-full px-4 py-2',
-        active ? 'bg-cta dark:bg-cta-dark' : 'border border-hairline dark:border-hairline-dark',
-      )}
+      style={[
+        styles.filterChip,
+        {
+          backgroundColor: active ? ink.cta : ink.bgTile,
+          borderColor: active ? ink.cta : ink.hairline,
+        },
+      ]}
     >
       <Text
-        className={cn(
-          'text-[14px] font-medium',
-          active
-            ? 'text-cta-label dark:text-cta-label-dark'
-            : 'text-text-secondary dark:text-text-secondary-dark',
-        )}
+        style={[
+          styles.filterChipText,
+          { color: active ? ink.ctaLabel : ink.textSecondary },
+        ]}
       >
         {label}
       </Text>
-    </Pressable>
+    </PressScale>
   );
 }
 
 function PendingTile({ p, onPress }: { p: ApprovalProposalDto; onPress: () => void }) {
-  const isBuy = p.side === 'BUY';
+  const dark = useIsDark();
+  const gold = paperTones[dark ? 'dark' : 'light'].gold;
   const window = useApprovalWindow(p.expiresAt);
+  const company = instrument(p.symbol).company;
+  const badgeText = `${p.isOption ? p.side + ' ' + (p.contractType ?? 'option').toUpperCase() : p.opensShort ? 'SHORT' : p.side} · ${levelLabel(p.convictionLevel)}`;
+
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
+      haptic="light"
+      scaleTo={0.985}
       accessibilityRole="button"
       accessibilityLabel={`Open ${p.symbol} pick detail`}
+      style={[styles.pendingCard, { borderColor: gold.border }]}
     >
-      <Tile className="overflow-hidden gap-2 active:opacity-80">
-        <Paper tone="gold" />
-        <View className="flex-row flex-wrap items-center gap-2">
-          <CompanyLogo symbol={p.symbol} size={36} />
-          <Text
-            className="font-sans text-[16px] font-medium text-text-primary dark:text-text-primary-dark"
-            style={{ fontVariant: ['tabular-nums'] }}
-          >
-            {p.symbol}
+      <Paper tone="gold" variant="waveA" />
+      <View style={styles.pendingHeader}>
+        <CompanyLogo symbol={p.symbol} size={38} />
+        <View style={styles.pendingIdentity}>
+          <Text numberOfLines={1} style={[styles.pendingName, { color: gold.ink }]}>
+            {company?.name ?? p.symbol}
           </Text>
-          <DirectionPill
-            label={`${p.isOption ? p.side + ' ' + (p.contractType ?? 'option').toUpperCase() : p.opensShort ? 'SHORT' : p.side} · ${levelLabel(p.convictionLevel)}`}
-            tone={isBuy ? 'mint' : 'rose'}
-          />
+          <Text numberOfLines={1} style={[styles.pendingTicker, { color: gold.muted }]}>
+            {company ? p.symbol : 'Pending approval'}
+          </Text>
         </View>
-        <Text
-          className="font-sans text-[14px] leading-[19px] text-text-secondary dark:text-text-secondary-dark"
-          numberOfLines={2}
+        <View
+          style={[
+            styles.pendingBadge,
+            { backgroundColor: gold.badgeBg, borderColor: gold.border },
+          ]}
         >
-          {decisionText(p.rationale)}
-        </Text>
-        <Text className="font-sans text-[13px] text-text-tertiary dark:text-text-tertiary-dark">
-          {p.qty} {p.isOption ? 'contracts' : 'shares'} · ~$
-          {Math.round(p.estimatedNotional).toLocaleString('en-US')} · {formatRelative(p.proposedAt)}
-          {window.label && (window.closed ? ' · Window closed' : ` · ${window.label} left`)}
-        </Text>
-      </Tile>
-    </Pressable>
+          <Text style={[styles.pendingBadgeText, { color: gold.badgeInk }]}>{badgeText}</Text>
+        </View>
+      </View>
+      <Text style={[styles.pendingCopy, { color: gold.muted }]} numberOfLines={2}>
+        {decisionText(p.rationale)}
+      </Text>
+      <Text style={[styles.pendingMeta, { color: gold.muted }]}>
+        {p.qty} {p.isOption ? 'contracts' : 'shares'} · ~$
+        {Math.round(p.estimatedNotional).toLocaleString('en-US')} · {formatRelative(p.proposedAt)}
+        {window.label ? (window.closed ? ' · Window closed' : ` · ${window.label} left`) : ''}
+      </Text>
+    </PressScale>
   );
 }
 
-function BlockedDecisionSheet({ id, onClose, onTrace }: { id: string; onClose: () => void; onTrace: () => void }) {
+function BlockedDecisionSheet({
+  id,
+  onClose,
+  onTrace,
+}: {
+  id: string;
+  onClose: () => void;
+  onTrace: () => void;
+}) {
   const timeline = useDecisionTimeline(id);
   const verdict = timeline.data ? riskVerdict(timeline.data.events) : undefined;
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose}>
       <View className="flex-1 justify-end bg-black/40">
         <MotionReveal vertical={24}>
-          <SafeAreaView accessibilityViewIsModal edges={['bottom']} className="rounded-t-[28px] bg-bg-tile px-5 pt-4 dark:bg-bg-tile-dark">
+          <SafeAreaView
+            accessibilityViewIsModal
+            edges={['bottom']}
+            className="rounded-t-[28px] bg-bg-tile px-5 pt-4 dark:bg-bg-tile-dark"
+          >
             <ScrollView className="max-h-[470px]" contentContainerClassName="gap-3 pb-4">
               <BentoQuiet label="Close risk explanation" onPress={onClose} />
-              {timeline.isLoading ? <Skeleton className="h-32 w-full" />
-                : timeline.isError ? <ErrorState title="Couldn’t load the risk verdict" onRetry={() => timeline.refetch()} />
-                : verdict && timeline.data ? <RiskExplanation symbol={timeline.data.symbol} verdict={verdict} />
-                : <HeroSub>Risk explanation unavailable for this decision.</HeroSub>}
+              {timeline.isLoading ? (
+                <Skeleton className="h-32 w-full rounded-[22px]" />
+              ) : timeline.isError ? (
+                <ErrorState
+                  title="Couldn’t load the risk verdict"
+                  onRetry={() => timeline.refetch()}
+                />
+              ) : verdict && timeline.data ? (
+                <RiskExplanation symbol={timeline.data.symbol} verdict={verdict} />
+              ) : (
+                <HeroSub>Risk explanation unavailable for this decision.</HeroSub>
+              )}
               <BentoCTA label="Open decision trace" onPress={onTrace} />
             </ScrollView>
           </SafeAreaView>
@@ -393,48 +499,71 @@ function BlockedDecisionSheet({ id, onClose, onTrace }: { id: string; onClose: (
   );
 }
 
-function VetoTile({ e, onPress }: { e: ActivityEntryDto; onPress: () => void }) {
+function VetoTile({
+  e,
+  first,
+  onPress,
+}: {
+  e: ActivityEntryDto;
+  first: boolean;
+  onPress: () => void;
+}) {
+  const ink = useInk();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button">
-    <Tile className="gap-1.5 ">
-      <View className="flex-row items-center justify-between">
-        <Text
-          className="font-sans text-[15px] font-medium text-text-primary dark:text-text-primary-dark"
-          style={{ fontVariant: ['tabular-nums'] }}
-        >
-          {e.symbol}
+    <PressScale
+      onPress={onPress}
+      haptic="light"
+      scaleTo={0.99}
+      accessibilityRole="button"
+      style={[
+        styles.ledgerRow,
+        !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ink.hairline },
+      ]}
+    >
+      <CompanyLogo symbol={e.symbol} size={38} />
+      <View style={styles.rowBody}>
+        <Text style={[styles.rowSymbol, { color: ink.textPrimary }]}>{e.symbol}</Text>
+        <Text numberOfLines={1} style={[styles.rowReason, { color: ink.textSecondary }]}>
+          {decisionText(e.headline)}
         </Text>
-        <View className="rounded-full border border-rose px-2.5 py-1 dark:border-rose-dark">
-          <Text className="font-sans text-[12px] font-semibold text-rose dark:text-rose-dark">
-            VETOED
+      </View>
+      <View style={styles.rowRight}>
+        <DirectionPill label="Blocked" tone="rose" />
+        <View style={styles.rowMetaLine}>
+          <Text style={[styles.rowTime, { color: ink.textTertiary }]}>
+            {formatRelative(e.timestamp)}
           </Text>
+          <ChevronRight size={14} color={ink.textTertiary} />
         </View>
       </View>
-      <Text className="font-sans text-[13px] text-text-secondary dark:text-text-secondary-dark">
-        {decisionText(e.headline)} · {formatRelative(e.timestamp)}
-      </Text>
-    </Tile>
-    </Pressable>
+    </PressScale>
   );
 }
 
-function DecidedTile({ e }: { e: ActivityEntryDto }) {
+function DecidedTile({ e, first }: { e: ActivityEntryDto; first: boolean }) {
+  const ink = useInk();
   const tone = e.kind === 'filled' ? 'mint' : e.kind === 'approved' ? 'mint' : ('muted' as const);
   return (
-    <Tile inset className="gap-1">
-      <View className="flex-row items-center justify-between">
-        <Text
-          className="font-sans text-[14px] font-medium text-text-primary dark:text-text-primary-dark"
-          style={{ fontVariant: ['tabular-nums'] }}
-        >
-          {e.symbol}
+    <View
+      style={[
+        styles.ledgerRow,
+        !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ink.hairline },
+      ]}
+    >
+      <CompanyLogo symbol={e.symbol} size={38} />
+      <View style={styles.rowBody}>
+        <Text style={[styles.rowSymbol, { color: ink.textPrimary }]}>{e.symbol}</Text>
+        <Text numberOfLines={1} style={[styles.rowReason, { color: ink.textSecondary }]}>
+          {decisionText(e.headline)}
         </Text>
-        <DirectionPill label={e.kind.toUpperCase()} tone={tone} />
       </View>
-      <Text className="font-sans text-[13px] text-text-tertiary dark:text-text-tertiary-dark">
-        {decisionText(e.headline)} · {formatRelative(e.timestamp)}
-      </Text>
-    </Tile>
+      <View style={styles.rowRight}>
+        <DirectionPill label={e.kind.toUpperCase()} tone={tone} />
+        <Text style={[styles.rowTime, { color: ink.textTertiary }]}>
+          {formatRelative(e.timestamp)}
+        </Text>
+      </View>
+    </View>
   );
 }
 
@@ -447,36 +576,261 @@ function DecisionRow({
   first: boolean;
   onPress: () => void;
 }) {
-  const outcome = d.fillQty ? d.finalAction + ' · ' + d.fillQty + ' filled' : isBlocked(d) ? 'Blocked' : d.finalAction === 'HOLD' ? 'Held' : d.finalAction + ' · ' + (strategyLabel(d.userResponse) || 'Proposed');
+  const ink = useInk();
+  const blocked = isBlocked(d);
+  const outcome = d.fillQty
+    ? `${d.finalAction} · ${d.fillQty}`
+    : blocked
+      ? 'Blocked'
+      : d.finalAction === 'HOLD'
+        ? 'Held'
+        : d.finalAction + ' · ' + (strategyLabel(d.userResponse) || 'Proposed');
+  const reason = [
+    blocked ? strategyLabel(d.riskVetoRule) : null,
+    ...(d.selectorRationale
+      ? fitReasons(d.selectorRationale)
+      : [strategyLabel(d.selectedStrategy)]),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
+      haptic="light"
+      scaleTo={0.99}
       accessibilityRole="button"
-      className={cn(
-        'gap-2 py-4 active:opacity-70',
-        !first && 'border-t border-hairline dark:border-hairline-dark',
-      )}
+      style={[
+        styles.ledgerRow,
+        !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ink.hairline },
+      ]}
     >
-      <View className="flex-row flex-wrap items-center gap-3">
-        <CompanyLogo symbol={d.symbol} size={40} />
-        <View className="flex-1">
-          <Text className="font-mono text-[17px] text-text-primary dark:text-text-primary-dark">
-            {d.symbol}
-          </Text>
-          <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
-            {formatRelative(d.triggeredAt)} · {d.approvalMode === 'auto' ? 'Auto' : 'Ask'}
+      <CompanyLogo symbol={d.symbol} size={40} />
+      <View style={styles.rowBody}>
+        <View style={styles.rowTitleLine}>
+          <Text style={[styles.rowSymbol, { color: ink.textPrimary }]}>{d.symbol}</Text>
+          <Text style={[styles.rowMode, { color: ink.textTertiary }]}>
+            {d.approvalMode === 'auto' ? 'Auto' : 'Ask'}
           </Text>
         </View>
-        <DirectionPill label={outcome} tone={d.fillQty ? 'mint' : isBlocked(d) ? 'rose' : 'muted'} />
+        {reason ? (
+          <Text numberOfLines={2} style={[styles.rowReason, { color: ink.textSecondary }]}>
+            {reason}
+          </Text>
+        ) : null}
       </View>
-      <Text
-        numberOfLines={2}
-        className="font-sans text-[15px] leading-[21px] text-text-secondary dark:text-text-secondary-dark"
-      >
-        {[isBlocked(d) ? strategyLabel(d.riskVetoRule) : null, ...(d.selectorRationale ? fitReasons(d.selectorRationale) : [strategyLabel(d.selectedStrategy)])]
-          .filter(Boolean)
-          .join(' · ')}
-      </Text>
-    </Pressable>
+      <View style={styles.rowRight}>
+        <DirectionPill
+          label={outcome}
+          tone={d.fillQty ? 'mint' : blocked ? 'rose' : 'muted'}
+        />
+        <View style={styles.rowMetaLine}>
+          <Text style={[styles.rowTime, { color: ink.textTertiary }]}>
+            {formatRelative(d.triggeredAt)}
+          </Text>
+          <ChevronRight size={14} color={ink.textTertiary} />
+        </View>
+      </View>
+    </PressScale>
   );
 }
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 120,
+    gap: 16,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  searchWrap: {
+    minHeight: 48,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  searchInput: {
+    flex: 1,
+    minHeight: 46,
+    fontFamily: 'Figtree',
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  filtersRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  filterChip: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterChipText: {
+    fontFamily: 'Figtree',
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  sectionStack: { gap: 10 },
+  sectionEyebrow: {
+    fontFamily: 'Figtree',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+    letterSpacing: 0.9,
+  },
+  ledgerList: {
+    borderRadius: 22,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    overflow: 'hidden',
+  },
+  ledgerRow: {
+    minHeight: 68,
+    paddingVertical: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  rowBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  rowTitleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  rowSymbol: {
+    fontFamily: 'Figtree',
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  rowMode: {
+    fontFamily: 'Figtree',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+  },
+  rowReason: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  rowRight: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    gap: 4,
+    flexShrink: 0,
+  },
+  rowMetaLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  rowTime: {
+    fontFamily: 'Figtree',
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  paginationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  pendingCard: {
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 16,
+    gap: 10,
+    overflow: 'hidden',
+  },
+  pendingHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  pendingIdentity: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  pendingName: {
+    fontFamily: 'Figtree',
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  pendingTicker: {
+    fontFamily: 'Figtree',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+  },
+  pendingBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  pendingBadgeText: {
+    fontFamily: 'Figtree',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  pendingCopy: {
+    fontFamily: 'Figtree',
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  pendingMeta: {
+    fontFamily: 'Figtree',
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  watchlistWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  watchChip: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  watchChipText: {
+    fontFamily: 'Figtree',
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  runError: {
+    fontFamily: 'Figtree',
+    fontSize: 14,
+    lineHeight: 20,
+  },
+});

@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Animated,
-  Easing,
-  LayoutAnimation,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   UIManager,
   View,
+  Animated,
+  Easing,
+  LayoutAnimation,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -24,7 +23,7 @@ import { CircuitBreakerBanner } from '@/components/CircuitBreakerBanner';
 import { ModeBadges } from '@/components/ModeBadges';
 import { MotionReveal } from '@/components/MotionReveal';
 import { DirectionPill } from '@/components/bento';
-import { AgentDots, DecisionDeck, EquityChart } from '@/components/daybook';
+import { AgentDots, DecisionDeck, EquityChart, PressScale } from '@/components/daybook';
 import { ExitNotices } from '@/components/daybook/ExitNotices';
 import { JournalCover } from '@/components/daybook/JournalCover';
 import { JournalOverview, RecentActivity } from '@/components/daybook/JournalOverview';
@@ -213,14 +212,16 @@ export default function HomeScreen() {
         onToggle={() => toggleSection('portfolio')}
       >
         <View style={styles.sectionBody}>
-          <Pressable
+          <PressScale
             accessibilityRole="button"
             onPress={() => router.push('/positions')}
-            style={({ pressed }) => [styles.inlineLink, { opacity: pressed ? 0.6 : 1 }]}
+            haptic="light"
+            containerStyle={styles.inlineLinkWrap}
+            style={styles.inlineLink}
           >
             <Text style={[styles.inlineLinkText, { color: ink.accentText }]}>All holdings</Text>
             <ArrowUpRight size={15} color={ink.accentText} />
-          </Pressable>
+          </PressScale>
           <EquityChart />
           <TradingModeTile />
         </View>
@@ -251,16 +252,18 @@ export default function HomeScreen() {
               ? `${formatMoney(avoided, blockedCur, 2)} avoided losses and ${formatMoney(missed, blockedCur, 2)} missed gains across hypothetical trades. Refusal impact is tracked separately from account P&L.`
               : 'Inspect every trade declined by risk checks alongside its hypothetical ghost P&L.'}
           </Text>
-          <Pressable
+          <PressScale
             accessibilityRole="button"
             onPress={() => router.push('/vetoes')}
-            style={({ pressed }) => [styles.inlineLink, { opacity: pressed ? 0.6 : 1 }]}
+            haptic="light"
+            containerStyle={styles.inlineLinkWrap}
+            style={styles.inlineLink}
           >
             <Text style={[styles.inlineLinkText, { color: ink.accentText }]}>
               Blocked trades &amp; ghost P&amp;L
             </Text>
             <ArrowUpRight size={15} color={ink.accentText} />
-          </Pressable>
+          </PressScale>
         </View>
       </DisclosureSection>
 
@@ -327,36 +330,38 @@ export default function HomeScreen() {
             <AutoApprovePill compact />
             {wide ? null : (
               <>
-                <Pressable
+                <PressScale
                   accessibilityRole="button"
                   accessibilityLabel="Toggle appearance"
                   onPress={() => setTheme(dark ? 'light' : 'dark')}
-                  style={({ pressed }) => [
+                  haptic="selection"
+                  scaleTo={0.92}
+                  style={[
                     styles.iconButton,
                     {
-                      backgroundColor: ink.bgSurfaceMuted,
+                      backgroundColor: ink.bgTile,
                       borderColor: ink.hairline,
-                      opacity: pressed ? 0.65 : 1,
                     },
                   ]}
                 >
                   <ThemeIcon size={18} color={ink.textPrimary} strokeWidth={1.8} />
-                </Pressable>
-                <Pressable
+                </PressScale>
+                <PressScale
                   accessibilityRole="button"
                   accessibilityLabel="Open settings"
                   onPress={() => router.push('/settings')}
-                  style={({ pressed }) => [
+                  haptic="light"
+                  scaleTo={0.92}
+                  style={[
                     styles.iconButton,
                     {
-                      backgroundColor: ink.bgSurfaceMuted,
+                      backgroundColor: ink.bgTile,
                       borderColor: ink.hairline,
-                      opacity: pressed ? 0.65 : 1,
                     },
                   ]}
                 >
                   <Settings size={18} color={ink.textPrimary} strokeWidth={1.8} />
-                </Pressable>
+                </PressScale>
               </>
             )}
           </View>
@@ -391,19 +396,18 @@ export default function HomeScreen() {
                     >
                       Latest decisions
                     </Text>
-                    <Pressable
+                    <PressScale
                       accessibilityRole="button"
                       accessibilityLabel="Open full ledger"
                       onPress={() => router.push('/approvals')}
-                      style={({ pressed }) => [
-                        styles.headerLink,
-                        { opacity: pressed ? 0.6 : 1 },
-                      ]}
+                      haptic="light"
+                      style={styles.headerLink}
                     >
                       <Text style={[styles.headerLinkText, { color: ink.accentText }]}>
-                        Ledger ↗
+                        Ledger
                       </Text>
-                    </Pressable>
+                      <ArrowUpRight size={14} color={ink.accentText} />
+                    </PressScale>
                   </View>
                   <DecisionDeck
                     onPick={(id) => router.push(`/pick/${id}`)}
@@ -483,15 +487,14 @@ function DisclosureSection({
         divider ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ink.hairline } : undefined
       }
     >
-      <Pressable
+      <PressScale
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={`${title}. ${summary}. ${open ? 'Collapse' : 'Expand'}`}
         onPress={handlePress}
-        style={({ pressed }) => [
-          styles.disclosureTrigger,
-          { opacity: pressed ? 0.65 : 1 },
-        ]}
+        haptic="selection"
+        scaleTo={0.99}
+        style={styles.disclosureTrigger}
       >
         <View style={styles.disclosureCopy}>
           <Text style={[styles.disclosureTitle, { color: ink.textPrimary }]}>{title}</Text>
@@ -511,7 +514,7 @@ function DisclosureSection({
         <Animated.View style={{ transform: [{ rotate }] }}>
           <ChevronDown size={18} color={ink.textTertiary} strokeWidth={1.8} />
         </Animated.View>
-      </Pressable>
+      </PressScale>
       {open ? (
         <MotionReveal duration={200} vertical={4}>
           <View style={styles.disclosureContent}>{children}</View>
@@ -535,15 +538,13 @@ function AgreementRow() {
   const toneColor = pct >= 65 ? ink.mint : pct >= 45 ? ink.textPrimary : ink.rose;
 
   return (
-    <Pressable
+    <PressScale
       onPress={() => router.push('/calibration')}
       accessibilityRole="button"
       accessibilityLabel="Open the calibration scorecard"
-      style={({ pressed }) => [
-        styles.subSection,
-        styles.agreementRow,
-        { borderTopColor: ink.hairline, opacity: pressed ? 0.65 : 1 },
-      ]}
+      haptic="light"
+      scaleTo={0.99}
+      style={[styles.subSection, styles.agreementRow, { borderTopColor: ink.hairline }]}
     >
       <View style={styles.agreementCopy}>
         <Text style={[styles.subLabel, { color: ink.textTertiary }]}>
@@ -554,7 +555,7 @@ function AgreementRow() {
         </Text>
       </View>
       <Text style={[styles.agreementPct, { color: toneColor }]}>{pct}%</Text>
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -669,7 +670,7 @@ const styles = StyleSheet.create({
   scroll: {
     paddingHorizontal: 20,
     paddingTop: 6,
-    paddingBottom: 32,
+    paddingBottom: 120,
     gap: 18,
   },
   scrollWide: {
@@ -720,7 +721,9 @@ const styles = StyleSheet.create({
   },
   headerLink: {
     minHeight: 44,
-    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
     paddingLeft: 8,
   },
   headerLinkText: {
@@ -765,12 +768,14 @@ const styles = StyleSheet.create({
   disclosureContent: { paddingBottom: 18 },
   sectionBody: { gap: 12 },
   systemBody: { gap: 12 },
+  inlineLinkWrap: {
+    alignSelf: 'flex-start',
+  },
   inlineLink: {
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    alignSelf: 'flex-start',
   },
   inlineLinkText: {
     fontFamily: 'Figtree',

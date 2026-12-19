@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { StyleSheet, Animated, Pressable, Text, View } from 'react-native';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 import { useVetoLedger } from '@/hooks/useInsights';
 import { formatMoney } from '../home/format';
+import { PressScale, SlidingSegmentedControl } from './MotionPrimitives';
 import { type, useInk, useReveal } from './style';
 
 const size = 168;
@@ -36,39 +37,29 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
   const avoided = rules.reduce((v, r) => v + (r.lossAvoidedUsd ?? 0), 0);
   const missed = rules.reduce((v, r) => v + (r.upsideBlockedUsd ?? 0), 0);
   const marked = rules.some((r) => r.lossAvoidedUsd != null || r.upsideBlockedUsd != null);
+
   return (
     <View style={styles.section}>
-      <View style={type.row}>
-        <Text style={[type.title, { color: ink.textPrimary }]}>Decision mix</Text>
-        <View style={styles.tabs}>
-          {(['US', 'IN'] as const).map((m) => (
-            <Pressable
-              key={m}
-              accessibilityRole="button"
-              accessibilityState={{ selected: m === market }}
-              onPress={() => {
-                setMarket(m);
-                setPage(0);
-                select('');
-              }}
-              style={[
-                type.button,
-                styles.tab,
-                { backgroundColor: m === market ? ink.bgTileInset : undefined },
-              ]}
-            >
-              <Text
-                style={[
-                  type.label,
-                  { color: m === market ? ink.accentPrimary : ink.textSecondary },
-                ]}
-              >
-                {m}
-              </Text>
-            </Pressable>
-          ))}
+      <View style={styles.headerRow}>
+        <Text style={[type.title, styles.headerTitle, { color: ink.textPrimary }]}>
+          Decision mix
+        </Text>
+        <View style={styles.toggleWrap}>
+          <SlidingSegmentedControl<'US' | 'IN'>
+            options={[
+              { value: 'US', label: 'US' },
+              { value: 'IN', label: 'IN' },
+            ]}
+            value={market}
+            onChange={(m) => {
+              setMarket(m);
+              setPage(0);
+              select('');
+            }}
+          />
         </View>
       </View>
+
       {n > 0 && (
         <>
           <View accessible={false} style={styles.grid}>
@@ -98,12 +89,15 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
               );
             })}
           </View>
+
           <View style={styles.legend}>
             {groups.map(
               ([label, count, color]) =>
                 count > 0 && (
-                  <Pressable
+                  <PressScale
                     key={label}
+                    haptic="selection"
+                    scaleTo={0.96}
                     accessibilityRole="button"
                     accessibilityState={{ selected: filter === label }}
                     onPress={() => {
@@ -116,47 +110,78 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
                         .reduce((s, g) => s + g[1], 0);
                       setPage(filter === label ? 0 : Math.floor(before / size));
                     }}
-                    style={[type.row, styles.filter]}
+                    style={[
+                      styles.filter,
+                      filter === label && { backgroundColor: ink.bgTileInset },
+                    ]}
                   >
                     <View style={[styles.swatch, { backgroundColor: color }]} />
                     <Text
                       style={[
                         type.label,
+                        styles.tabular,
                         { color: filter === label ? ink.accentPrimary : ink.textSecondary },
                       ]}
                     >
                       {count} {label}
                     </Text>
-                  </Pressable>
+                  </PressScale>
                 ),
             )}
           </View>
+
           {total > size && (
-            <View style={type.row}>
-              {[-1, 1].map((d) => (
-                <Pressable
-                  key={d}
-                  disabled={d < 0 ? !offset : offset + n >= total}
-                  style={type.button}
-                  onPress={() => setPage(offset / size + d)}
-                >
-                  <Text style={{ color: ink.accentPrimary }}>{d < 0 ? 'Previous' : 'Next'}</Text>
-                </Pressable>
-              ))}
-              <Text style={{ color: ink.textSecondary }}>
+            <View style={styles.pagerRow}>
+              <View style={styles.pagerButtons}>
+                {[-1, 1].map((d) => {
+                  const isDisabled = d < 0 ? !offset : offset + n >= total;
+                  return (
+                    <PressScale
+                      key={d}
+                      haptic="selection"
+                      disabled={isDisabled}
+                      accessibilityRole="button"
+                      style={[
+                        type.button,
+                        styles.pagerBtn,
+                        isDisabled && styles.pagerDisabled,
+                        { backgroundColor: ink.bgTileInset },
+                      ]}
+                      onPress={() => setPage(offset / size + d)}
+                    >
+                      <Text style={[type.label, { color: ink.accentPrimary }]}>
+                        {d < 0 ? 'Previous' : 'Next'}
+                      </Text>
+                    </PressScale>
+                  );
+                })}
+              </View>
+              <Text style={[type.label, styles.tabular, { color: ink.textSecondary }]}>
                 {offset + 1}–{offset + n}
               </Text>
             </View>
           )}
         </>
       )}
+
       {isError ? (
-        <Pressable onPress={() => void refetch()}>
+        <PressScale
+          haptic="light"
+          accessibilityRole="button"
+          onPress={() => void refetch()}
+          style={styles.detail}
+        >
           <Text style={[type.body, { color: ink.rose }]}>Couldn’t load outcomes · Retry</Text>
-        </Pressable>
+        </PressScale>
       ) : (
-        <Pressable accessibilityRole="button" onPress={onPress} style={styles.detail}>
-          <Text style={[type.label, { color: ink.accentPrimary }]}>
+        <PressScale
+          haptic="light"
+          scaleTo={0.985}
+          accessibilityRole="button"
+          onPress={onPress}
+          style={[styles.detail, { borderTopColor: ink.hairline }]}
+        >
+          <Text style={[type.label, styles.linkText, { color: ink.accentPrimary }]}>
             {isLoading
               ? 'Loading outcomes…'
               : (c ? total + ' decisions' : (data?.totalVetoes ?? 0) + ' blocked') +
@@ -164,32 +189,89 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
           </Text>
           {marked && (
             <>
-              <Text style={[type.body, { color: ink.textPrimary }]}>
+              <Text style={[type.body, styles.tabular, { color: ink.textPrimary }]}>
                 Hypothetical net impact · excluded from P&L · {formatMoney(avoided - missed, currency, 2)}
               </Text>
-              <Text style={[type.label, { color: ink.textSecondary }]}>
+              <Text style={[type.label, styles.tabular, { color: ink.textSecondary }]}>
                 {formatMoney(avoided, currency, 2)} avoided · {formatMoney(missed, currency, 2)}{' '}
                 missed
               </Text>
             </>
           )}
-        </Pressable>
+        </PressScale>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  section: { gap: 12 },
-  tabs: { flexDirection: 'row' },
-  tab: { paddingHorizontal: 10 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },
+  section: { gap: 14 },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  headerTitle: {
+    flex: 1,
+    minWidth: 0,
+  },
+  toggleWrap: {
+    width: 120,
+    flexShrink: 0,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 10,
+    paddingVertical: 4,
+  },
   cell: { width: '7.1428%', alignItems: 'center' },
   dot: { width: 12, height: 12, borderRadius: 6 },
   dotMuted: { opacity: 0.15 },
   dotActive: { opacity: 1 },
-  legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 },
-  filter: { minHeight: 44, gap: 5 },
-  swatch: { width: 9, height: 9, borderRadius: 6 },
-  detail: { gap: 7, paddingVertical: 8 },
+  legend: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 8,
+    rowGap: 6,
+  },
+  filter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    gap: 6,
+  },
+  swatch: { width: 9, height: 9, borderRadius: 5 },
+  pagerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  pagerButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pagerBtn: {
+    paddingHorizontal: 14,
+  },
+  pagerDisabled: {
+    opacity: 0.45,
+  },
+  detail: {
+    gap: 6,
+    paddingTop: 12,
+    paddingBottom: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  linkText: {
+    fontWeight: '600',
+  },
+  tabular: {
+    fontVariant: ['tabular-nums'],
+  },
 });

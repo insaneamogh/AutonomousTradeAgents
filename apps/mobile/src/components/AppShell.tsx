@@ -193,22 +193,19 @@ function RailButton({
   onPress: () => void;
 }) {
   const ink = useInk();
+  const [hovered, setHovered] = useState(false);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={(state) => ({
-        minHeight: layout.minTarget,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        paddingHorizontal: 12,
-        borderRadius: 14,
-        backgroundColor: (state as { hovered?: boolean }).hovered
-          ? ink.bgSurfaceMuted
-          : 'transparent',
-      })}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      style={[
+        styles.railButton,
+        { minHeight: layout.minTarget },
+        hovered && { backgroundColor: ink.bgSurfaceMuted },
+      ]}
     >
       <Icon size={20} color={ink.textSecondary} />
       <Text style={[styles.action, { color: ink.textSecondary }]}>{label}</Text>
@@ -242,6 +239,13 @@ const styles = StyleSheet.create({
   spacer: { flex: 1, minHeight: 20 },
   email: { fontFamily: 'Figtree', fontSize: 12, paddingHorizontal: 12 },
   action: { fontFamily: 'Figtree', fontSize: 15 },
+  railButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+  },
 });
 
 const brandStyles = StyleSheet.create({

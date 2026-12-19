@@ -1,7 +1,6 @@
 import { useRouter } from 'expo-router';
 import {
   BarChart3,
-  ChevronDown,
   GitCompare,
   Layers,
   ListFilter,
@@ -9,19 +8,25 @@ import {
   Scale,
   ShieldAlert,
 } from 'lucide-react-native';
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { ComponentType } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ConfidenceBar, ErrorState, Skeleton, formatRelative } from '@app/ui';
+import { paperTones, type PaperTone } from '@app/ui/tokens';
 
 import { DirectionPill, HeroHeadline, HeroSub } from '@/components/bento';
 import { AgentActivity } from '@/components/daybook/AgentActivity';
 import { MarketScan } from '@/components/daybook/AgentProgress';
+import {
+  GradientAccordionCard,
+  IconSquircle,
+  PressScale,
+} from '@/components/daybook/MotionPrimitives';
 import { PaperComparison } from '@/components/daybook/PaperComparison';
 import { PaperPerformance } from '@/components/daybook/PaperPerformance';
 import { StrategyLab } from '@/components/daybook/StrategyLab';
-import { driver, ease, useInk, useReduced } from '@/components/daybook/style';
+import { useInk, useIsDark } from '@/components/daybook/style';
 import type { StrategyPerformance } from '@/hooks/useStrategiesPerformance';
 import { useStrategiesPerformance } from '@/hooks/useStrategiesPerformance';
 
@@ -57,16 +62,19 @@ export default function StrategiesScreen() {
           <QuickChip
             icon={ListFilter}
             label="Watchlist"
+            tone="blue"
             onPress={() => router.push('/watchlist')}
           />
           <QuickChip
             icon={ShieldAlert}
             label="Ledger"
+            tone="peach"
             onPress={() => router.push('/approvals')}
           />
           <QuickChip
             icon={Scale}
             label="Calibration"
+            tone="cyan"
             onPress={() => router.push('/calibration')}
           />
         </View>
@@ -80,7 +88,9 @@ export default function StrategiesScreen() {
 
         <View style={styles.accordionGroup}>
           {/* Active strategies */}
-          <SectionAccordion
+          <GradientAccordionCard
+            tone="blue"
+            variant="waveA"
             icon={Layers}
             title="Active strategies"
             summary={strategySummary}
@@ -100,42 +110,48 @@ export default function StrategiesScreen() {
               </Text>
             ) : (
               <View style={styles.strategyList}>
-                {strategies.map((s) => (
-                  <StrategyRow key={s.strategyId} s={s} />
+                {strategies.map((s, index) => (
+                  <StrategyRow key={s.strategyId} s={s} isFirst={index === 0} />
                 ))}
               </View>
             )}
-          </SectionAccordion>
+          </GradientAccordionCard>
 
-          {/* Strategy lab (already collapsible) */}
+          {/* Strategy lab */}
           <StrategyLab />
 
           {/* Paper performance */}
-          <SectionAccordion
+          <GradientAccordionCard
+            tone="mint"
+            variant="waveB"
             icon={BarChart3}
             title="Paper performance"
             summary="Alpaca strategies, entries, exits & Gemini pairs"
           >
             <PaperPerformance />
-          </SectionAccordion>
+          </GradientAccordionCard>
 
           {/* Market scan */}
-          <SectionAccordion
+          <GradientAccordionCard
+            tone="cyan"
+            variant="waveC"
             icon={Radar}
             title="Market scan"
             summary="Latest screening funnel across the watchlist"
           >
             <MarketScan />
-          </SectionAccordion>
+          </GradientAccordionCard>
 
           {/* Paper comparison */}
-          <SectionAccordion
+          <GradientAccordionCard
+            tone="pink"
+            variant="banner"
             icon={GitCompare}
             title="Paper comparison"
             summary="Compare Quant, Hybrid & SPY on a single ticker"
           >
             <PaperComparison />
-          </SectionAccordion>
+          </GradientAccordionCard>
         </View>
 
         <Text style={[styles.footnote, { color: ink.textTertiary }]}>
@@ -149,112 +165,46 @@ export default function StrategiesScreen() {
 function QuickChip({
   icon: Icon,
   label,
+  tone,
   onPress,
 }: {
-  icon: ComponentType<{ size?: number; color?: string }>;
+  icon: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
   label: string;
+  tone: PaperTone;
   onPress: () => void;
 }) {
-  const ink = useInk();
+  const dark = useIsDark();
+  const p = paperTones[dark ? 'dark' : 'light'][tone];
   return (
-    <Pressable
+    <PressScale
+      haptic="selection"
+      scaleTo={0.96}
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.quickChip,
         {
-          backgroundColor: pressed ? ink.bgTileInset : ink.bgTile,
-          borderColor: ink.hairline,
+          backgroundColor: p.start,
+          borderColor: p.border,
         },
       ]}
     >
-      <Icon size={15} color={ink.accentPrimary} />
-      <Text style={[styles.quickChipLabel, { color: ink.textPrimary }]}>{label}</Text>
-    </Pressable>
+      <IconSquircle
+        icon={Icon}
+        color={p.badgeInk}
+        bg={p.badgeBg}
+        borderColor={p.border}
+        size={28}
+        iconSize={15}
+        radius={10}
+      />
+      <Text style={[styles.quickChipLabel, { color: p.ink }]}>{label}</Text>
+    </PressScale>
   );
 }
 
-function SectionAccordion({
-  icon: Icon,
-  title,
-  summary,
-  badge,
-  children,
-}: {
-  icon: ComponentType<{ size?: number; color?: string }>;
-  title: string;
-  summary: string;
-  badge?: string;
-  children: ReactNode;
-}) {
-  const ink = useInk();
-  const reduced = useReduced();
-  const [open, setOpen] = useState(false);
-  const progress = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    const toValue = open ? 1 : 0;
-    if (reduced !== false) {
-      progress.setValue(toValue);
-      return;
-    }
-    Animated.timing(progress, {
-      toValue,
-      duration: 190,
-      easing: ease,
-      useNativeDriver: driver,
-    }).start();
-  }, [open, reduced, progress]);
-
-  const rotate = progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
-
-  return (
-    <View style={[styles.accordion, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${title}. ${summary}`}
-        onPress={() => setOpen((v) => !v)}
-        style={({ pressed }) => [
-          styles.accordionHeader,
-          { backgroundColor: pressed ? ink.bgTileInset : 'transparent' },
-        ]}
-      >
-        <View style={[styles.iconBadge, { backgroundColor: ink.bgTileInset }]}>
-          <Icon size={16} color={ink.accentPrimary} />
-        </View>
-        <View style={styles.flex}>
-          <Text style={[styles.bodyStrong, { color: ink.textPrimary }]}>{title}</Text>
-          <Text numberOfLines={1} style={[styles.caption, { color: ink.textSecondary }]}>
-            {summary}
-          </Text>
-        </View>
-        {badge ? (
-          <Text style={[styles.badgeValue, { color: ink.textSecondary }]}>{badge}</Text>
-        ) : null}
-        <Animated.View style={{ transform: [{ rotate }] }}>
-          <ChevronDown size={18} color={ink.textTertiary} />
-        </Animated.View>
-      </Pressable>
-      {open ? (
-        <Animated.View
-          style={[
-            styles.accordionBody,
-            {
-              borderTopColor: ink.hairline,
-              opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }),
-            },
-          ]}
-        >
-          {children}
-        </Animated.View>
-      ) : null}
-    </View>
-  );
-}
-
-function StrategyRow({ s }: { s: StrategyPerformance }) {
+function StrategyRow({ s, isFirst }: { s: StrategyPerformance; isFirst: boolean }) {
   const ink = useInk();
   const completed = s.wins + s.losses;
   const winRate = completed > 0 ? (s.wins / completed) * 100 : null;
@@ -272,8 +222,11 @@ function StrategyRow({ s }: { s: StrategyPerformance }) {
   return (
     <View
       style={[
-        styles.strategyCard,
-        { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
+        styles.strategyRow,
+        !isFirst && styles.strategyRowDivided,
+        !isFirst && {
+          borderTopColor: ink.hairline,
+        },
       ]}
     >
       <View style={styles.strategyTop}>
@@ -285,8 +238,16 @@ function StrategyRow({ s }: { s: StrategyPerformance }) {
 
       <ConfidenceBar value={s.confidence} />
 
-      <View style={styles.statGrid}>
-        <View style={[styles.statCell, { backgroundColor: ink.bgTile }]}>
+      <View
+        style={[
+          styles.statStrip,
+          {
+            borderTopColor: ink.hairline,
+            borderBottomColor: ink.hairline,
+          },
+        ]}
+      >
+        <View style={styles.statCell}>
           <Text style={[styles.statLabel, { color: ink.textTertiary }]}>Win rate</Text>
           <Text
             style={[
@@ -300,16 +261,16 @@ function StrategyRow({ s }: { s: StrategyPerformance }) {
             {winRate === null ? '—' : `${winRate.toFixed(0)}%`}
           </Text>
         </View>
-        <View style={[styles.statCell, { backgroundColor: ink.bgTile }]}>
+        <View style={[styles.statDivider, { backgroundColor: ink.hairline }]} />
+        <View style={styles.statCell}>
           <Text style={[styles.statLabel, { color: ink.textTertiary }]}>Realized</Text>
-          <Text
-            style={[styles.statValue, { color: pnlPositive ? ink.mint : ink.rose }]}
-          >
+          <Text style={[styles.statValue, { color: pnlPositive ? ink.mint : ink.rose }]}>
             {pnlPositive ? '+' : '−'}$
             {Math.abs(s.realizedPnl).toLocaleString('en-US', { maximumFractionDigits: 0 })}
           </Text>
         </View>
-        <View style={[styles.statCell, { backgroundColor: ink.bgTile }]}>
+        <View style={[styles.statDivider, { backgroundColor: ink.hairline }]} />
+        <View style={styles.statCell}>
           <Text style={[styles.statLabel, { color: ink.textTertiary }]}>Decisions</Text>
           <Text style={[styles.statValue, { color: ink.textPrimary }]}>
             {s.decisionsInWindow}
@@ -349,7 +310,7 @@ function TileSkeleton() {
     <View style={styles.skeletonWrap}>
       <Skeleton className="h-5 w-36" />
       <Skeleton className="h-2 w-full" />
-      <View style={styles.statGrid}>
+      <View style={styles.skeletonStats}>
         <Skeleton className="h-14 flex-1" />
         <Skeleton className="h-14 flex-1" />
         <Skeleton className="h-14 flex-1" />
@@ -366,28 +327,32 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: 20,
     paddingTop: 18,
-    paddingBottom: 96,
-    gap: 16,
+    paddingBottom: 120,
+    gap: 18,
   },
   header: { gap: 4 },
   quickRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    alignItems: 'center',
+    gap: 10,
   },
   quickChip: {
     minHeight: 44,
-    paddingHorizontal: 14,
+    paddingLeft: 8,
+    paddingRight: 14,
+    paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 8,
   },
   quickChipLabel: {
     fontFamily: 'Figtree',
     fontSize: 14,
     fontWeight: '600',
+    lineHeight: 18,
   },
   groupLabel: {
     marginTop: 6,
@@ -398,38 +363,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.7,
     textTransform: 'uppercase',
   },
-  accordionGroup: { gap: 12 },
-  accordion: {
-    borderRadius: 20,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  accordionHeader: {
-    minHeight: 62,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
+  accordionGroup: { gap: 14 },
+  strategyList: { gap: 16 },
+  strategyRow: {
     gap: 12,
-  },
-  iconBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  accordionBody: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    padding: 14,
-    gap: 12,
-  },
-  strategyList: { gap: 12 },
-  strategyCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
-    gap: 12,
+    paddingBottom: 2,
   },
   strategyTop: {
     flexDirection: 'row',
@@ -442,16 +380,21 @@ const styles = StyleSheet.create({
     fontSize: 22,
     lineHeight: 26,
   },
-  statGrid: {
+  statStrip: {
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'stretch',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 10,
   },
   statCell: {
     flex: 1,
-    borderRadius: 12,
-    paddingVertical: 10,
     paddingHorizontal: 10,
-    gap: 2,
+    gap: 3,
+  },
+  statDivider: {
+    width: StyleSheet.hairlineWidth,
+    alignSelf: 'stretch',
   },
   statLabel: {
     fontFamily: 'Figtree',
@@ -460,14 +403,16 @@ const styles = StyleSheet.create({
   },
   statValue: {
     fontFamily: 'Figtree',
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
+    letterSpacing: -0.2,
   },
   metaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 16,
+    gap: 18,
+    paddingHorizontal: 4,
   },
   metaItem: { gap: 2 },
   metaLabel: {
@@ -478,18 +423,7 @@ const styles = StyleSheet.create({
   metaValue: {
     fontFamily: 'Figtree',
     fontSize: 13,
-  },
-  badgeValue: {
-    fontFamily: 'Figtree',
-    fontSize: 14,
-    fontWeight: '600',
     fontVariant: ['tabular-nums'],
-  },
-  bodyStrong: {
-    fontFamily: 'Figtree',
-    fontSize: 15,
-    fontWeight: '600',
-    lineHeight: 20,
   },
   caption: {
     fontFamily: 'Figtree',
@@ -503,6 +437,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
   },
+  strategyRowDivided: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 16,
+  },
   skeletonWrap: { gap: 12 },
+  skeletonStats: {
+    flexDirection: 'row',
+    gap: 10,
+  },
   flex: { flex: 1, minWidth: 0 },
 });

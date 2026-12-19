@@ -2,17 +2,18 @@ import { useRouter } from 'expo-router';
 import {
   ArrowLeft,
   Check,
+  ListFilter,
   Plus,
   RotateCcw,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react-native';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -23,11 +24,17 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { WatchlistAssetClass } from '@app/shared-types';
 import { ErrorState, Skeleton } from '@app/ui';
+import { paperTones } from '@app/ui/tokens';
 
 import { HeroHeadline } from '@/components/bento';
-import { CompanyLogo } from '@/components/daybook/CompanyLogo';
+import {
+  CompanyLogo,
+  IconSquircle,
+  Paper,
+  PressScale,
+} from '@/components/daybook';
 import { instrument } from '@/components/daybook/companies';
-import { useInk } from '@/components/daybook/style';
+import { useInk, useIsDark } from '@/components/daybook/style';
 import { MotionReveal } from '@/components/MotionReveal';
 import { useBrokerConnections } from '@/hooks/useBrokerConnections';
 import { useSymbolSearch } from '@/hooks/useSymbolSearch';
@@ -58,6 +65,8 @@ const ALPACA_DEFAULTS = [
 export default function WatchlistScreen() {
   const router = useRouter();
   const ink = useInk();
+  const dark = useIsDark();
+  const tones = paperTones[dark ? 'dark' : 'light'];
   const isDemo = useIsDemoSession();
 
   const { data: items, isLoading, isError, refetch } = useWatchlist();
@@ -110,7 +119,11 @@ export default function WatchlistScreen() {
       setError(`"${symbol}" isn't a valid US stock or ETF ticker.`);
       return;
     }
-    if (items?.some((item) => item.symbol === symbol && item.assetClass === assetClass)) {
+    if (
+      items?.some(
+        (item) => item.symbol === symbol && item.assetClass === assetClass,
+      )
+    ) {
       setError(`${symbol} is already on your ${assetClass} watchlist.`);
       return;
     }
@@ -171,10 +184,14 @@ export default function WatchlistScreen() {
     }
   };
 
-  const canSubmit = !isDemo && !addSymbol.isPending && !resetting && draft.trim().length > 0;
+  const canSubmit =
+    !isDemo && !addSymbol.isPending && !resetting && draft.trim().length > 0;
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.canvas, { backgroundColor: ink.bgCanvas }]}>
+    <SafeAreaView
+      edges={['top']}
+      style={[styles.canvas, { backgroundColor: ink.bgCanvas }]}
+    >
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -184,274 +201,427 @@ export default function WatchlistScreen() {
           contentContainerStyle={styles.page}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}
         >
-          {/* Header */}
-          <Pressable
+          {/* Back pill */}
+          <PressScale
+            haptic="selection"
+            scaleTo={0.96}
             onPress={() => goBack(router)}
             accessibilityRole="button"
             accessibilityLabel="Back"
-            style={({ pressed }) => [styles.back, { opacity: pressed ? 0.65 : 1 }]}
-          >
-            <ArrowLeft size={17} color={ink.textSecondary} />
-            <Text style={[styles.backLabel, { color: ink.textSecondary }]}>Back</Text>
-          </Pressable>
-
-          <View style={styles.headerBlock}>
-            <View style={styles.titleRow}>
-              <HeroHeadline>Watchlist</HeroHeadline>
-              <View
-                style={[
-                  styles.countPill,
-                  { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
-                ]}
-              >
-                <Text style={[styles.countText, { color: ink.textSecondary }]}>
-                  {list.length} / {MAX_SYMBOLS}
-                </Text>
-              </View>
-            </View>
-            <Text style={[styles.subtitle, { color: ink.textSecondary }]}>{subtitle}</Text>
-          </View>
-
-          {/* Always-accessible Add Symbol card (no overflow clipping for suggestions) */}
-          <View
+            containerStyle={styles.backContainer}
             style={[
-              styles.addCard,
+              styles.back,
               { backgroundColor: ink.bgTile, borderColor: ink.hairline },
             ]}
           >
-            <View style={styles.addHeader}>
-              <Text style={[styles.cardTitle, { color: ink.textPrimary }]}>Add symbol</Text>
-              <Text style={[styles.cardBadge, { color: ink.accentText }]}>Alpaca</Text>
-            </View>
+            <ArrowLeft size={17} color={ink.textSecondary} />
+            <Text style={[styles.backLabel, { color: ink.textSecondary }]}>
+              Back
+            </Text>
+          </PressScale>
 
-            {/* Equity / Option segmented selector */}
-            <View
-              style={[
-                styles.segmentTrack,
-                { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
-              ]}
-            >
-              {(['equity', 'option'] as WatchlistAssetClass[]).map((ac) => {
-                const active = assetClass === ac;
-                return (
-                  <Pressable
-                    key={ac}
-                    onPress={() => {
-                      setAssetClass(ac);
-                      setError(null);
-                    }}
-                    accessibilityRole="radio"
-                    accessibilityLabel={`Track new symbols as ${ac}`}
-                    accessibilityState={{ selected: active }}
+          {/* Header + Luminous Daybook Hero Banner */}
+          <MotionReveal delay={0}>
+            <View style={styles.headerBlock}>
+              <HeroHeadline>Watchlist</HeroHeadline>
+
+              <View
+                style={[styles.heroCard, { borderColor: tones.blue.border }]}
+              >
+                <Paper tone="blue" variant="waveA" />
+                <View pointerEvents="none" style={styles.heroWatermark}>
+                  <Sparkles
+                    size={92}
+                    color={tones.blue.ink}
+                    strokeWidth={1.25}
+                  />
+                </View>
+
+                <View style={styles.heroTopRow}>
+                  <View style={styles.heroEyebrowRow}>
+                    <View
+                      style={[
+                        styles.heroBadge,
+                        {
+                          backgroundColor: tones.blue.badgeBg,
+                          borderColor: tones.blue.border,
+                        },
+                      ]}
+                    >
+                      <ListFilter
+                        size={17}
+                        color={tones.blue.badgeInk}
+                        strokeWidth={2}
+                      />
+                    </View>
+                    <Text
+                      style={[
+                        styles.heroEyebrow,
+                        { color: tones.blue.badgeInk },
+                      ]}
+                    >
+                      Alpaca watchlist
+                    </Text>
+                  </View>
+
+                  <View
                     style={[
-                      styles.segment,
-                      active && styles.segmentActive,
-                      active && {
-                        backgroundColor: ink.bgTile,
-                        borderColor: ink.borderStrong,
+                      styles.countPill,
+                      {
+                        backgroundColor: tones.blue.badgeBg,
+                        borderColor: tones.blue.border,
                       },
                     ]}
                   >
                     <Text
                       style={[
-                        styles.segmentLabel,
-                        active ? styles.segmentLabelActive : styles.segmentLabelIdle,
-                        { color: active ? ink.textPrimary : ink.textSecondary },
+                        styles.countText,
+                        { color: tones.blue.badgeInk },
                       ]}
                     >
-                      {ac === 'equity' ? 'Stocks & ETFs' : 'Options'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {/* Input + Add button row */}
-            <View style={styles.inputRow}>
-              <View
-                style={[
-                  styles.inputWrap,
-                  {
-                    backgroundColor: ink.bgTileInset,
-                    borderColor: focused ? ink.accentPrimary : ink.hairline,
-                  },
-                ]}
-              >
-                <Search size={17} color={ink.textTertiary} />
-                <TextInput
-                  value={draft}
-                  editable={!isDemo && !addSymbol.isPending && !resetting}
-                  onFocus={() => {
-                    setFocused(true);
-                    if (draft.trim().length > 0) setShowSuggestions(true);
-                  }}
-                  onBlur={() => setFocused(false)}
-                  onChangeText={(text) => {
-                    setDraft(text);
-                    setError(null);
-                    setSavedSymbol(null);
-                    setShowSuggestions(text.trim().length > 0);
-                  }}
-                  onSubmitEditing={() => commitSymbol(draft)}
-                  autoCapitalize="characters"
-                  autoCorrect={false}
-                  spellCheck={false}
-                  returnKeyType="done"
-                  maxLength={32}
-                  placeholder="Ticker or company (e.g. NVDA)"
-                  placeholderTextColor={ink.textTertiary}
-                  accessibilityLabel="Enter ticker or company name to add to Alpaca watchlist"
-                  style={[styles.input, { color: ink.textPrimary }]}
-                />
-                {draft.length > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Clear symbol input"
-                    onPress={() => {
-                      setDraft('');
-                      setError(null);
-                      setShowSuggestions(false);
-                    }}
-                    style={styles.clearBtn}
-                  >
-                    <X size={16} color={ink.textTertiary} />
-                  </Pressable>
-                ) : null}
-              </View>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Add ${draft.trim().toUpperCase() || 'symbol'} to watchlist`}
-                accessibilityState={{ disabled: !canSubmit, busy: addSymbol.isPending }}
-                disabled={!canSubmit}
-                onPress={() => commitSymbol(draft)}
-                style={({ pressed }) => [
-                  styles.addBtn,
-                  {
-                    backgroundColor: ink.cta,
-                    opacity: !canSubmit ? 0.4 : pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                {addSymbol.isPending ? (
-                  <ActivityIndicator size="small" color={ink.ctaLabel} />
-                ) : (
-                  <Text style={[styles.addBtnLabel, { color: ink.ctaLabel }]}>Add</Text>
-                )}
-              </Pressable>
-            </View>
-
-            {/* Live Alpaca search suggestions (plain map, never nested FlatList) */}
-            {showSuggestions && draft.trim().length > 0 ? (
-              <View
-                style={[
-                  styles.suggestions,
-                  { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
-                ]}
-              >
-                {search.isLoading ? (
-                  <View style={styles.suggestionStatus}>
-                    <ActivityIndicator size="small" color={ink.textTertiary} />
-                    <Text style={[styles.caption, { color: ink.textSecondary }]}>
-                      Searching Alpaca symbols…
+                      {list.length} / {MAX_SYMBOLS}
                     </Text>
                   </View>
-                ) : hits.length > 0 ? (
-                  hits.map((hit, i) => {
-                    const alreadyAdded = items?.some(
-                      (item) => item.symbol === hit.symbol && item.assetClass === assetClass,
-                    );
-                    return (
-                      <Pressable
-                        key={hit.symbol}
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          alreadyAdded
-                            ? `${hit.symbol} already on watchlist`
-                            : `Add ${hit.symbol}, ${hit.name}`
-                        }
-                        disabled={alreadyAdded || addSymbol.isPending}
-                        onPress={() => commitSymbol(hit.symbol)}
-                        style={({ pressed }) => [
-                          styles.suggestionRow,
-                          i > 0 && {
-                            borderTopWidth: StyleSheet.hairlineWidth,
-                            borderTopColor: ink.hairline,
-                          },
+                </View>
+
+                <Text style={[styles.heroTitle, { color: tones.blue.ink }]}>
+                  {list.length === 0 ? 'Default universe' : 'Your universe'}
+                </Text>
+                <Text style={[styles.heroSub, { color: tones.blue.muted }]}>
+                  {subtitle}
+                </Text>
+              </View>
+            </View>
+          </MotionReveal>
+
+          {/* Always-accessible Add Symbol card (no overflow clipping for suggestions) */}
+          <MotionReveal delay={50}>
+            <View
+              style={[
+                styles.addCard,
+                { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+              ]}
+            >
+              <View style={styles.addHeader}>
+                <View style={styles.addHeaderLeft}>
+                  <IconSquircle
+                    icon={Search}
+                    color={tones.lavender.badgeInk}
+                    bg={tones.lavender.start}
+                    borderColor={tones.lavender.border}
+                    size={36}
+                    iconSize={17}
+                    radius={11}
+                  />
+                  <Text style={[styles.cardTitle, { color: ink.textPrimary }]}>
+                    Add symbol
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.cardBadgePill,
+                    {
+                      backgroundColor: tones.blue.start,
+                      borderColor: tones.blue.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.cardBadge,
+                      { color: tones.blue.badgeInk },
+                    ]}
+                  >
+                    Alpaca
+                  </Text>
+                </View>
+              </View>
+
+              {/* Equity / Option segmented selector (keeps exact radio accessibility labels) */}
+              <View
+                style={[
+                  styles.segmentTrack,
+                  {
+                    backgroundColor: ink.bgTileInset,
+                    borderColor: ink.hairline,
+                  },
+                ]}
+              >
+                {(['equity', 'option'] as WatchlistAssetClass[]).map((ac) => {
+                  const active = assetClass === ac;
+                  return (
+                    <PressScale
+                      key={ac}
+                      haptic="selection"
+                      scaleTo={0.97}
+                      onPress={() => {
+                        setAssetClass(ac);
+                        setError(null);
+                      }}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`Track new symbols as ${ac}`}
+                      accessibilityState={{ selected: active }}
+                      containerStyle={styles.flex}
+                      style={[
+                        styles.segment,
+                        active && styles.segmentActive,
+                        active && {
+                          backgroundColor: ink.bgTile,
+                          borderColor: ink.borderStrong,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.segmentLabel,
+                          active
+                            ? styles.segmentLabelActive
+                            : styles.segmentLabelIdle,
                           {
-                            opacity: alreadyAdded ? 0.55 : pressed ? 0.72 : 1,
+                            color: active ? ink.textPrimary : ink.textSecondary,
                           },
                         ]}
                       >
-                        <CompanyLogo size={30} symbol={hit.symbol} />
-                        <View style={styles.flex}>
-                          <Text style={[styles.symbolText, { color: ink.textPrimary }]}>
-                            {hit.symbol}
-                          </Text>
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.caption, { color: ink.textSecondary }]}
-                          >
-                            {hit.name}
-                          </Text>
-                        </View>
-                        {alreadyAdded ? (
-                          <Check size={16} color={ink.mint} />
-                        ) : (
-                          <Plus size={16} color={ink.accentPrimary} />
-                        )}
-                      </Pressable>
-                    );
-                  })
-                ) : (
-                  <View style={styles.suggestionStatus}>
-                    <Text style={[styles.caption, { color: ink.textSecondary }]}>
-                      No matches — tap Add to try “{draft.trim().toUpperCase()}” directly.
-                    </Text>
-                  </View>
-                )}
+                        {ac === 'equity' ? 'Stocks & ETFs' : 'Options'}
+                      </Text>
+                    </PressScale>
+                  );
+                })}
               </View>
-            ) : null}
 
-            {/* Demo / Error / Success feedback */}
-            {isDemo ? (
-              <View style={[styles.banner, { backgroundColor: ink.warningSubtle }]}>
-                <Text style={[styles.bannerText, { color: ink.warning }]}>
-                  {DEMO_DISABLED_REASON}
-                </Text>
-              </View>
-            ) : null}
-
-            {error ? (
-              <View
-                accessibilityLiveRegion="polite"
-                style={[styles.banner, { backgroundColor: ink.roseSubtle }]}
-              >
-                <Text style={[styles.bannerText, { color: ink.rose }]}>{error}</Text>
-              </View>
-            ) : null}
-
-            {savedSymbol ? (
-              <MotionReveal key={savedId ?? savedSymbol}>
+              {/* Input + Navy pill CTA row */}
+              <View style={styles.inputRow}>
                 <View
-                  accessibilityLiveRegion="polite"
-                  style={[styles.banner, styles.bannerRow, { backgroundColor: ink.mintSubtle }]}
+                  style={[
+                    styles.inputWrap,
+                    {
+                      backgroundColor: ink.bgTileInset,
+                      borderColor: focused ? ink.accentPrimary : ink.hairline,
+                    },
+                  ]}
                 >
-                  <Check size={15} color={ink.mint} />
-                  <Text style={[styles.bannerText, { color: ink.mint }]}>
-                    {savedSymbol} added to your Alpaca watchlist
+                  <Search size={17} color={ink.textTertiary} />
+                  <TextInput
+                    value={draft}
+                    editable={!isDemo && !addSymbol.isPending && !resetting}
+                    onFocus={() => {
+                      setFocused(true);
+                      if (draft.trim().length > 0) setShowSuggestions(true);
+                    }}
+                    onBlur={() => setFocused(false)}
+                    onChangeText={(text) => {
+                      setDraft(text);
+                      setError(null);
+                      setSavedSymbol(null);
+                      setShowSuggestions(text.trim().length > 0);
+                    }}
+                    onSubmitEditing={() => commitSymbol(draft)}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    spellCheck={false}
+                    returnKeyType="done"
+                    maxLength={32}
+                    placeholder="Ticker or company (e.g. NVDA)"
+                    placeholderTextColor={ink.textTertiary}
+                    accessibilityLabel="Enter ticker or company name to add to Alpaca watchlist"
+                    style={[styles.input, { color: ink.textPrimary }]}
+                  />
+                  {draft.length > 0 ? (
+                    <PressScale
+                      haptic="selection"
+                      scaleTo={0.9}
+                      accessibilityRole="button"
+                      accessibilityLabel="Clear symbol input"
+                      onPress={() => {
+                        setDraft('');
+                        setError(null);
+                        setShowSuggestions(false);
+                      }}
+                      style={styles.clearBtn}
+                    >
+                      <X size={16} color={ink.textTertiary} />
+                    </PressScale>
+                  ) : null}
+                </View>
+
+                <PressScale
+                  haptic="medium"
+                  scaleTo={0.96}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add ${draft.trim().toUpperCase() || 'symbol'} to watchlist`}
+                  accessibilityState={{
+                    disabled: !canSubmit,
+                    busy: addSymbol.isPending,
+                  }}
+                  disabled={!canSubmit}
+                  onPress={() => commitSymbol(draft)}
+                  containerStyle={styles.shrink0}
+                  style={[
+                    styles.addBtn,
+                    !canSubmit && styles.op40,
+                    { backgroundColor: ink.cta },
+                  ]}
+                >
+                  {addSymbol.isPending ? (
+                    <ActivityIndicator size="small" color={ink.ctaLabel} />
+                  ) : (
+                    <Text style={[styles.addBtnLabel, { color: ink.ctaLabel }]}>
+                      Add
+                    </Text>
+                  )}
+                </PressScale>
+              </View>
+
+              {/* Live Alpaca search suggestions (plain map, never nested FlatList) */}
+              {showSuggestions && draft.trim().length > 0 ? (
+                <View
+                  style={[
+                    styles.suggestions,
+                    {
+                      backgroundColor: ink.bgTileInset,
+                      borderColor: ink.hairline,
+                    },
+                  ]}
+                >
+                  {search.isLoading ? (
+                    <View style={styles.suggestionStatus}>
+                      <ActivityIndicator
+                        size="small"
+                        color={ink.textTertiary}
+                      />
+                      <Text
+                        style={[styles.caption, { color: ink.textSecondary }]}
+                      >
+                        Searching Alpaca symbols…
+                      </Text>
+                    </View>
+                  ) : hits.length > 0 ? (
+                    hits.map((hit, i) => {
+                      const alreadyAdded = items?.some(
+                        (item) =>
+                          item.symbol === hit.symbol &&
+                          item.assetClass === assetClass,
+                      );
+                      return (
+                        <Fragment key={hit.symbol}>
+                          {i > 0 ? (
+                            <View
+                              style={[
+                                styles.suggestionDivider,
+                                { backgroundColor: ink.hairline },
+                              ]}
+                            />
+                          ) : null}
+                          <PressScale
+                            haptic="selection"
+                            scaleTo={0.985}
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              alreadyAdded
+                                ? `${hit.symbol} already on watchlist`
+                                : `Add ${hit.symbol}, ${hit.name}`
+                            }
+                            disabled={alreadyAdded || addSymbol.isPending}
+                            onPress={() => commitSymbol(hit.symbol)}
+                            style={[
+                              styles.suggestionRow,
+                              alreadyAdded && styles.op55,
+                            ]}
+                          >
+                            <CompanyLogo size={32} symbol={hit.symbol} />
+                            <View style={styles.flex}>
+                              <Text
+                                style={[
+                                  styles.symbolText,
+                                  { color: ink.textPrimary },
+                                ]}
+                              >
+                                {hit.symbol}
+                              </Text>
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.caption,
+                                  { color: ink.textSecondary },
+                                ]}
+                              >
+                                {hit.name}
+                              </Text>
+                            </View>
+                            {alreadyAdded ? (
+                              <Check size={16} color={ink.mint} />
+                            ) : (
+                              <Plus size={16} color={ink.accentPrimary} />
+                            )}
+                          </PressScale>
+                        </Fragment>
+                      );
+                    })
+                  ) : (
+                    <View style={styles.suggestionStatus}>
+                      <Text
+                        style={[styles.caption, { color: ink.textSecondary }]}
+                      >
+                        No matches — tap Add to try “
+                        {draft.trim().toUpperCase()}” directly.
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              ) : null}
+
+              {/* Demo / Error / Success feedback */}
+              {isDemo ? (
+                <View
+                  style={[
+                    styles.banner,
+                    { backgroundColor: ink.warningSubtle },
+                  ]}
+                >
+                  <Text style={[styles.bannerText, { color: ink.warning }]}>
+                    {DEMO_DISABLED_REASON}
                   </Text>
                 </View>
-              </MotionReveal>
-            ) : null}
+              ) : null}
 
-            <Text style={[styles.footnote, { color: ink.textTertiary }]}>
-              {assetClass === 'option'
-                ? 'Enter the underlying ticker for long calls and puts. Availability depends on your Alpaca account.'
-                : 'Search by ticker or company name, or enter an exact US ticker and tap Add.'}
-            </Text>
-          </View>
+              {error ? (
+                <View
+                  accessibilityLiveRegion="polite"
+                  style={[styles.banner, { backgroundColor: ink.roseSubtle }]}
+                >
+                  <Text style={[styles.bannerText, { color: ink.rose }]}>
+                    {error}
+                  </Text>
+                </View>
+              ) : null}
+
+              {savedSymbol ? (
+                <MotionReveal key={savedId ?? savedSymbol}>
+                  <View
+                    accessibilityLiveRegion="polite"
+                    style={[
+                      styles.banner,
+                      styles.bannerRow,
+                      { backgroundColor: ink.mintSubtle },
+                    ]}
+                  >
+                    <Check size={15} color={ink.mint} />
+                    <Text style={[styles.bannerText, { color: ink.mint }]}>
+                      {savedSymbol} added to your Alpaca watchlist
+                    </Text>
+                  </View>
+                </MotionReveal>
+              ) : null}
+
+              <Text style={[styles.footnote, { color: ink.textTertiary }]}>
+                {assetClass === 'option'
+                  ? 'Enter the underlying ticker for long calls and puts. Availability depends on your Alpaca account.'
+                  : 'Search by ticker or company name, or enter an exact US ticker and tap Add.'}
+              </Text>
+            </View>
+          </MotionReveal>
 
           {/* Watched list */}
           {isLoading ? (
@@ -481,210 +651,280 @@ export default function WatchlistScreen() {
               />
             </View>
           ) : list.length === 0 ? (
-            <View
-              style={[
-                styles.groupCard,
-                styles.pad,
-                { backgroundColor: ink.bgTile, borderColor: ink.hairline },
-              ]}
-            >
-              <Text style={[styles.cardTitle, { color: ink.textPrimary }]}>
-                Using Alpaca defaults
-              </Text>
-              <Text style={[styles.subtitle, { color: ink.textSecondary }]}>
-                Your custom list is empty, so the agent currently watches these 10 US stocks &amp;
-                ETFs. Tap any symbol below to customize your list.
-              </Text>
-              <View style={styles.chipWrap}>
-                {ALPACA_DEFAULTS.map((sym) => (
-                  <Pressable
-                    key={sym}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Add ${sym} to watchlist`}
-                    disabled={isDemo || addSymbol.isPending}
-                    onPress={() => commitSymbol(sym)}
-                    style={({ pressed }) => [
-                      styles.defaultChip,
-                      {
-                        backgroundColor: ink.bgTileInset,
-                        borderColor: ink.hairline,
-                        opacity: isDemo || addSymbol.isPending ? 0.5 : pressed ? 0.72 : 1,
-                      },
-                    ]}
-                  >
-                    <Plus size={13} color={ink.accentPrimary} />
-                    <Text style={[styles.defaultChipLabel, { color: ink.textPrimary }]}>{sym}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          ) : (
-            <View style={styles.listSection}>
-              <View style={styles.listHeaderRow}>
-                <Text style={[styles.sectionLabel, { color: ink.textTertiary }]}>
-                  Tracking ({list.length})
-                </Text>
-                {!isDemo && !confirmReset ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Reset to Alpaca default symbols"
-                    onPress={() => setConfirmReset(true)}
-                    style={({ pressed }) => [
-                      styles.resetLink,
-                      { opacity: pressed ? 0.65 : 1 },
-                    ]}
-                  >
-                    <RotateCcw size={13} color={ink.textSecondary} />
-                    <Text style={[styles.resetLinkText, { color: ink.textSecondary }]}>
-                      Reset to Alpaca defaults
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-
-              {confirmReset ? (
-                <View
-                  style={[
-                    styles.confirmCard,
-                    { backgroundColor: ink.bgTile, borderColor: ink.hairline },
-                  ]}
-                >
-                  <Text style={[styles.caption, { color: ink.textSecondary }]}>
-                    Remove your {list.length} custom {list.length === 1 ? 'symbol' : 'symbols'} and
-                    return to Alpaca’s 10 defaults ({ALPACA_DEFAULTS.slice(0, 4).join(', ')}…)?
-                  </Text>
-                  <View style={styles.confirmActions}>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={resetting}
-                      onPress={() => setConfirmReset(false)}
-                      style={({ pressed }) => [
-                        styles.confirmBtn,
-                        {
-                          backgroundColor: ink.bgTileInset,
-                          borderColor: ink.hairline,
-                          opacity: pressed ? 0.75 : 1,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.confirmBtnLabel, { color: ink.textPrimary }]}>
-                        Cancel
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={resetting}
-                      onPress={() => void handleResetDefaults()}
-                      style={({ pressed }) => [
-                        styles.confirmBtn,
-                        {
-                          backgroundColor: ink.roseSubtle,
-                          borderColor: ink.rose,
-                          opacity: resetting ? 0.6 : pressed ? 0.8 : 1,
-                        },
-                      ]}
-                    >
-                      {resetting ? (
-                        <ActivityIndicator size="small" color={ink.rose} />
-                      ) : (
-                        <Text style={[styles.confirmBtnLabel, { color: ink.rose }]}>
-                          Reset list
-                        </Text>
-                      )}
-                    </Pressable>
-                  </View>
-                </View>
-              ) : null}
-
-              {removeError ? (
-                <View
-                  accessibilityLiveRegion="polite"
-                  style={[styles.banner, { backgroundColor: ink.roseSubtle }]}
-                >
-                  <Text style={[styles.bannerText, { color: ink.rose }]}>{removeError}</Text>
-                </View>
-              ) : null}
-
+            <MotionReveal delay={100}>
               <View
                 style={[
                   styles.groupCard,
+                  styles.pad,
                   { backgroundColor: ink.bgTile, borderColor: ink.hairline },
                 ]}
               >
-                {list.map((item, i) => {
-                  const companyName = instrument(item.symbol).company?.name;
-                  const removing =
-                    removeSymbol.isPending && removeSymbol.variables === item.symbol;
-                  return (
-                    <MotionReveal key={item.id} animate={item.id === savedId}>
-                      <View
+                <Text style={[styles.cardTitle, { color: ink.textPrimary }]}>
+                  Using Alpaca defaults
+                </Text>
+                <Text style={[styles.subtitle, { color: ink.textSecondary }]}>
+                  Your custom list is empty, so the agent currently watches
+                  these 10 US stocks &amp; ETFs. Tap any symbol below to
+                  customize your list.
+                </Text>
+                <View style={styles.chipWrap}>
+                  {ALPACA_DEFAULTS.map((sym) => (
+                    <PressScale
+                      key={sym}
+                      haptic="selection"
+                      scaleTo={0.95}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Add ${sym} to watchlist`}
+                      disabled={isDemo || addSymbol.isPending}
+                      onPress={() => commitSymbol(sym)}
+                      style={[
+                        styles.defaultChip,
+                        (isDemo || addSymbol.isPending) && styles.op50,
+                        {
+                          backgroundColor: tones.blue.start,
+                          borderColor: tones.blue.border,
+                        },
+                      ]}
+                    >
+                      <Plus size={14} color={tones.blue.badgeInk} />
+                      <Text
                         style={[
-                          styles.symbolRow,
-                          i > 0 && {
-                            borderTopWidth: StyleSheet.hairlineWidth,
-                            borderTopColor: ink.hairline,
+                          styles.defaultChipLabel,
+                          { color: tones.blue.ink },
+                        ]}
+                      >
+                        {sym}
+                      </Text>
+                    </PressScale>
+                  ))}
+                </View>
+              </View>
+            </MotionReveal>
+          ) : (
+            <MotionReveal delay={100}>
+              <View style={styles.listSection}>
+                <View style={styles.listHeaderRow}>
+                  <Text
+                    style={[styles.sectionLabel, { color: ink.textTertiary }]}
+                  >
+                    Tracking ({list.length})
+                  </Text>
+                  {!isDemo && !confirmReset ? (
+                    <PressScale
+                      haptic="selection"
+                      scaleTo={0.96}
+                      accessibilityRole="button"
+                      accessibilityLabel="Reset to Alpaca default symbols"
+                      onPress={() => setConfirmReset(true)}
+                      style={styles.resetLink}
+                    >
+                      <RotateCcw size={13} color={ink.textSecondary} />
+                      <Text
+                        style={[
+                          styles.resetLinkText,
+                          { color: ink.textSecondary },
+                        ]}
+                      >
+                        Reset to Alpaca defaults
+                      </Text>
+                    </PressScale>
+                  ) : null}
+                </View>
+
+                {confirmReset ? (
+                  <View
+                    style={[
+                      styles.confirmCard,
+                      {
+                        backgroundColor: ink.bgTile,
+                        borderColor: ink.hairline,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.caption, { color: ink.textSecondary }]}
+                    >
+                      Remove your {list.length} custom{' '}
+                      {list.length === 1 ? 'symbol' : 'symbols'} and return to
+                      Alpaca’s 10 defaults ({ALPACA_DEFAULTS.slice(0, 4).join(', ')}
+                      …)?
+                    </Text>
+                    <View style={styles.confirmActions}>
+                      <PressScale
+                        haptic="selection"
+                        scaleTo={0.97}
+                        accessibilityRole="button"
+                        disabled={resetting}
+                        onPress={() => setConfirmReset(false)}
+                        containerStyle={styles.flex}
+                        style={[
+                          styles.confirmBtn,
+                          {
+                            backgroundColor: ink.bgTileInset,
+                            borderColor: ink.hairline,
                           },
                         ]}
                       >
-                        <CompanyLogo symbol={item.symbol} size={38} />
-                        <View style={styles.flex}>
-                          <View style={styles.symbolTop}>
-                            <Text style={[styles.symbolText, { color: ink.textPrimary }]}>
-                              {item.symbol}
-                            </Text>
-                            <View
-                              style={[
-                                styles.classPill,
-                                { backgroundColor: ink.bgTileInset },
-                              ]}
-                            >
-                              <Text
-                                style={[styles.classPillText, { color: ink.textSecondary }]}
-                              >
-                                {item.assetClass === 'option' ? 'Option' : 'Equity'}
-                              </Text>
-                            </View>
-                          </View>
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.caption, { color: ink.textSecondary }]}
-                          >
-                            {companyName ?? 'Alpaca US symbol'}
-                          </Text>
-                        </View>
-
-                        {removing ? (
-                          <View style={styles.removeBtn}>
-                            <ActivityIndicator
-                              size="small"
-                              color={ink.textTertiary}
-                              accessibilityLabel={`Removing ${item.symbol}`}
-                            />
-                          </View>
+                        <Text
+                          style={[
+                            styles.confirmBtnLabel,
+                            { color: ink.textPrimary },
+                          ]}
+                        >
+                          Cancel
+                        </Text>
+                      </PressScale>
+                      <PressScale
+                        haptic="medium"
+                        scaleTo={0.97}
+                        accessibilityRole="button"
+                        disabled={resetting}
+                        onPress={() => void handleResetDefaults()}
+                        containerStyle={styles.flex}
+                        style={[
+                          styles.confirmBtn,
+                          resetting && styles.op60,
+                          {
+                            backgroundColor: ink.roseSubtle,
+                            borderColor: ink.rose,
+                          },
+                        ]}
+                      >
+                        {resetting ? (
+                          <ActivityIndicator size="small" color={ink.rose} />
                         ) : (
-                          <Pressable
-                            disabled={isDemo || resetting}
-                            onPress={() => handleRemove(item.symbol)}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Remove ${item.symbol} from the watchlist`}
-                            style={({ pressed }) => [
-                              styles.removeBtn,
-                              {
-                                backgroundColor: pressed ? ink.roseSubtle : ink.bgTileInset,
-                                borderColor: ink.hairline,
-                                opacity: isDemo || resetting ? 0.45 : 1,
-                              },
+                          <Text
+                            style={[
+                              styles.confirmBtnLabel,
+                              { color: ink.rose },
                             ]}
                           >
-                            <X size={16} color={ink.textSecondary} />
-                          </Pressable>
+                            Reset list
+                          </Text>
                         )}
-                      </View>
-                    </MotionReveal>
-                  );
-                })}
+                      </PressScale>
+                    </View>
+                  </View>
+                ) : null}
+
+                {removeError ? (
+                  <View
+                    accessibilityLiveRegion="polite"
+                    style={[styles.banner, { backgroundColor: ink.roseSubtle }]}
+                  >
+                    <Text style={[styles.bannerText, { color: ink.rose }]}>
+                      {removeError}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View
+                  style={[
+                    styles.groupCard,
+                    { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+                  ]}
+                >
+                  {list.map((item, i) => {
+                    const companyName = instrument(item.symbol).company?.name;
+                    const removing =
+                      removeSymbol.isPending &&
+                      removeSymbol.variables === item.symbol;
+                    const badgeTone =
+                      item.assetClass === 'option'
+                        ? tones.lavender
+                        : tones.blue;
+                    return (
+                      <Fragment key={item.id}>
+                        {i > 0 ? (
+                          <View
+                            style={[
+                              styles.rowDivider,
+                              { backgroundColor: ink.hairline },
+                            ]}
+                          />
+                        ) : null}
+                        <MotionReveal animate={item.id === savedId}>
+                          <View style={styles.symbolRow}>
+                            <CompanyLogo symbol={item.symbol} size={40} />
+                            <View style={styles.flex}>
+                              <View style={styles.symbolTop}>
+                                <Text
+                                  style={[
+                                    styles.symbolText,
+                                    { color: ink.textPrimary },
+                                  ]}
+                                >
+                                  {item.symbol}
+                                </Text>
+                                <View
+                                  style={[
+                                    styles.classPill,
+                                    {
+                                      backgroundColor: badgeTone.start,
+                                      borderColor: badgeTone.border,
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.classPillText,
+                                      { color: badgeTone.badgeInk },
+                                    ]}
+                                  >
+                                    {item.assetClass === 'option'
+                                      ? 'Option'
+                                      : 'Equity'}
+                                  </Text>
+                                </View>
+                              </View>
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.caption,
+                                  { color: ink.textSecondary },
+                                ]}
+                              >
+                                {companyName ?? 'Alpaca US symbol'}
+                              </Text>
+                            </View>
+
+                            {removing ? (
+                              <View style={styles.removeBtn}>
+                                <ActivityIndicator
+                                  size="small"
+                                  color={ink.textTertiary}
+                                  accessibilityLabel={`Removing ${item.symbol}`}
+                                />
+                              </View>
+                            ) : (
+                              <PressScale
+                                haptic="selection"
+                                scaleTo={0.92}
+                                disabled={isDemo || resetting}
+                                onPress={() => handleRemove(item.symbol)}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Remove ${item.symbol} from the watchlist`}
+                                containerStyle={styles.shrink0}
+                                style={[
+                                  styles.removeBtn,
+                                  (isDemo || resetting) && styles.op45,
+                                  {
+                                    backgroundColor: ink.bgTileInset,
+                                    borderColor: ink.hairline,
+                                  },
+                                ]}
+                              >
+                                <X size={16} color={ink.textSecondary} />
+                              </PressScale>
+                            )}
+                          </View>
+                        </MotionReveal>
+                      </Fragment>
+                    );
+                  })}
+                </View>
               </View>
-            </View>
+            </MotionReveal>
           )}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -695,19 +935,24 @@ export default function WatchlistScreen() {
 const styles = StyleSheet.create({
   canvas: { flex: 1 },
   flex: { flex: 1, minWidth: 0 },
+  shrink0: { flexShrink: 0 },
   page: {
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
     paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 72,
-    gap: 16,
+    paddingTop: 12,
+    paddingBottom: 120,
+    gap: 18,
+  },
+  backContainer: {
+    alignSelf: 'flex-start',
   },
   back: {
-    alignSelf: 'flex-start',
     minHeight: 44,
-    paddingRight: 12,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -717,18 +962,66 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '500',
   },
-  headerBlock: { gap: 4 },
-  titleRow: {
+  headerBlock: {
+    gap: 16,
+  },
+  heroCard: {
+    overflow: 'hidden',
+    position: 'relative',
+    borderRadius: 24,
+    borderWidth: 1,
+    padding: 20,
+    gap: 8,
+  },
+  heroWatermark: {
+    position: 'absolute',
+    right: -14,
+    bottom: -18,
+    opacity: 0.08,
+  },
+  heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
+  },
+  heroEyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  heroBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroEyebrow: {
+    fontFamily: 'Figtree',
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  heroTitle: {
+    fontFamily: 'Newsreader',
+    fontSize: 27,
+    lineHeight: 33,
+    letterSpacing: -0.6,
+  },
+  heroSub: {
+    fontFamily: 'Figtree',
+    fontSize: 14,
+    lineHeight: 20,
+    maxWidth: '88%',
   },
   countPill: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: 999,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   countText: {
     fontFamily: 'Figtree',
@@ -744,18 +1037,30 @@ const styles = StyleSheet.create({
   addCard: {
     borderRadius: 22,
     borderWidth: 1,
-    padding: 16,
-    gap: 12,
+    padding: 18,
+    gap: 14,
   },
   addHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
+  },
+  addHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   cardTitle: {
     fontFamily: 'Figtree',
     fontSize: 16,
     fontWeight: '600',
+  },
+  cardBadgePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   cardBadge: {
     fontFamily: 'Figtree',
@@ -764,18 +1069,17 @@ const styles = StyleSheet.create({
   },
   segmentTrack: {
     flexDirection: 'row',
-    borderRadius: 12,
+    borderRadius: 999,
     borderWidth: 1,
-    padding: 3,
+    padding: 4,
     gap: 4,
   },
   segment: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 9,
+    minHeight: 42,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
   },
   segmentActive: {
     borderWidth: 1,
@@ -793,15 +1097,16 @@ const styles = StyleSheet.create({
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   inputWrap: {
     flex: 1,
+    minWidth: 0,
     minHeight: 48,
-    borderRadius: 14,
+    borderRadius: 999,
     borderWidth: 1,
-    paddingLeft: 12,
-    paddingRight: 4,
+    paddingLeft: 16,
+    paddingRight: 6,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -817,18 +1122,19 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   clearBtn: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
   addBtn: {
     minHeight: 48,
-    minWidth: 78,
-    borderRadius: 14,
+    minWidth: 84,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
   },
   addBtnLabel: {
     fontFamily: 'Figtree',
@@ -836,35 +1142,39 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   suggestions: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
   },
   suggestionRow: {
-    minHeight: 52,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    minHeight: 56,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
+  },
+  suggestionDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 58,
   },
   suggestionStatus: {
-    minHeight: 44,
-    paddingHorizontal: 12,
+    minHeight: 46,
+    paddingHorizontal: 14,
     paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
   banner: {
-    borderRadius: 12,
-    paddingHorizontal: 12,
+    borderRadius: 14,
+    paddingHorizontal: 14,
     paddingVertical: 10,
   },
   bannerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   bannerText: {
     fontFamily: 'Figtree',
@@ -877,12 +1187,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
   },
-  listSection: { gap: 8 },
+  listSection: { gap: 10 },
   listHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 4,
+    paddingHorizontal: 6,
     gap: 8,
   },
   sectionLabel: {
@@ -897,7 +1207,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 4,
+    paddingHorizontal: 6,
   },
   resetLinkText: {
     fontFamily: 'Figtree',
@@ -905,22 +1215,22 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   confirmCard: {
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
     padding: 14,
-    gap: 10,
+    gap: 12,
   },
   confirmActions: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
   },
   confirmBtn: {
-    flex: 1,
     minHeight: 44,
-    borderRadius: 12,
+    borderRadius: 999,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 14,
   },
   confirmBtnLabel: {
     fontFamily: 'Figtree',
@@ -928,12 +1238,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   groupCard: {
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
     overflow: 'hidden',
   },
   pad: {
-    padding: 16,
+    padding: 18,
     gap: 12,
   },
   chipWrap: {
@@ -944,12 +1254,12 @@ const styles = StyleSheet.create({
   },
   defaultChip: {
     minHeight: 44,
-    paddingHorizontal: 14,
+    paddingHorizontal: 15,
     borderRadius: 999,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
   },
   defaultChipLabel: {
     fontFamily: 'Figtree',
@@ -958,12 +1268,16 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   symbolRow: {
-    minHeight: 64,
+    minHeight: 68,
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
+  },
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 70,
   },
   symbolTop: {
     flexDirection: 'row',
@@ -977,9 +1291,10 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   classPill: {
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   classPillText: {
     fontFamily: 'Figtree',
@@ -990,9 +1305,15 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  op40: { opacity: 0.4 },
+  op45: { opacity: 0.45 },
+  op50: { opacity: 0.5 },
+  op55: { opacity: 0.55 },
+  op60: { opacity: 0.6 },
   caption: {
     fontFamily: 'Figtree',
     fontSize: 13,

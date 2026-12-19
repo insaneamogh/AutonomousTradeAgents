@@ -1,16 +1,17 @@
-import { StyleSheet } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { Animated, Pressable, Text, View } from 'react-native';
 import { ArrowUpRight, Bell, ChevronDown, ChevronUp } from 'lucide-react-native';
+import { useState } from 'react';
+import { Animated, StyleSheet, Text, View } from 'react-native';
+
 import { request } from '@/lib/api';
-import { useIsDemoSession } from '@/lib/demoSession';
-import { useAuthStore } from '@/stores/authStore';
-import { signedMoney } from '@/lib/format';
 import { decisionText } from '@/lib/decisionText';
-import { Tile, TileLabel } from '../bento';
+import { useIsDemoSession } from '@/lib/demoSession';
+import { signedMoney } from '@/lib/format';
+import { useAuthStore } from '@/stores/authStore';
+
 import { CompanyLogo } from './CompanyLogo';
+import { PressScale } from './MotionPrimitives';
 import { type, useInk, useReveal } from './style';
 
 interface Exit {
@@ -37,54 +38,62 @@ export function ExitNotices() {
     retry: false,
   });
   if (!user || demo || !Array.isArray(data) || !data.length) return null;
+
   return (
-    <Tile className="gap-1 py-2">
-      <View style={type.row}>
-        <TileLabel>Recent exits · Paper</TileLabel>
-        <Pressable
+    <View style={styles.wrap}>
+      <View style={styles.header}>
+        <Text style={[styles.eyebrow, { color: ink.textTertiary }]}>RECENT EXITS · PAPER</Text>
+        <PressScale
           accessibilityRole="button"
           accessibilityLabel="Manage exit alerts"
-          style={[type.button, styles.alerts]}
+          haptic="light"
+          style={styles.alerts}
           onPress={() => router.push('/settings/notifications')}
         >
-          <Bell size={16} color={ink.accentText} />
-          <Text style={[type.label, { color: ink.accentText }]}>Alerts</Text>
-        </Pressable>
+          <Bell size={14} color={ink.accentText} />
+          <Text style={[styles.alertsText, { color: ink.accentText }]}>Alerts</Text>
+        </PressScale>
       </View>
-      {data.map((item) => {
+
+      {data.map((item, idx) => {
         const expanded = open === item.id;
         const Icon = expanded ? ChevronUp : ChevronDown;
         const closedDate = item.closedAt ? new Date(item.closedAt) : null;
         const validDate = closedDate && !Number.isNaN(closedDate.getTime()) ? closedDate : null;
         return (
-          <View key={item.id} style={[styles.exit, { borderColor: ink.hairline }]}>
-            <Pressable
+          <View
+            key={item.id}
+            style={
+              idx > 0
+                ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ink.hairline }
+                : undefined
+            }
+          >
+            <PressScale
               accessibilityRole="button"
               accessibilityState={{ expanded }}
+              haptic="selection"
+              scaleTo={0.985}
               onPress={() => show(expanded ? '' : item.id)}
-              style={({ pressed }) => [
-                type.row,
-                { paddingVertical: 12, opacity: pressed ? 0.7 : 1 },
-              ]}
+              style={styles.exitRow}
             >
               <CompanyLogo symbol={item.symbol} size={36} />
               <View style={styles.identity}>
-                <Text style={[type.body, styles.symbol, { color: ink.textPrimary }]}>
-                  {item.symbol}
+                <Text style={[styles.symbol, { color: ink.textPrimary }]}>{item.symbol}</Text>
+                <Text style={[styles.exitKind, { color: ink.textSecondary }]} numberOfLines={1}>
+                  {item.exit}
                 </Text>
-                <Text style={[type.label, { color: ink.textSecondary }]}>{item.exit}</Text>
               </View>
               <View style={styles.amount}>
                 <Text
                   style={[
-                    type.number,
                     styles.value,
                     { color: item.pnl < 0 ? ink.rose : item.pnl > 0 ? ink.mint : ink.textPrimary },
                   ]}
                 >
                   {signedMoney(item.pnl, 'USD', 2)}
                 </Text>
-                <Text style={[type.label, styles.date, { color: ink.textTertiary }]}>
+                <Text style={[styles.date, { color: ink.textTertiary }]}>
                   {validDate
                     ? validDate.toLocaleDateString(undefined, {
                         month: 'short',
@@ -93,9 +102,10 @@ export function ExitNotices() {
                     : '—'}
                 </Text>
               </View>
-              <Icon size={16} color={ink.textSecondary} />
-            </Pressable>
-            {expanded && (
+              <Icon size={16} color={ink.textTertiary} />
+            </PressScale>
+
+            {expanded ? (
               <Animated.View
                 style={[
                   styles.details,
@@ -112,40 +122,127 @@ export function ExitNotices() {
                   },
                 ]}
               >
-                <TileLabel>Entry signal</TileLabel>
+                <Text style={[styles.detailLabel, { color: ink.textTertiary }]}>ENTRY SIGNAL</Text>
                 <Text style={[type.body, { color: ink.textPrimary }]}>
                   {decisionText(item.signal)}
                 </Text>
-                <Text style={[type.label, { color: ink.textSecondary }]}>
+                <Text style={[styles.detailDate, { color: ink.textSecondary }]}>
                   {validDate ? `Closed ${validDate.toLocaleString()}` : 'Closed'}
                 </Text>
-                <Pressable
+                <PressScale
                   accessibilityRole="button"
-                  style={[type.button, styles.link]}
+                  haptic="light"
+                  containerStyle={styles.linkWrap}
+                  style={styles.link}
                   onPress={() => {
                     if (item.id) router.push(`/decision/${item.id}`);
                   }}
                 >
-                  <Text style={[type.body, { color: ink.accentText }]}>Full decision</Text>
-                  <ArrowUpRight size={16} color={ink.accentText} />
-                </Pressable>
+                  <Text style={[styles.linkText, { color: ink.accentText }]}>Full decision</Text>
+                  <ArrowUpRight size={15} color={ink.accentText} />
+                </PressScale>
               </Animated.View>
-            )}
+            ) : null}
           </View>
         );
       })}
-    </Tile>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  alerts: { paddingHorizontal: 6 },
-  exit: { borderTopWidth: 1 },
-  identity: { flex: 1, gap: 2 },
-  symbol: { fontWeight: '600' },
+  wrap: { gap: 2 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    minHeight: 36,
+  },
+  eyebrow: {
+    fontFamily: 'Figtree',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+    letterSpacing: 0.7,
+  },
+  alerts: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+  },
+  alertsText: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  exitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 60,
+    paddingVertical: 10,
+  },
+  identity: { flex: 1, minWidth: 0, gap: 2 },
+  symbol: {
+    fontFamily: 'Figtree',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  exitKind: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+  },
   amount: { alignItems: 'flex-end', gap: 2 },
-  value: { fontSize: 17 },
-  date: { fontSize: 12 },
-  details: { gap: 4, padding: 14, marginBottom: 12, borderRadius: 15 },
-  link: { alignSelf: 'flex-start', paddingHorizontal: 0 },
+  value: {
+    fontFamily: 'Figtree',
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.3,
+  },
+  date: {
+    fontFamily: 'Figtree',
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  details: {
+    gap: 6,
+    padding: 14,
+    marginBottom: 12,
+    borderRadius: 16,
+  },
+  detailLabel: {
+    fontFamily: 'Figtree',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+  },
+  detailDate: {
+    fontFamily: 'Figtree',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  linkWrap: { alignSelf: 'flex-start' },
+  link: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingTop: 2,
+  },
+  linkText: {
+    fontFamily: 'Figtree',
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '600',
+  },
 });

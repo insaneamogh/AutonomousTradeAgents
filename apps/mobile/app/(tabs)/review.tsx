@@ -9,7 +9,8 @@ import { BentoQuiet, HeroHeadline, Tile, TileLabel } from '@/components/bento';
 import { Paper } from '@/components/daybook/Paper';
 import { Feedback, blank, feedback } from '@/components/daybook/Learning';
 import { GradeButtons, Progress, Receipt, TradeSummary } from '@/components/daybook/TradeReview';
-import { type, useInk, useReveal } from '@/components/daybook/style';
+import { paperTones } from '@app/ui/tokens';
+import { type, useInk, useIsDark, useReveal } from '@/components/daybook/style';
 import { useGradeDecision, useReviewQueue, type Grade } from '@/hooks/useReview';
 
 const WINDOW_DAYS = 30;
@@ -25,6 +26,7 @@ export default function ReviewScreen() {
       <ScrollView
         ref={scroll}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.page, wide ? styles.desktop : styles.phone]}
         onLayout={(e) => setWide(e.nativeEvent.layout.width >= 888)}
       >
@@ -44,6 +46,8 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
   const grade = useGradeDecision(WINDOW_DAYS);
   const router = useRouter();
   const ink = useInk();
+  const dark = useIsDark();
+  const cyan = paperTones[dark ? 'dark' : 'light'].cyan;
   const { decisionId } = useLocalSearchParams<{ decisionId?: string }>();
   const isDemo = useIsDemoSession();
   const [saved, setSaved] = useState<{ id: string; symbol: string } | null>(null);
@@ -97,13 +101,13 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
         <>
           {refreshNotice}
           {handOff}
-          <Card variant="default" className="py-12 items-center justify-center overflow-hidden">
-            <Paper tone="cyan" />
+          <View style={[styles.emptyCard, { borderColor: cyan.border }]}>
+            <Paper tone="cyan" variant="waveC" />
             <EmptyState
               title="Nothing to review yet"
               description={`Closed trades from the last ${WINDOW_DAYS} days show up here. Grade a decision once the trade closes.`}
             />
-          </Card>
+          </View>
         </>
       );
     }
@@ -112,13 +116,13 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
         {refreshNotice}
         {handOff}
         {savedNotice}
-        <Card variant="default" className="py-12 items-center justify-center overflow-hidden">
-          <Paper tone="cyan" />
+        <View style={[styles.emptyCard, { borderColor: cyan.border }]}>
+          <Paper tone="cyan" variant="waveC" />
           <EmptyState
             title="All caught up"
             description={`You've graded all ${graded} closed trades in the last ${WINDOW_DAYS} days. Come back tomorrow.`}
           />
-        </Card>
+        </View>
       </>
     );
   }
@@ -219,7 +223,16 @@ const styles = StyleSheet.create({
   canvas: { flex: 1 },
   desktop: { paddingHorizontal: 32, paddingTop: 30 },
   phone: { paddingHorizontal: 16, paddingTop: 14 },
-  page: { width: '100%', maxWidth: 1140, alignSelf: 'center', paddingBottom: 48, gap: 20 },
+  page: { width: '100%', maxWidth: 1140, alignSelf: 'center', paddingBottom: 120, gap: 20 },
+  emptyCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    paddingVertical: 48,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
   wrap: { flexWrap: 'wrap' },
   sideBySide: { flexDirection: 'row' },
   vertical: { flexDirection: 'column' },

@@ -23,35 +23,45 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Journal',
-          tabBarIcon: ({ color, size }) => <BookOpen color={color} size={size} />,
+          tabBarIcon: ({ color, size, focused }) => (
+            <BookOpen color={color} size={size} strokeWidth={focused ? 2.25 : 1.75} />
+          ),
         }}
       />
       <Tabs.Screen
         name="approvals"
         options={{
           title: 'Ledger',
-          tabBarIcon: ({ color, size }) => <History color={color} size={size} />,
+          tabBarIcon: ({ color, size, focused }) => (
+            <History color={color} size={size} strokeWidth={focused ? 2.25 : 1.75} />
+          ),
         }}
       />
       <Tabs.Screen
         name="strategies"
         options={{
           title: 'Agents',
-          tabBarIcon: ({ color, size }) => <Orbit color={color} size={size} />,
+          tabBarIcon: ({ color, size, focused }) => (
+            <Orbit color={color} size={size} strokeWidth={focused ? 2.25 : 1.75} />
+          ),
         }}
       />
       <Tabs.Screen
         name="review"
         options={{
           title: 'Review',
-          tabBarIcon: ({ color, size }) => <ClipboardCheck color={color} size={size} />,
+          tabBarIcon: ({ color, size, focused }) => (
+            <ClipboardCheck color={color} size={size} strokeWidth={focused ? 2.25 : 1.75} />
+          ),
         }}
       />
       <Tabs.Screen
         name="settings"
         options={{
           title: 'Settings',
-          tabBarIcon: ({ color, size }) => <SettingsIcon color={color} size={size} />,
+          tabBarIcon: ({ color, size, focused }) => (
+            <SettingsIcon color={color} size={size} strokeWidth={focused ? 2.25 : 1.75} />
+          ),
         }}
       />
     </Tabs>
