@@ -36,7 +36,7 @@ export function ExitNotices() {
     refetchInterval: 60000,
     retry: false,
   });
-  if (!user || demo || !data?.length) return null;
+  if (!user || demo || !Array.isArray(data) || !data.length) return null;
   return (
     <Tile className="gap-1 py-2">
       <View style={type.row}>
@@ -54,6 +54,8 @@ export function ExitNotices() {
       {data.map((item) => {
         const expanded = open === item.id;
         const Icon = expanded ? ChevronUp : ChevronDown;
+        const closedDate = item.closedAt ? new Date(item.closedAt) : null;
+        const validDate = closedDate && !Number.isNaN(closedDate.getTime()) ? closedDate : null;
         return (
           <View key={item.id} style={[styles.exit, { borderColor: ink.hairline }]}>
             <Pressable
@@ -83,10 +85,12 @@ export function ExitNotices() {
                   {signedMoney(item.pnl, 'USD', 2)}
                 </Text>
                 <Text style={[type.label, styles.date, { color: ink.textTertiary }]}>
-                  {new Date(item.closedAt).toLocaleDateString(undefined, {
-                    month: 'short',
-                    day: 'numeric',
-                  })}
+                  {validDate
+                    ? validDate.toLocaleDateString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                      })
+                    : '—'}
                 </Text>
               </View>
               <Icon size={16} color={ink.textSecondary} />
@@ -113,12 +117,14 @@ export function ExitNotices() {
                   {decisionText(item.signal)}
                 </Text>
                 <Text style={[type.label, { color: ink.textSecondary }]}>
-                  Closed {new Date(item.closedAt).toLocaleString()}
+                  {validDate ? `Closed ${validDate.toLocaleString()}` : 'Closed'}
                 </Text>
                 <Pressable
                   accessibilityRole="button"
                   style={[type.button, styles.link]}
-                  onPress={() => router.push('/decision/' + item.id)}
+                  onPress={() => {
+                    if (item.id) router.push(`/decision/${item.id}`);
+                  }}
                 >
                   <Text style={[type.body, { color: ink.accentText }]}>Full decision</Text>
                   <ArrowUpRight size={16} color={ink.accentText} />

@@ -14,7 +14,7 @@ import { MotionReveal } from '@/components/MotionReveal';
 // risk verdict → your decision → fills → close → grade. Pure read view
 // over /api/v1/decisions/{id}/timeline.
 
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
@@ -22,6 +22,7 @@ import type { TimelineEventDto } from '@app/shared-types';
 import { EmptyState, ErrorState, Skeleton, cn, formatRelative } from '@app/ui';
 
 import { DirectionPill, HeroHeadline, HeroSub, Tile } from '@/components/bento';
+import { useInk } from '@/components/daybook/style';
 import { useDecisionTimeline } from '@/hooks/useDecisionTimeline';
 
 const STATUS_PILL: Record<string, { label: string; tone: 'mint' | 'rose' | 'muted' }> = {
@@ -33,18 +34,47 @@ const STATUS_PILL: Record<string, { label: string; tone: 'mint' | 'rose' | 'mute
   closed: { label: 'CLOSED', tone: 'mint' },
 };
 
+function safeData(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function safeRelative(at: string): string {
+  try {
+    const ms = new Date(at).getTime();
+    if (!Number.isFinite(ms)) return '';
+    return formatRelative(ms);
+  } catch {
+    return '';
+  }
+}
+
 export default function DecisionBiographyScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id: rawId } = useLocalSearchParams<{ id?: string | string[] }>();
+  const id = (Array.isArray(rawId) ? rawId[0] : rawId) ?? null;
   const router = useRouter();
-  const { data, isLoading, isError, error, refetch } = useDecisionTimeline(id ?? null);
+  const ink = useInk();
+  const { data, isLoading, isError, error, refetch } = useDecisionTimeline(id);
   // request() throws with a status; a 404 means the decision is gone, anything else is a failure.
   const status = (error as { status?: number } | null)?.status;
-  const veto = data ? riskVerdict(data.events) : undefined;
+  const events: TimelineEventDto[] = Array.isArray(data?.events)
+    ? data.events
+        .filter((e): e is TimelineEventDto => e != null && typeof e === 'object')
+        .map((e) => ({ ...e, data: safeData(e.data) }))
+    : [];
+  const symbol = typeof data?.symbol === 'string' && data.symbol ? data.symbol : '—';
+  const statusKey = typeof data?.status === 'string' && data.status ? data.status : 'unknown';
+  const veto = data ? riskVerdict(events) : undefined;
   const notFound = !id || status === 404 || (!isLoading && !isError && !data);
 
   return (
-    <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
-      <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
+    <SafeAreaView
+      edges={['top']}
+      className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark"
+      style={{ backgroundColor: ink.bgCanvas }}
+    >
+      <ScrollView contentContainerStyle={styles.scrollContent}>
         <Pressable
           onPress={() => goBack(router)}
           accessibilityRole="button"
@@ -81,31 +111,31 @@ export default function DecisionBiographyScreen() {
           <>
             <Tile className="flex-row flex-wrap items-center gap-3 overflow-hidden">
               <Paper tone="blue" />
-              <CompanyLogo symbol={data.symbol} size={44} />
+              <CompanyLogo symbol={symbol} size={44} />
               <View className="flex-1">
-                <HeroHeadline>{data.symbol}</HeroHeadline>
+                <HeroHeadline>{symbol}</HeroHeadline>
                 <HeroSub>Decision history</HeroSub>
               </View>
               <DirectionPill
-                label={STATUS_PILL[data.status]?.label ?? data.status.toUpperCase()}
-                tone={STATUS_PILL[data.status]?.tone ?? 'muted'}
+                label={STATUS_PILL[statusKey]?.label ?? statusKey.toUpperCase()}
+                tone={STATUS_PILL[statusKey]?.tone ?? 'muted'}
               />
             </Tile>
             <Columns
               evidenceFirstWhenStacked
               primary={
                 <View className="gap-0">
-                  {data.events.map((e, i) => (
-                    <MotionReveal key={`${e.kind}-${i}`} duration={220} delay={Math.min(i, 6) * 40}>
-                      <EventRow e={e} isLast={i === data.events.length - 1} />
+                  {events.map((e, i) => (
+                    <MotionReveal key={`${e.kind ?? 'event'}-${i}`} duration={220} delay={Math.min(i, 6) * 40}>
+                      <EventRow e={e} isLast={i === events.length - 1} />
                     </MotionReveal>
                   ))}
                 </View>
               }
               evidence={
                 <>
-                  {veto && <RiskExplanation symbol={data.symbol} verdict={veto} />}
-                  <ExecutionProgress events={data.events} />
+                  {veto && <RiskExplanation symbol={symbol} verdict={veto} />}
+                  <ExecutionProgress events={events} />
                   <DecisionFunnel decisionId={data.decisionId} />
                 </>
               }
@@ -125,8 +155,9 @@ export default function DecisionBiographyScreen() {
  */
 function DecisionFunnel({ decisionId }: { decisionId: string | undefined }) {
   const funnel = useFunnel(30);
-  const run = funnel.data?.recent.find((r) => r.decisionId === decisionId);
-  if (!run) return null;
+  if (!decisionId || !Array.isArray(funnel.data?.recent)) return null;
+  const run = funnel.data.recent.find((r) => r?.decisionId === decisionId);
+  if (!run || !Array.isArray(run.stages)) return null;
   return (
     <ContractFunnel
       stages={run.stages}
@@ -151,9 +182,17 @@ const KIND_TONE: Record<string, 'mint' | 'rose' | 'default'> = {
 };
 
 function EventRow({ e, isLast }: { e: TimelineEventDto; isLast: boolean }) {
-  const reasons = fitReasons(typeof e.data.selectorRationale === 'string' ? e.data.selectorRationale : null);
-  const vetoed = e.kind === 'risk_verdict' && e.data.approved === false;
-  const pnl = typeof e.data.realizedPnl === 'number' ? e.data.realizedPnl : null;
+  const eventData = safeData(e.data);
+  const reasons = fitReasons(typeof eventData.selectorRationale === 'string' ? eventData.selectorRationale : null);
+  const vetoed = e.kind === 'risk_verdict' && eventData.approved === false;
+  const pnl = typeof eventData.realizedPnl === 'number' && Number.isFinite(eventData.realizedPnl)
+    ? eventData.realizedPnl
+    : null;
+  const relative = e.at ? safeRelative(e.at) : '';
+  const analysts =
+    e.kind === 'proposed' && Array.isArray(eventData.analysts)
+      ? eventData.analysts.filter((a): a is Record<string, unknown> => a != null && typeof a === 'object')
+      : [];
   const dotTone = vetoed
     ? 'bg-rose dark:bg-rose-dark'
     : KIND_TONE[e.kind] === 'mint'
@@ -181,61 +220,73 @@ function EventRow({ e, isLast }: { e: TimelineEventDto; isLast: boolean }) {
             )}
             style={{ fontVariant: ['tabular-nums'] }}
           >
-            {eventTitle(e.title, e.detail)}
+            {eventTitle(e.title ?? '', e.detail)}
           </Text>
-          {e.at && (
+          {relative ? (
             <Text className="font-sans text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
-              {formatRelative(e.at)}
+              {relative}
             </Text>
-          )}
+          ) : null}
         </View>
         {e.detail ? (
           <Text className="font-sans text-[14px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
             {decisionText(e.detail)}
           </Text>
         ) : null}
-        {typeof e.data.decisionSource === 'string' && (
-          <Text className="text-[13px] text-text-secondary dark:text-text-secondary-dark">{decisionEvidence(e.data)}</Text>
+        {typeof eventData.decisionSource === 'string' && (
+          <Text className="text-[13px] text-text-secondary dark:text-text-secondary-dark">{decisionEvidence(eventData)}</Text>
         )}
-        <InputCoverage data={e.data} />
-        {typeof e.data.selectedStrategy === 'string' && (
+        <InputCoverage data={eventData} />
+        {typeof eventData.selectedStrategy === 'string' && (
           <View className="gap-1 py-2">
             <Text className="font-sans font-medium text-text-primary dark:text-text-primary-dark">
-              Strategy fit · {reasons.length > 1 ? reasons[0] : strategyLabel(e.data.selectedStrategy)}
+              Strategy fit · {reasons.length > 1 ? reasons[0] : strategyLabel(eventData.selectedStrategy)}
             </Text>
             {reasons.slice(reasons.length > 1 ? 1 : 0).map((reason, index) => (
               <Text key={index} className="font-sans text-text-secondary dark:text-text-secondary-dark">• {reason}</Text>
             ))}
           </View>
         )}
-        {e.kind === 'proposed' && Array.isArray(e.data.analysts) && (
+        {analysts.length > 0 && (
           <View className="mt-1 gap-1">
-            {(e.data.analysts as Array<Record<string, unknown>>).map((a) => (
-              <View key={String(a.role)} className="gap-1 py-2">
+            {analysts.map((a, idx) => {
+              const role = typeof a.role === 'string' && a.role ? a.role : 'Analyst';
+              return (
+              <View key={`${role}-${idx}`} className="gap-1 py-2">
                 <View className="flex-row items-center justify-between">
                   <Text className="font-sans text-[14px] text-text-tertiary dark:text-text-tertiary-dark">
-                    {String(a.role)}
+                    {role}
                   </Text>
                   <Text
                     className="font-sans text-[14px] font-medium text-text-primary dark:text-text-primary-dark"
                     style={{ fontVariant: ['tabular-nums'] }}
                   >
-                    {typeof a.score === 'number' ? Math.round(a.score) : '—'}
+                    {typeof a.score === 'number' && Number.isFinite(a.score) ? Math.round(a.score) : '—'}
                   </Text>
                 </View>
                 <Text className="font-sans text-[14px] leading-[20px] text-text-secondary dark:text-text-secondary-dark">
                   {typeof a.thesis === 'string' ? decisionText(a.thesis) : ''}
                 </Text>
               </View>
-            ))}
+              );
+            })}
           </View>
         )}
-        {vetoed && typeof e.data.vetoRule === 'string' ? (
+        {vetoed && typeof eventData.vetoRule === 'string' ? (
           <Text className="font-sans text-[13px] font-medium text-rose dark:text-rose-dark">
-            Rule: {strategyLabel(e.data.vetoRule)}
+            Rule: {strategyLabel(eventData.vetoRule)}
           </Text>
         ) : null}
       </Tile>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 64,
+    paddingTop: 16,
+    gap: 16,
+  },
+});

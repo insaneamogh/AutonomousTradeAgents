@@ -2,9 +2,20 @@ import { useColorScheme } from 'nativewind';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet } from 'react-native';
 import { palette } from '@app/ui/tokens';
+import { useThemeStore } from '@/stores/themeStore';
 
 export function useIsDark() {
-  return useColorScheme().colorScheme === 'dark';
+  const nwScheme = useColorScheme().colorScheme;
+  const preference = useThemeStore((s) => s.preference);
+  const resolved = useThemeStore((s) => s.resolved);
+  // On web, trust themeStore's resolved mode so inline palette tokens can never
+  // diverge from `.dark` on <html> if react-native-css-interop resets to 'system'.
+  if (Platform.OS === 'web') {
+    return resolved === 'dark';
+  }
+  if (preference === 'light') return false;
+  if (preference === 'dark') return true;
+  return nwScheme === 'dark';
 }
 export function useInk() {
   return palette[useIsDark() ? 'dark' : 'light'];

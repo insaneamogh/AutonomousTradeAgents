@@ -1,5 +1,5 @@
 import { decisionText, fitReasons, isBlocked, strategyLabel } from '@/lib/decisionText';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   StyleSheet,
   Animated,
@@ -10,6 +10,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Clock3 } from 'lucide-react-native';
 import type { ApprovalProposalDto, DecisionSummaryDto } from '@app/shared-types';
 import { usePendingApprovals } from '@/hooks/useApprovals';
@@ -55,18 +56,35 @@ function proposal(p: ApprovalProposalDto): Card {
     tone: p.side === 'SELL' ? 'peach' : 'blue',
   };
 }
+function safeTimeLabel(value: string | undefined): string {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  try {
+    return d.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return value;
+  }
+}
+
 function decision(d: DecisionSummaryDto): Card {
   const blocked = isBlocked(d);
-  const held = d.finalAction.toUpperCase() === 'HOLD';
-  const action = d.finalAction.toLowerCase();
-  const title = d.fillQty ? d.finalAction + ' · ' + d.fillQty + ' filled' : blocked
+  const finalAction = typeof d.finalAction === 'string' && d.finalAction ? d.finalAction : 'DECISION';
+  const held = finalAction.toUpperCase() === 'HOLD';
+  const action = finalAction.toLowerCase();
+  const title = d.fillQty ? finalAction + ' · ' + d.fillQty + ' filled' : blocked
     ? 'Trade blocked'
     : held
       ? 'Held back'
       : action.charAt(0).toUpperCase() + action.slice(1) + ' proposal';
   return {
     id: d.id,
-    symbol: d.symbol,
+    symbol: d.symbol ?? '—',
     title,
     status: d.fillQty ? 'Filled' : blocked ? 'Risk check' : held ? 'Hold' : (d.userResponse ?? 'Decision'),
     copy: blocked
@@ -77,12 +95,7 @@ function decision(d: DecisionSummaryDto): Card {
         strategyLabel(d.selectedStrategy) ||
         'Open the ledger to see the full decision.',
     caption: 'Recorded',
-    value: new Date(d.triggeredAt).toLocaleString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    }),
+    value: safeTimeLabel(d.triggeredAt),
     review: false,
     tone: blocked ? 'peach' : held ? 'lilac' : 'cyan',
   };
@@ -97,17 +110,21 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
   const pending = usePendingApprovals();
   const history = useDecisions({ limit: 10 });
   const fills = useDecisions({action:'FILLED',limit:3});
-  const recent = history.data?.decisions ?? [];
-  const cards = [
-    ...(pending.data ?? []).map(proposal),
-    ...(fills.data?.decisions ?? []).filter(d=>!recent.some(r=>r.id===d.id)).map(decision),
-    ...recent
-      .filter(
-        (d) =>
-          !(d.riskApproved && !d.userResponse && pending.data?.some((p) => p.symbol === d.symbol)),
-      )
-      .map(decision),
-  ];
+  const cards = useMemo(() => {
+    const pendingList = Array.isArray(pending.data) ? pending.data : [];
+    const recent = Array.isArray(history.data?.decisions) ? history.data.decisions : [];
+    const fillList = Array.isArray(fills.data?.decisions) ? fills.data.decisions : [];
+    return [
+      ...pendingList.map(proposal),
+      ...fillList.filter((d) => !recent.some((r) => r.id === d.id)).map(decision),
+      ...recent
+        .filter(
+          (d) =>
+            !(d.riskApproved && !d.userResponse && pendingList.some((p) => p.symbol === d.symbol)),
+        )
+        .map(decision),
+    ];
+  }, [fills.data, history.data, pending.data]);
   const [key, setKey] = useState('');
   const index = Math.max(
     0,
@@ -121,8 +138,8 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
   const moving = useRef(false);
   const { width } = useWindowDimensions();
   const dark = useIsDark();
-  const chip = dark ? '#00000040' : '#FFFFFFB8';
-  const fg = dark ? ink.textPrimary : '#112B59';
+  const chip = dark ? ink.bgBase + '66' : ink.bgSurface + 'B8';
+  const fg = dark ? ink.textPrimary : ink.cta;
   const large = width > 960;
   const loading = pending.isLoading || history.isLoading || fills.isLoading;
   const failed = pending.isError || history.isError || fills.isError;
@@ -131,14 +148,12 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
     void pending.refetch();
     void history.refetch();
   };
-  const go = (delta: number) => {
+  const go = useCallback((delta: number) => {
     if (cards.length < 2 || moving.current) return;
     const next = cards[(index + delta + cards.length) % cards.length];
     if (!next) return;
     if (Platform.OS === 'ios' && reduced === false) {
-      void import('expo-haptics')
-        .then((h) => h.impactAsync(h.ImpactFeedbackStyle.Light))
-        .catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
     if (reduced !== false) {
       setKey(next.id);
@@ -165,7 +180,14 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
         damping: 28,
       }).start();
     });
-  };
+  }, [cards, index, lift, reduced, x]);
+  const goRef = useRef(go);
+  const countRef = useRef(cards.length);
+  const reducedRef = useRef(reduced);
+  goRef.current = go;
+  countRef.current = cards.length;
+  reducedRef.current = reduced;
+
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const browse = (e: KeyboardEvent) => {
@@ -181,25 +203,31 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
         )
       )
         return;
-      if (e.key === 'j' || e.key === 'k') go(e.key === 'j' ? 1 : -1);
+      if (e.key === 'j' || e.key === 'k') goRef.current(e.key === 'j' ? 1 : -1);
     };
     document.addEventListener('keydown', browse);
     return () => document.removeEventListener('keydown', browse);
-  });
-  const reset = () =>
-    Animated.spring(x, { toValue: 0, overshootClamping: true, useNativeDriver: driver }).start();
-  const pan = PanResponder.create({
-    onMoveShouldSetPanResponder: (_, g) =>
-      cards.length > 1 &&
-      !moving.current &&
-      Math.abs(g.dx) > 12 &&
-      Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
-    onPanResponderMove: (_, g) => {
-      if (!reduced) x.setValue(Math.min(110, Math.max(-110, g.dx * 0.65)));
-    },
-    onPanResponderRelease: (_, g) => (Math.abs(g.dx) > 48 ? go(g.dx > 0 ? -1 : 1) : reset()),
-    onPanResponderTerminate: reset,
-  });
+  }, []);
+
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) =>
+        countRef.current > 1 &&
+        !moving.current &&
+        Math.abs(g.dx) > 12 &&
+        Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
+      onPanResponderMove: (_, g) => {
+        if (reducedRef.current === false) x.setValue(Math.min(110, Math.max(-110, g.dx * 0.65)));
+      },
+      onPanResponderRelease: (_, g) =>
+        Math.abs(g.dx) > 48
+          ? goRef.current(g.dx > 0 ? -1 : 1)
+          : Animated.spring(x, { toValue: 0, overshootClamping: true, useNativeDriver: driver }).start(),
+      onPanResponderTerminate: () => {
+        Animated.spring(x, { toValue: 0, overshootClamping: true, useNativeDriver: driver }).start();
+      },
+    }),
+  ).current;
   const { company } = instrument(card?.symbol ?? '');
   const length = cards.length;
   return (

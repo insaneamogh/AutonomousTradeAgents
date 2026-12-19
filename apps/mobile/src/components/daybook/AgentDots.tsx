@@ -32,9 +32,10 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
   const duration = 310 + Math.min(240, 8 * n);
   const sweep = useReveal(market + '-' + offset + '-' + total, duration, true);
   const currency = market === 'US' ? 'USD' : 'INR';
-  const avoided = data?.rules.reduce((v, r) => v + (r.lossAvoidedUsd ?? 0), 0) ?? 0;
-  const missed = data?.rules.reduce((v, r) => v + (r.upsideBlockedUsd ?? 0), 0) ?? 0;
-  const marked = data?.rules.some((r) => r.lossAvoidedUsd != null || r.upsideBlockedUsd != null);
+  const rules = Array.isArray(data?.rules) ? data.rules : [];
+  const avoided = rules.reduce((v, r) => v + (r.lossAvoidedUsd ?? 0), 0);
+  const missed = rules.reduce((v, r) => v + (r.upsideBlockedUsd ?? 0), 0);
+  const marked = rules.some((r) => r.lossAvoidedUsd != null || r.upsideBlockedUsd != null);
   return (
     <View style={styles.section}>
       <View style={type.row}>

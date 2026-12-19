@@ -1,116 +1,422 @@
-import { JournalCover } from '@/components/daybook/JournalCover';
-import { ExitNotices } from '@/components/daybook/ExitNotices';
-import { Moon, Sun, CalendarDays } from 'lucide-react-native';
-import { useThemeStore } from '@/stores/themeStore';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  DecisionDeck,
-  AgentDots,
-  EquityChart,
-} from '@/components/daybook';
-import { useInk, useIsDark, type } from '@/components/daybook/style';
-import { JournalOverview, RecentActivity } from '@/components/daybook/JournalOverview';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+  Animated,
+  Easing,
+  LayoutAnimation,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  UIManager,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowUpRight, ChevronDown, Moon, Settings, Sun } from 'lucide-react-native';
 
 import { Skeleton, StatusPill } from '@app/ui';
 
 import { AutoApprovePill } from '@/components/AutoApprovePill';
 import { Columns } from '@/components/Columns';
-import { ModeBadges } from '@/components/ModeBadges';
-import { useIsWide } from '@/lib/layout';
-import { DirectionPill, Tile, TileLabel, TileValue } from '@/components/bento';
 import { CircuitBreakerBanner } from '@/components/CircuitBreakerBanner';
+import { ModeBadges } from '@/components/ModeBadges';
+import { MotionReveal } from '@/components/MotionReveal';
+import { DirectionPill } from '@/components/bento';
+import { AgentDots, DecisionDeck, EquityChart } from '@/components/daybook';
+import { ExitNotices } from '@/components/daybook/ExitNotices';
+import { JournalCover } from '@/components/daybook/JournalCover';
+import { JournalOverview, RecentActivity } from '@/components/daybook/JournalOverview';
+import { driver, useInk, useIsDark, useReduced } from '@/components/daybook/style';
 import { AutonomyTile } from '@/components/home/AutonomyTile';
 import { TradingModeTile } from '@/components/home/TradingModeTile';
+import { formatMoney } from '@/components/home/format';
+import { useAccount } from '@/hooks/useAccount';
+import { useActivity } from '@/hooks/useActivity';
+import { useAutonomy } from '@/hooks/useAutonomy';
 import type { ComponentHealth, ComponentStatus } from '@/hooks/useHealthFull';
 import { useHealthFull } from '@/hooks/useHealthFull';
+import { useVetoLedger } from '@/hooks/useInsights';
 import { useReviewAgreement } from '@/hooks/useReview';
 import type { ScanSignalDto } from '@/hooks/useScannerStatus';
 import { useScannerStatus } from '@/hooks/useScannerStatus';
+import { request } from '@/lib/api';
+import { useIsDemoSession } from '@/lib/demoSession';
+import { signedMoney } from '@/lib/format';
+import { useIsWide } from '@/lib/layout';
+import { useAuthStore } from '@/stores/authStore';
+import { useThemeStore } from '@/stores/themeStore';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+interface PaperExitPreview {
+  id: string;
+  symbol: string;
+  closedAt: string;
+  signal: string;
+  exit: string;
+  pnl: number;
+}
+
+const ACTIVITY_KIND: Record<string, string> = {
+  proposal: 'Proposed',
+  approved: 'Approved',
+  declined: 'Declined',
+  filled: 'Filled',
+  vetoed: 'Blocked',
+  hold: 'Held',
+};
+
+const AUTONOMY_LABEL: Record<string, string> = {
+  running: 'Running',
+  idle: 'Idle',
+  blocked: 'Blocked',
+};
 
 export default function HomeScreen() {
   const router = useRouter();
   const ink = useInk();
-  const setTheme = useThemeStore((s) => s.setPreference);
   const dark = useIsDark();
-  const Icon = dark ? Sun : Moon;
   const wide = useIsWide();
-  return (
-    <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
-      <ScrollView contentContainerClassName="px-5 pb-6 pt-2 gap-5">
-        <View style={type.row}>
-          <CalendarDays size={17} color={ink.textSecondary} />
-          <Text style={[type.label, styles.date, { color: ink.textSecondary }]}>
-            {new Date().toLocaleDateString(undefined, {
-              weekday: 'long',
-              month: 'short',
-              day: 'numeric',
-            })}
-          </Text>
-          <AutoApprovePill compact />
+  const setTheme = useThemeStore((s) => s.setPreference);
+  const ThemeIcon = dark ? Sun : Moon;
+
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+  const toggleSection = (key: string) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  // Summary hooks (React Query deduplicates these with child views).
+  const user = useAuthStore((s) => s.user?.userId);
+  const demo = useIsDemoSession();
+  const account = useAccount();
+  const vetoLedger = useVetoLedger(30, 'US');
+  const activity = useActivity(6);
+  const autonomy = useAutonomy();
+  const health = useHealthFull();
+  const paperExits = useQuery({
+    queryKey: ['paper-exits', user],
+    queryFn: ({ signal }) =>
+      request<PaperExitPreview[]>('/api/v1/notifications/paper-exits', { signal }),
+    enabled: !!user && !demo,
+    refetchInterval: 60000,
+    retry: false,
+  });
+
+  // ── Live 1-line summaries for collapsed disclosure rows ──────────────
+  const connected = account.data?.status === 'connected' ? account.data : null;
+  const portfolioSummary = (() => {
+    if (account.isLoading) return 'Loading account…';
+    if (account.isError) return 'Account unavailable';
+    if (!connected) return 'Connect a broker in Settings';
+    if (connected.snapshotPending) return 'Waiting for first sync';
+    const cur = connected.currency ?? 'USD';
+    const pnlSign = connected.todayPnl > 0 ? '+' : connected.todayPnl < 0 ? '−' : '';
+    return `${formatMoney(connected.equity, cur, 2)} · ${pnlSign}${formatMoney(Math.abs(connected.todayPnl), cur, 2)} today`;
+  })();
+  const portfolioTone =
+    connected && !connected.snapshotPending
+      ? connected.todayPnl > 0
+        ? ink.mint
+        : connected.todayPnl < 0
+          ? ink.rose
+          : ink.textSecondary
+      : ink.textSecondary;
+
+  const counts = vetoLedger.data?.decisionCounts;
+  const mixSummary = (() => {
+    if (vetoLedger.isLoading) return 'Loading 30-day outcomes…';
+    if (vetoLedger.isError) return 'Outcomes unavailable';
+    if (counts) return `${counts.total} decisions · 30d`;
+    return `${vetoLedger.data?.totalVetoes ?? 0} blocked · 30d`;
+  })();
+
+  const rules = vetoLedger.data?.rules ?? [];
+  const avoided = rules.reduce((s, r) => s + (r.lossAvoidedUsd ?? 0), 0);
+  const missed = rules.reduce((s, r) => s + (r.upsideBlockedUsd ?? 0), 0);
+  const hasMarks = rules.some((r) => r.lossAvoidedUsd != null || r.upsideBlockedUsd != null);
+  const blockedNet = avoided - missed;
+  const blockedCur = vetoLedger.data?.currency ?? 'USD';
+  const blockedSummary = (() => {
+    if (vetoLedger.isLoading) return 'Loading refusals…';
+    if (vetoLedger.isError) return 'Refusal ledger unavailable';
+    if (hasMarks) {
+      const sign = blockedNet > 0 ? '+' : blockedNet < 0 ? '−' : '';
+      return `${sign}${formatMoney(Math.abs(blockedNet), blockedCur, 0)} net impact · excluded from P&L`;
+    }
+    return `${vetoLedger.data?.totalVetoes ?? 0} blocked · hypothetical ghost P&L`;
+  })();
+
+  const exitsList = !user || demo ? undefined : paperExits.data;
+  const latestExit = exitsList?.[0];
+  const exitsSummary = latestExit
+    ? `${exitsList.length} closed · latest ${latestExit.symbol} ${signedMoney(latestExit.pnl, 'USD', 2)}`
+    : '';
+  const exitsTone = latestExit
+    ? latestExit.pnl > 0
+      ? ink.mint
+      : latestExit.pnl < 0
+        ? ink.rose
+        : ink.textSecondary
+    : ink.textSecondary;
+
+  const latestAct = activity.data?.[0];
+  const activitySummary = (() => {
+    if (activity.isLoading) return 'Loading activity…';
+    if (activity.isError) return 'Activity unavailable';
+    if (!latestAct) return 'No recent agent activity';
+    const label = ACTIVITY_KIND[latestAct.kind] ?? latestAct.kind;
+    return `${latestAct.symbol} · ${label}`;
+  })();
+
+  const failingChecks = autonomy.data?.checks?.filter((c) => !c.ok).length ?? 0;
+  const systemSummary = (() => {
+    if (autonomy.isLoading) return 'Checking desk health…';
+    if (autonomy.isError || !autonomy.data) {
+      return health.isError ? 'Status unavailable' : 'View checks and scanner';
+    }
+    const word = AUTONOMY_LABEL[autonomy.data.state] ?? autonomy.data.state;
+    const checksText =
+      failingChecks > 0
+        ? `${failingChecks} check${failingChecks === 1 ? '' : 's'} need attention`
+        : `${autonomy.data.checks.length} checks ok`;
+    return `${word} · ${checksText}`;
+  })();
+  const systemDot =
+    autonomy.data?.state === 'running'
+      ? ink.mint
+      : autonomy.data?.state === 'blocked'
+        ? ink.rose
+        : ink.textTertiary;
+
+  const dateLabel = new Date().toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
+
+  const disclosures = (
+    <View
+      style={[
+        styles.disclosureGroup,
+        { borderTopColor: ink.hairline, borderBottomColor: ink.hairline },
+      ]}
+    >
+      <DisclosureSection
+        title="Portfolio"
+        summary={portfolioSummary}
+        summaryColor={portfolioTone}
+        open={Boolean(openSections.portfolio)}
+        onToggle={() => toggleSection('portfolio')}
+      >
+        <View style={styles.sectionBody}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Toggle appearance"
-            style={[type.button, styles.themeButton, { backgroundColor: ink.bgTileInset }]}
-            onPress={() => setTheme(dark ? 'light' : 'dark')}
+            onPress={() => router.push('/positions')}
+            style={({ pressed }) => [styles.inlineLink, { opacity: pressed ? 0.6 : 1 }]}
           >
-            <Icon size={19} color={ink.textPrimary} />
+            <Text style={[styles.inlineLinkText, { color: ink.accentText }]}>All holdings</Text>
+            <ArrowUpRight size={15} color={ink.accentText} />
+          </Pressable>
+          <EquityChart />
+          <TradingModeTile />
+        </View>
+      </DisclosureSection>
+
+      <DisclosureSection
+        title="Decision mix"
+        summary={mixSummary}
+        open={Boolean(openSections.mix)}
+        onToggle={() => toggleSection('mix')}
+        divider
+      >
+        <View style={styles.sectionBody}>
+          <AgentDots onPress={() => router.push('/approvals')} />
+        </View>
+      </DisclosureSection>
+
+      <DisclosureSection
+        title="Blocked trades"
+        summary={blockedSummary}
+        open={Boolean(openSections.blocked)}
+        onToggle={() => toggleSection('blocked')}
+        divider
+      >
+        <View style={styles.sectionBody}>
+          <Text style={[styles.helperCopy, { color: ink.textSecondary }]}>
+            {hasMarks
+              ? `${formatMoney(avoided, blockedCur, 2)} avoided losses and ${formatMoney(missed, blockedCur, 2)} missed gains across hypothetical trades. Refusal impact is tracked separately from account P&L.`
+              : 'Inspect every trade declined by risk checks alongside its hypothetical ghost P&L.'}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/vetoes')}
+            style={({ pressed }) => [styles.inlineLink, { opacity: pressed ? 0.6 : 1 }]}
+          >
+            <Text style={[styles.inlineLinkText, { color: ink.accentText }]}>
+              Blocked trades &amp; ghost P&amp;L
+            </Text>
+            <ArrowUpRight size={15} color={ink.accentText} />
           </Pressable>
         </View>
-        {wide ? null : <ModeBadges />}
-        <CircuitBreakerBanner onReviewPositions={() => router.push('/positions')} />
-        <JournalCover />
-        <Columns
-          gap={20}
-          primary={
-            <>
-              <JournalOverview
-                onApprovals={() => router.push('/approvals')}
-                onPortfolio={() => router.push('/positions')}
-                onAgents={() => router.push('/strategies')}
-              />
-              <Text accessibilityRole="header" style={[type.title, { color: ink.textPrimary }]}>Latest decisions</Text>
-              <DecisionDeck
-                onPick={(id) => router.push(`/pick/${id}`)}
-                onDecision={(id) => router.push(`/decision/${id}`)}
-                onLedger={() => router.push('/approvals')}
-              />
-              <AgentDots onPress={() => router.push('/approvals')} />
-              <Pressable accessibilityRole="button" onPress={() => router.push('/vetoes')}>
-                <Text style={[type.body, { color: ink.accentPrimary }]}>
-                  Blocked trades &amp; ghost P&amp;L ↗
-                </Text>
-              </Pressable>
-            </>
-          }
-          evidence={
-            <>
-              <View style={[type.row, styles.portfolio, { borderColor: ink.hairline }]}>
-                <Text style={[type.title, { color: ink.textPrimary }]}>Portfolio</Text>
+      </DisclosureSection>
+
+      {exitsList && exitsList.length > 0 ? (
+        <DisclosureSection
+          title="Recent exits"
+          summary={exitsSummary}
+          summaryColor={exitsTone}
+          open={Boolean(openSections.exits)}
+          onToggle={() => toggleSection('exits')}
+          divider
+        >
+          <View style={styles.sectionBody}>
+            <ExitNotices />
+          </View>
+        </DisclosureSection>
+      ) : null}
+
+      <DisclosureSection
+        title="Recent activity"
+        summary={activitySummary}
+        open={Boolean(openSections.activity)}
+        onToggle={() => toggleSection('activity')}
+        divider
+      >
+        <View style={styles.sectionBody}>
+          <RecentActivity
+            onLedger={() => router.push('/approvals')}
+            onDecision={(id) => router.push(`/decision/${id}`)}
+          />
+        </View>
+      </DisclosureSection>
+
+      <DisclosureSection
+        title="System & autonomy"
+        summary={systemSummary}
+        dotColor={systemDot}
+        open={Boolean(openSections.system)}
+        onToggle={() => toggleSection('system')}
+        divider
+      >
+        <View style={styles.systemBody}>
+          <AutonomyTile />
+          <AgreementRow />
+          <HealthSection />
+          <ScannerSection />
+        </View>
+      </DisclosureSection>
+    </View>
+  );
+
+  return (
+    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: ink.bgCanvas }]}>
+      <ScrollView
+        contentContainerStyle={[styles.scroll, wide && styles.scrollWide]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Calm editorial header */}
+        <View style={styles.header}>
+          <Text style={[styles.date, { color: ink.textSecondary }]} numberOfLines={1}>
+            {dateLabel}
+          </Text>
+          <View style={styles.headerActions}>
+            <AutoApprovePill compact />
+            {wide ? null : (
+              <>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => router.push('/positions')}
-                  style={type.button}
+                  accessibilityLabel="Toggle appearance"
+                  onPress={() => setTheme(dark ? 'light' : 'dark')}
+                  style={({ pressed }) => [
+                    styles.iconButton,
+                    {
+                      backgroundColor: ink.bgSurfaceMuted,
+                      borderColor: ink.hairline,
+                      opacity: pressed ? 0.65 : 1,
+                    },
+                  ]}
                 >
-                  <Text style={[type.label, { color: ink.accentPrimary }]}>All holdings ↗</Text>
+                  <ThemeIcon size={18} color={ink.textPrimary} strokeWidth={1.8} />
                 </Pressable>
-              </View>
-              <EquityChart />
-              <RecentActivity
-                onLedger={() => router.push('/approvals')}
-                onDecision={(id) => router.push(`/decision/${id}`)}
-              />
-              <ExitNotices />
-              <AutonomyTile />
-              <View className="flex-row gap-3">
-                <TradingModeTile />
-              </View>
-              <AgreementTile />
-              <HealthTile />
-              <ScannerTile />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Open settings"
+                  onPress={() => router.push('/settings')}
+                  style={({ pressed }) => [
+                    styles.iconButton,
+                    {
+                      backgroundColor: ink.bgSurfaceMuted,
+                      borderColor: ink.hairline,
+                      opacity: pressed ? 0.65 : 1,
+                    },
+                  ]}
+                >
+                  <Settings size={18} color={ink.textPrimary} strokeWidth={1.8} />
+                </Pressable>
+              </>
+            )}
+          </View>
+        </View>
+
+        {wide ? null : <ModeBadges />}
+
+        <CircuitBreakerBanner onReviewPositions={() => router.push('/positions')} />
+
+        <MotionReveal delay={0} duration={240} vertical={6}>
+          <JournalCover />
+        </MotionReveal>
+
+        <Columns
+          gap={24}
+          primary={
+            <>
+              <MotionReveal delay={50} duration={240} vertical={6}>
+                <JournalOverview
+                  onApprovals={() => router.push('/approvals')}
+                  onPortfolio={() => router.push('/positions')}
+                  onAgents={() => router.push('/strategies')}
+                />
+              </MotionReveal>
+
+              <MotionReveal delay={100} duration={260} vertical={8}>
+                <View style={styles.deckSection}>
+                  <View style={styles.sectionHeader}>
+                    <Text
+                      accessibilityRole="header"
+                      style={[styles.sectionTitle, { color: ink.textPrimary }]}
+                    >
+                      Latest decisions
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Open full ledger"
+                      onPress={() => router.push('/approvals')}
+                      style={({ pressed }) => [
+                        styles.headerLink,
+                        { opacity: pressed ? 0.6 : 1 },
+                      ]}
+                    >
+                      <Text style={[styles.headerLinkText, { color: ink.accentText }]}>
+                        Ledger ↗
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <DecisionDeck
+                    onPick={(id) => router.push(`/pick/${id}`)}
+                    onDecision={(id) => router.push(`/decision/${id}`)}
+                    onLedger={() => router.push('/approvals')}
+                  />
+                </View>
+              </MotionReveal>
+
+              {wide ? null : disclosures}
             </>
           }
+          evidence={wide ? disclosures : null}
         />
       </ScrollView>
     </SafeAreaView>
@@ -118,86 +424,179 @@ export default function HomeScreen() {
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// Calibration tile (30d agreement). Hides until there's data.
+// Hairline collapsible disclosure row
 // ─────────────────────────────────────────────────────────────────────
 
-function AgreementTile() {
+function DisclosureSection({
+  title,
+  summary,
+  summaryColor,
+  dotColor,
+  open,
+  onToggle,
+  divider = false,
+  children,
+}: {
+  title: string;
+  summary: string;
+  summaryColor?: string;
+  dotColor?: string;
+  open: boolean;
+  onToggle: () => void;
+  divider?: boolean;
+  children: ReactNode;
+}) {
+  const ink = useInk();
+  const reduced = useReduced();
+  const rotation = useRef(new Animated.Value(open ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (reduced) {
+      rotation.setValue(open ? 1 : 0);
+      return;
+    }
+    const anim = Animated.timing(rotation, {
+      toValue: open ? 1 : 0,
+      duration: 200,
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+      useNativeDriver: driver,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [open, reduced, rotation]);
+
+  const handlePress = () => {
+    if (Platform.OS !== 'web' && reduced === false) {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    }
+    onToggle();
+  };
+
+  const rotate = rotation.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '180deg'],
+  });
+
+  return (
+    <View
+      style={
+        divider ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ink.hairline } : undefined
+      }
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${title}. ${summary}. ${open ? 'Collapse' : 'Expand'}`}
+        onPress={handlePress}
+        style={({ pressed }) => [
+          styles.disclosureTrigger,
+          { opacity: pressed ? 0.65 : 1 },
+        ]}
+      >
+        <View style={styles.disclosureCopy}>
+          <Text style={[styles.disclosureTitle, { color: ink.textPrimary }]}>{title}</Text>
+          <View style={styles.disclosureSummaryRow}>
+            {dotColor ? <View style={[styles.summaryDot, { backgroundColor: dotColor }]} /> : null}
+            <Text
+              style={[
+                styles.disclosureSummary,
+                { color: summaryColor ?? ink.textSecondary },
+              ]}
+              numberOfLines={1}
+            >
+              {summary}
+            </Text>
+          </View>
+        </View>
+        <Animated.View style={{ transform: [{ rotate }] }}>
+          <ChevronDown size={18} color={ink.textTertiary} strokeWidth={1.8} />
+        </Animated.View>
+      </Pressable>
+      {open ? (
+        <MotionReveal duration={200} vertical={4}>
+          <View style={styles.disclosureContent}>{children}</View>
+        </MotionReveal>
+      ) : null}
+    </View>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// Unboxed secondary rows inside System & autonomy disclosure
+// ─────────────────────────────────────────────────────────────────────
+
+function AgreementRow() {
   const router = useRouter();
+  const ink = useInk();
   const { data, isLoading } = useReviewAgreement(30);
   if (isLoading || !data || data.totalReviewed === 0) return null;
 
   const pct = Math.round(data.agreementPct);
-  const tone: 'mint' | 'rose' | 'default' = pct >= 65 ? 'mint' : pct >= 45 ? 'default' : 'rose';
+  const toneColor = pct >= 65 ? ink.mint : pct >= 45 ? ink.textPrimary : ink.rose;
 
   return (
     <Pressable
       onPress={() => router.push('/calibration')}
       accessibilityRole="button"
       accessibilityLabel="Open the calibration scorecard"
-      className="active:opacity-80"
+      style={({ pressed }) => [
+        styles.subSection,
+        styles.agreementRow,
+        { borderTopColor: ink.hairline, opacity: pressed ? 0.65 : 1 },
+      ]}
     >
-      <Tile className="flex-row items-center justify-between">
-        <View className="flex-1 gap-0.5 pr-3">
-          <TileLabel>Review agreement · 30d</TileLabel>
-          <Text className="text-[12px] leading-[17px] text-text-secondary dark:text-text-secondary-dark">
-            Compared with strategy feedback across {data.totalReviewed} review
-            {data.totalReviewed === 1 ? '' : 's'}.
-          </Text>
-        </View>
-        <TileValue size="lg" tone={tone}>
-          {pct}%
-        </TileValue>
-      </Tile>
+      <View style={styles.agreementCopy}>
+        <Text style={[styles.subLabel, { color: ink.textTertiary }]}>
+          REVIEW AGREEMENT · 30D
+        </Text>
+        <Text style={[styles.helperCopy, { color: ink.textSecondary }]}>
+          Across {data.totalReviewed} review{data.totalReviewed === 1 ? '' : 's'}
+        </Text>
+      </View>
+      <Text style={[styles.agreementPct, { color: toneColor }]}>{pct}%</Text>
     </Pressable>
   );
 }
 
-// ─────────────────────────────────────────────────────────────────────
-// System health tile. Self-hides when unreachable.
-// ─────────────────────────────────────────────────────────────────────
-
-function HealthTile() {
+function HealthSection() {
+  const ink = useInk();
   const { data, isLoading, isError } = useHealthFull();
-  if (isLoading || isError || !data) {
-    return (
-      <Tile inset className="gap-2">
-        <TileLabel>System checks</TileLabel>
-        <Text className="text-[13px] text-text-secondary dark:text-text-secondary-dark">
-          {isLoading ? 'Loading checks…' : 'System checks unavailable'}
-        </Text>
-      </Tile>
-    );
-  }
 
   return (
-    <Tile inset className="gap-3">
-      <TileLabel>System checks</TileLabel>
-      <View className="flex-row flex-wrap gap-y-3">
-        <View className="w-1/2 pr-2">
-          <HealthCell label="COUNCIL" h={data.council} />
+    <View style={[styles.subSection, { borderTopColor: ink.hairline }]}>
+      <Text style={[styles.subLabel, { color: ink.textTertiary }]}>SYSTEM CHECKS</Text>
+      {isLoading || isError || !data ? (
+        <Text style={[styles.helperCopy, { color: ink.textSecondary }]}>
+          {isLoading ? 'Loading checks…' : 'System checks unavailable'}
+        </Text>
+      ) : (
+        <View style={styles.healthGrid}>
+          <View style={styles.healthCell}>
+            <HealthCell label="COUNCIL" h={data.council} />
+          </View>
+          <View style={styles.healthCell}>
+            <HealthCell label="APPROVALS" h={data.approvals} />
+          </View>
+          <View style={styles.healthCell}>
+            <HealthCell label="BROKER" h={data.broker} />
+          </View>
+          <View style={styles.healthCell}>
+            <HealthCell label="RECONCILER" h={data.reconciler} />
+          </View>
+          <View style={styles.healthFull}>
+            <HealthCell label="LLM COST" h={data.llmCost} />
+          </View>
         </View>
-        <View className="w-1/2 pl-2">
-          <HealthCell label="APPROVALS" h={data.approvals} />
-        </View>
-        <View className="w-1/2 pr-2">
-          <HealthCell label="BROKER" h={data.broker} />
-        </View>
-        <View className="w-1/2 pl-2">
-          <HealthCell label="RECONCILER" h={data.reconciler} />
-        </View>
-        <View className="w-full pt-1">
-          <HealthCell label="LLM COST" h={data.llmCost} />
-        </View>
-      </View>
-    </Tile>
+      )}
+    </View>
   );
 }
 
 function HealthCell({ label, h }: { label: string; h: ComponentHealth }) {
-  return <StatusPill tone={_toneFromStatus(h.status)} label={label} hint={h.label} layout="dot" />;
+  return <StatusPill tone={toneFromStatus(h.status)} label={label} hint={h.label} layout="dot" />;
 }
 
-function _toneFromStatus(s: ComponentStatus): 'ok' | 'warning' | 'danger' | 'muted' {
+function toneFromStatus(s: ComponentStatus): 'ok' | 'warning' | 'danger' | 'muted' {
   switch (s) {
     case 'ok':
       return 'ok';
@@ -210,76 +609,220 @@ function _toneFromStatus(s: ComponentStatus): 'ok' | 'warning' | 'danger' | 'mut
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────
-// Scanner tile — the deterministic trigger loop (engine.scanner).
-//
-// Unlike the tiles above, this one never self-hides: SCANNER_ENABLED
-// defaults to off, and the point of this tile is making that visible,
-// not hiding it further. All four states (scheduler off / not armed /
-// armed-clean / armed-with-signals) render something.
-// ─────────────────────────────────────────────────────────────────────
-
-function ScannerTile() {
+function ScannerSection() {
+  const ink = useInk();
   const { data, isLoading } = useScannerStatus();
 
   return (
-    <Tile className="gap-2">
-      <TileLabel>Scanner</TileLabel>
+    <View style={[styles.subSection, { borderTopColor: ink.hairline }]}>
+      <Text style={[styles.subLabel, { color: ink.textTertiary }]}>SCANNER</Text>
       {isLoading || !data ? (
-        <View className="gap-2">
+        <View style={styles.skeletonGroup}>
           <Skeleton className="h-4 w-2/3" />
           <Skeleton className="h-4 w-1/2" />
         </View>
       ) : !data.schedulerEnabled ? (
-        <Text className="text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
+        <Text style={[styles.helperCopy, { color: ink.textTertiary }]}>
           Off · set COUNCIL_SCHEDULER_ENABLED=1 to arm the scheduler.
         </Text>
       ) : !data.triggerLoopArmed ? (
-        <Text className="text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
+        <Text style={[styles.helperCopy, { color: ink.textTertiary }]}>
           {data.scannerEnabledFlag
             ? 'SCANNER_ENABLED=1 but Alpaca data keys are missing — not started.'
             : 'Baseline sweep only · set SCANNER_ENABLED=1 to scan between sweeps.'}
         </Text>
       ) : data.signals.length === 0 ? (
-        <Text className="text-[12px] text-text-secondary dark:text-text-secondary-dark">
+        <Text style={[styles.helperCopy, { color: ink.textSecondary }]}>
           Watching {data.watchlistSize} symbol{data.watchlistSize === 1 ? '' : 's'} · no triggers
           right now.
         </Text>
       ) : (
-        <View className="gap-1.5">
+        <View style={styles.signalList}>
           {data.signals.slice(0, 4).map((s: ScanSignalDto, i: number) => (
-            <View key={`${s.symbol}-${s.rule}-${i}`} className="flex-row items-center gap-2">
-              <Text
-                className="w-12 text-[13px] font-medium text-text-primary dark:text-text-primary-dark"
-                style={{ fontVariant: ['tabular-nums'] }}
-              >
-                {s.symbol}
-              </Text>
+            <View key={`${s.symbol}-${s.rule}-${i}`} style={styles.signalRow}>
+              <Text style={[styles.signalSymbol, { color: ink.textPrimary }]}>{s.symbol}</Text>
               <DirectionPill
                 label={s.direction === 'bullish' ? 'BULL' : 'BEAR'}
                 tone={s.direction === 'bullish' ? 'mint' : 'rose'}
               />
               <Text
-                className="flex-1 text-[12px] text-text-secondary dark:text-text-secondary-dark"
+                style={[styles.signalRule, { color: ink.textSecondary }]}
                 numberOfLines={1}
               >
                 {s.rule.replace(/_/g, ' ')}
               </Text>
             </View>
           ))}
-          {data.signals.length > 4 && (
-            <Text className="text-[11px] text-text-tertiary dark:text-text-tertiary-dark">
+          {data.signals.length > 4 ? (
+            <Text style={[styles.moreText, { color: ink.textTertiary }]}>
               +{data.signals.length - 4} more
             </Text>
-          )}
+          ) : null}
         </View>
       )}
-    </Tile>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  date: { flex: 1 },
-  themeButton: { paddingHorizontal: 12 },
-  portfolio: { borderTopWidth: 1, paddingTop: 18 },
+  safe: { flex: 1 },
+  scroll: {
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    paddingBottom: 32,
+    gap: 18,
+  },
+  scrollWide: {
+    paddingHorizontal: 28,
+    paddingTop: 12,
+    gap: 24,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    minHeight: 44,
+  },
+  date: {
+    flex: 1,
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+    letterSpacing: 0.2,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deckSection: { gap: 12 },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  sectionTitle: {
+    fontFamily: 'Newsreader',
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.6,
+  },
+  headerLink: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingLeft: 8,
+  },
+  headerLinkText: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  disclosureGroup: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  disclosureTrigger: {
+    minHeight: 62,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 14,
+  },
+  disclosureCopy: { flex: 1, gap: 3 },
+  disclosureTitle: {
+    fontFamily: 'Figtree',
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+  },
+  disclosureSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  summaryDot: { width: 6, height: 6, borderRadius: 3 },
+  disclosureSummary: {
+    flex: 1,
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontVariant: ['tabular-nums'],
+  },
+  disclosureContent: { paddingBottom: 18 },
+  sectionBody: { gap: 12 },
+  systemBody: { gap: 12 },
+  inlineLink: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+  },
+  inlineLinkText: {
+    fontFamily: 'Figtree',
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '600',
+  },
+  helperCopy: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  subSection: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 14,
+    gap: 10,
+  },
+  subLabel: {
+    fontFamily: 'Figtree',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+    letterSpacing: 0.7,
+  },
+  agreementRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  agreementCopy: { flex: 1, gap: 2 },
+  agreementPct: {
+    fontFamily: 'Figtree',
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  healthGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 12 },
+  healthCell: { width: '50%', paddingRight: 8 },
+  healthFull: { width: '100%' },
+  skeletonGroup: { gap: 8 },
+  signalList: { gap: 8 },
+  signalRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  signalSymbol: {
+    width: 48,
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  signalRule: { flex: 1, fontFamily: 'Figtree', fontSize: 12, lineHeight: 16 },
+  moreText: { fontFamily: 'Figtree', fontSize: 11, lineHeight: 14 },
 });

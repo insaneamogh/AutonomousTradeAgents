@@ -10,7 +10,7 @@ import { MotionReveal } from '@/components/MotionReveal';
 import { recordedExecution } from '@/lib/decisionMotion';
 
 export function RiskExplanation({ symbol, verdict }: { symbol: string; verdict: TimelineEventDto }) {
-  const rule = typeof verdict.data.vetoRule === 'string' ? strategyLabel(verdict.data.vetoRule) : null;
+  const rule = typeof verdict?.data?.vetoRule === 'string' ? strategyLabel(verdict.data.vetoRule) : null;
   return (
     <MotionReveal>
       <Tile className="gap-3 overflow-hidden">
@@ -29,7 +29,12 @@ export function RiskExplanation({ symbol, verdict }: { symbol: string; verdict: 
 }
 
 export function ExecutionProgress({ events }: { events: TimelineEventDto[] }) {
-  const execution = recordedExecution(events);
+  const safeEvents = Array.isArray(events)
+    ? events
+        .filter((e): e is TimelineEventDto => e != null && typeof e === 'object')
+        .map((e) => ({ ...e, data: e.data && typeof e.data === 'object' ? e.data : {} }))
+    : [];
+  const execution = recordedExecution(safeEvents);
   if (!execution) return null;
   const { confirmed, requested, remaining, fills, unit } = execution;
   return (

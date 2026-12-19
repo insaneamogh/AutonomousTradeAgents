@@ -12,8 +12,8 @@
  */
 
 import { colorScheme } from 'nativewind';
-import { Platform } from 'react-native';
-import { palette } from '@app/ui/tokens';
+import { Appearance, Platform } from 'react-native';
+import { palette, type ThemeMode } from '@app/ui/tokens';
 import { create } from 'zustand';
 
 import { kv } from '@/lib/kv';
@@ -27,40 +27,54 @@ function loadInitial(): ThemePreference {
   return raw === 'light' || raw === 'dark' || raw === 'system' ? raw : 'system';
 }
 
-/** Push the preference into NativeWind. 'system' hands control back to the OS. */
-function applyToColorScheme(pref: ThemePreference): void {
+function resolveMode(pref: ThemePreference): ThemeMode {
+  if (pref === 'light' || pref === 'dark') return pref;
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return Appearance.getColorScheme() === 'dark' ? 'dark' : 'light';
+}
+
+/**
+ * Push the preference into NativeWind and web chrome.
+ * On web, always pass the resolved 'light' | 'dark' value (never 'system')
+ * so NativeWind's observable and `document.documentElement.classList` cannot
+ * diverge — react-native-css-interop's MutationObserver falls back to OS dark
+ * mode when given 'system' even when `.dark` is absent from `<html>`.
+ */
+function applyToColorScheme(pref: ThemePreference): ThemeMode {
+  const mode = resolveMode(pref);
   if (Platform.OS !== 'web' || typeof document === 'undefined') {
     colorScheme.set(pref);
-    return;
+    return mode;
   }
-  // On web, NativeWind's 'system' removes .dark even when the OS is dark.
-  const mode =
-    pref === 'system'
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-        ? 'dark'
-        : 'light'
-      : pref;
   colorScheme.set(mode);
   document.documentElement.classList.toggle('dark', mode === 'dark');
+  document.documentElement.style.colorScheme = mode;
   document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
     meta.content = palette[mode].bgCanvas;
   });
+  return mode;
 }
 
 interface ThemeState {
   preference: ThemePreference;
+  resolved: ThemeMode;
   setPreference: (pref: ThemePreference) => void;
   /** Re-apply the stored preference to NativeWind. Called once on app boot. */
   applyTheme: () => void;
 }
 
+const initialPreference = loadInitial();
+
 export const useThemeStore = create<ThemeState>((set, get) => ({
-  preference: loadInitial(),
+  preference: initialPreference,
+  resolved: resolveMode(initialPreference),
   setPreference: (pref) => {
     kv.set(STORAGE_KEY, pref);
     const update = () => {
-      applyToColorScheme(pref);
-      set({ preference: pref });
+      const resolved = applyToColorScheme(pref);
+      set({ preference: pref, resolved });
     };
     if (
       Platform.OS === 'web' &&
@@ -71,5 +85,8 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
       document.startViewTransition(update);
     } else update();
   },
-  applyTheme: () => applyToColorScheme(get().preference),
+  applyTheme: () => {
+    const resolved = applyToColorScheme(get().preference);
+    if (get().resolved !== resolved) set({ resolved });
+  },
 }));

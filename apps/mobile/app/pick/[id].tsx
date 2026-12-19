@@ -9,7 +9,7 @@ import { Paper } from '@/components/daybook/Paper';
 import { Columns } from '@/components/Columns';
 import { useTradingMode } from '@/hooks/useTradingMode';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -27,12 +27,14 @@ import {
   TileLabel,
   levelLabel,
 } from '@/components/bento';
+import { useInk } from '@/components/daybook/style';
 import { useDecideApproval, usePendingApprovals } from '@/hooks/useApprovals';
 import { useBrokerConnections } from '@/hooks/useBrokerConnections';
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
 
 /** ISO 8601 date ("2026-10-16") -> "Oct 16" for a compact contract label. */
 function formatExpiry(iso: string): string {
+  if (!iso) return '—';
   const d = new Date(`${iso}T00:00:00`);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -44,8 +46,10 @@ const FLAG_COPY: Record<string, string> = {
 };
 
 export default function PickDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id: rawId } = useLocalSearchParams<{ id?: string | string[] }>();
+  const id = (Array.isArray(rawId) ? rawId[0] : rawId) ?? undefined;
   const router = useRouter();
+  const ink = useInk();
   const { height } = useWindowDimensions();
   const { data: pending, isError, isLoading, refetch } = usePendingApprovals();
   const { data: connections } = useBrokerConnections();
@@ -59,26 +63,39 @@ export default function PickDetailScreen() {
   const [reviewed, setReviewed] = useState<ApprovalProposalDto>();
   const [reviewAgain, setReviewAgain] = useState(false);
   const mode = useTradingMode();
-  const connected = (connections ?? []).filter((c) => c.status === 'active');
+  const connected = (Array.isArray(connections) ? connections : []).filter((c) => c?.status === 'active');
   const brokerLabel =
     connected.map((c) => `${c.broker} (${c.isPaper ? 'paper' : 'live'})`).join(', ') ||
     'No verified connection';
-  const current = pending?.find((x) => x.id === id);
-  const p = current ?? (reviewed?.id === id ? reviewed : undefined);
+  const pendingList = Array.isArray(pending) ? pending : [];
+  const current = id ? pendingList.find((x) => x?.id === id) : undefined;
+  const p = current ?? (id && reviewed?.id === id ? reviewed : undefined);
   const window = useApprovalWindow(p?.expiresAt);
   const archiveId = p?.decisionId ?? null;
   const timeline = useDecisionTimeline(window.closed || !current ? archiveId : null);
   const expired = timeline.data?.status === 'expired';
   const riskBlocked = result?.riskBlocked === true;
   const disabled = isDemo || decide.isPending || window.closed || !current;
-  if (current && current !== reviewed) setReviewed(current);
+  if (
+    current &&
+    (current.id !== reviewed?.id ||
+      current.decisionId !== reviewed?.decisionId ||
+      current.expiresAt !== reviewed?.expiresAt ||
+      current.estimatedNotional !== reviewed?.estimatedNotional ||
+      current.qty !== reviewed?.qty)
+  ) {
+    setReviewed(current);
+  }
   useEffect(() => {
     if (!window.closed) return;
     void refetch();
   }, [window.closed, refetch]);
   if (!p) {
     return (
-      <SafeAreaView className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
+      <SafeAreaView
+        className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark"
+        style={{ backgroundColor: ink.bgCanvas }}
+      >
         <View className="flex-1 items-center justify-center px-4">
           {isLoading || decide.isPending ? (
             <ActivityIndicator accessibilityLabel="Loading proposal" />
@@ -104,7 +121,9 @@ export default function PickDetailScreen() {
   // isOption/contractType instead of reusing isBuy for direction/tone.
   const isOption = p.isOption === true;
   const contractLabel = isOption ? (p.contractType ?? '').toUpperCase() : '';
-  const entry = p.qty > 0 ? p.estimatedNotional / p.qty : 0;
+  const estimatedNotional = Number.isFinite(p.estimatedNotional) ? p.estimatedNotional : 0;
+  const qty = Number.isFinite(p.qty) ? p.qty : 0;
+  const entry = qty > 0 ? estimatedNotional / qty : 0;
   const timeStopDays = p.timeStopDays ?? 5;
 
   const decline = () => {
@@ -162,8 +181,12 @@ export default function PickDetailScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
-      <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
+    <SafeAreaView
+      edges={['top']}
+      className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark"
+      style={{ backgroundColor: ink.bgCanvas }}
+    >
+      <ScrollView contentContainerStyle={styles.scrollContent}>
         <Pressable
           onPress={() => goBack(router)}
           accessibilityRole="button"
@@ -293,7 +316,7 @@ export default function PickDetailScreen() {
           <Row k="Risk level" v={levelLabel(p.riskLevel)} />
           <Row
             k={isOption ? 'Premium at risk' : 'Notional'}
-            v={`$${Math.round(p.estimatedNotional).toLocaleString('en-US')}`}
+            v={`$${Math.round(estimatedNotional).toLocaleString('en-US')}`}
           />
           {(p.informationalFlags ?? []).map((f) => (
             <Text key={f} className="font-sans text-[13px] text-warning dark:text-warning-dark">
@@ -362,7 +385,7 @@ export default function PickDetailScreen() {
             edges={['bottom']}
             className="rounded-t-[28px] bg-bg-tile dark:bg-bg-tile-dark"
           >
-            <ScrollView style={{ maxHeight: height * 0.88 }} contentContainerClassName="px-5 pb-6 pt-5">
+            <ScrollView style={{ maxHeight: height * 0.88 }} contentContainerStyle={styles.modalContent}>
               <Text className="font-serif text-[30px] text-text-primary dark:text-text-primary-dark">
                 Confirm {p.symbol} order
               </Text>
@@ -371,8 +394,8 @@ export default function PickDetailScreen() {
                   k={isOption ? `Buy ${contractLabel}` : isBuy ? 'Buy' : 'Sell'}
                   v={
                     isOption
-                      ? `${p.qty} contract${p.qty === 1 ? '' : 's'} · ~$${Math.round(p.estimatedNotional).toLocaleString('en-US')}`
-                      : `${p.qty} sh · ~$${Math.round(p.estimatedNotional).toLocaleString('en-US')}`
+                      ? `${qty} contract${qty === 1 ? '' : 's'} · ~$${Math.round(estimatedNotional).toLocaleString('en-US')}`
+                      : `${qty} sh · ~$${Math.round(estimatedNotional).toLocaleString('en-US')}`
                   }
                 />
                 {isOption && (
@@ -520,3 +543,17 @@ function Row({ k, v }: { k: string; v: string }) {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 64,
+    paddingTop: 16,
+    gap: 16,
+  },
+  modalContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 24,
+    paddingTop: 20,
+  },
+});

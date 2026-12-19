@@ -6,7 +6,6 @@ import { useRouter } from 'expo-router';
 
 import { ErrorState, HapticPressable, Skeleton, cn } from '@app/ui';
 
-import { Tile, TileLabel } from '@/components/bento';
 import { useAccount } from '@/hooks/useAccount';
 import { useBrokerConnections } from '@/hooks/useBrokerConnections';
 
@@ -27,84 +26,96 @@ export function EquityTile() {
         accessibilityLabel="Connect a broker in Settings"
         testID="equity-no-broker"
       >
-        <Tile className="gap-1.5">
-          <TileLabel>Equity today</TileLabel>
-          <Text className="text-[28px] font-medium leading-[32px] text-text-primary dark:text-text-primary-dark">
+        <View className="gap-1.5 py-2">
+          <Text className="font-sans text-[12px] font-semibold uppercase tracking-[0.6px] text-text-tertiary dark:text-text-tertiary-dark">
+            Equity today
+          </Text>
+          <Text className="font-serif text-[26px] leading-[31px] text-text-primary dark:text-text-primary-dark">
             No broker connected
           </Text>
-          <Text className="text-[12px] text-text-secondary dark:text-text-secondary-dark">
+          <Text className="font-sans text-[13px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
             Connect one in Settings to see your real equity. Nothing here is a live number until you
             do.
           </Text>
-          <Text className="text-[12px] font-medium text-text-primary dark:text-text-primary-dark">
+          <Text className="font-sans text-[13px] font-semibold text-accent-text dark:text-accent-text-dark">
             Open Settings →
           </Text>
-        </Tile>
+        </View>
       </HapticPressable>
     );
   }
 
   if (account.isLoading || conns.isLoading) {
     return (
-      <Tile className="gap-2">
-        <TileLabel>Equity today</TileLabel>
-        <Skeleton className="h-12 w-52" />
+      <View className="gap-2 py-2">
+        <Text className="font-sans text-[12px] font-semibold uppercase tracking-[0.6px] text-text-tertiary dark:text-text-tertiary-dark">
+          Equity today
+        </Text>
+        <Skeleton className="h-10 w-48" />
         <Skeleton className="h-4 w-28" />
-      </Tile>
+      </View>
     );
   }
   if (account.isError || !account.data) {
     return (
-      <Tile>
+      <View className="py-2">
         <ErrorState
           title="Account unavailable"
           description="The agent server isn't reachable. Make sure the API is running."
           onRetry={() => account.refetch()}
         />
-      </Tile>
+      </View>
     );
   }
 
   const a = account.data;
   if (a.snapshotPending) {
     return (
-      <Tile>
-        <TileLabel>Waiting for first broker sync</TileLabel>
-      </Tile>
+      <View className="py-2">
+        <Text className="font-sans text-[13px] font-medium text-text-secondary dark:text-text-secondary-dark">
+          Waiting for first broker sync
+        </Text>
+      </View>
     );
   }
+
   const cur = a.currency ?? 'USD';
-  const positive = a.todayPnl >= 0;
-  const sign = positive ? '+' : '−';
+  const positive = a.todayPnl > 0;
+  const negative = a.todayPnl < 0;
+  const sign = positive ? '+' : negative ? '−' : '';
+
   return (
-    <Tile className="gap-1">
-      <TileLabel>
+    <View className="gap-1 py-2">
+      <Text className="font-sans text-[12px] font-semibold uppercase tracking-[0.6px] text-text-tertiary dark:text-text-tertiary-dark">
         Equity today · {a.brokerName} {a.isPaper ? 'paper' : 'live'}
-      </TileLabel>
+      </Text>
       <Text
-        className="text-[48px] font-medium leading-[52px] text-text-primary dark:text-text-primary-dark"
+        className="font-mono text-[34px] font-semibold leading-[40px] text-text-primary dark:text-text-primary-dark"
         style={styles.value}
         testID="equity-value"
       >
         {formatMoney(a.equity, cur)}
       </Text>
-      <View>
-        <Text
-          className={cn(
-            'text-[14px] font-medium',
-            positive ? 'text-mint dark:text-mint-dark' : 'text-rose dark:text-rose-dark',
-          )}
-          style={{ fontVariant: ['tabular-nums'] }}
-        >
-          {sign}
-          {formatMoney(Math.abs(a.todayPnl), cur)} · {sign}
-          {Math.abs(a.todayPnlPct).toFixed(1)}%
-        </Text>
-      </View>
-    </Tile>
+      <Text
+        className={cn(
+          'font-mono text-[14px] font-medium',
+          positive
+            ? 'text-mint dark:text-mint-dark'
+            : negative
+              ? 'text-rose dark:text-rose-dark'
+              : 'text-text-secondary dark:text-text-secondary-dark',
+        )}
+        style={styles.tabular}
+      >
+        {sign}
+        {formatMoney(Math.abs(a.todayPnl), cur)} · {sign}
+        {Math.abs(a.todayPnlPct).toFixed(1)}% today ({cur})
+      </Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  value: { fontVariant: ['tabular-nums'], letterSpacing: -1.2 },
+  value: { fontVariant: ['tabular-nums'], letterSpacing: -1.0 },
+  tabular: { fontVariant: ['tabular-nums'] },
 });

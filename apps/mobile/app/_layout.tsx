@@ -24,6 +24,7 @@ import { useInk, useIsDark } from '@/components/daybook/style';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
+  type ErrorBoundaryProps,
   Slot,
   useGlobalSearchParams,
   useRootNavigationState,
@@ -33,8 +34,8 @@ import {
 import { useFonts } from 'expo-font';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Platform } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Pressable, Platform, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
 
@@ -105,6 +106,32 @@ registerAuthSnapshot(() => {
   };
 });
 
+/**
+ * Root error boundary — prevents a single screen render crash from leaving
+ * the whole app on a blank white screen (Expo Router catches route errors here).
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  const ink = useInk();
+  return (
+    <SafeAreaView style={[styles.errorScreen, { backgroundColor: ink.bgCanvas }]}>
+      <View style={[styles.errorCard, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}>
+        <Text style={[styles.errorTitle, { color: ink.textPrimary }]}>Something went wrong</Text>
+        <Text style={[styles.errorBody, { color: ink.textSecondary }]} numberOfLines={4}>
+          {error?.message || 'An unexpected error interrupted this screen.'}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Try again"
+          onPress={() => void retry()}
+          style={[styles.errorButton, { backgroundColor: ink.cta }]}
+        >
+          <Text style={[styles.errorButtonLabel, { color: ink.ctaLabel }]}>Try again</Text>
+        </Pressable>
+      </View>
+    </SafeAreaView>
+  );
+}
+
 export default function RootLayout() {
   const [fontsReady, fontError] = useFonts({
     Newsreader: assetNewsreader_500Medium,
@@ -120,11 +147,29 @@ export default function RootLayout() {
     sync();
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') sync();
+    };
     media.addEventListener('change', sync);
     window.addEventListener('pageshow', sync);
+    window.addEventListener('load', sync);
+    document.addEventListener('visibilitychange', onVisibility);
+    // Re-sync after async CSS loads so NativeWind's MutationObserver cannot
+    // leave its internal colorScheme observable stuck on 'system'.
+    let headObserver: MutationObserver | undefined;
+    if (typeof MutationObserver !== 'undefined' && document.head) {
+      headObserver = new MutationObserver(() => sync());
+      headObserver.observe(document.head, { childList: true });
+    }
+    const stopObserving = () => headObserver?.disconnect();
+    window.addEventListener('load', stopObserving, { once: true });
     return () => {
       media.removeEventListener('change', sync);
       window.removeEventListener('pageshow', sync);
+      window.removeEventListener('load', sync);
+      window.removeEventListener('load', stopObserving);
+      document.removeEventListener('visibilitychange', onVisibility);
+      headObserver?.disconnect();
     };
   }, []);
 
@@ -345,9 +390,11 @@ function DeepLinkHandler() {
     }
 
     // Cold-start case — the app was launched FROM a deep link.
-    void Linking.getInitialURL().then((url) => {
-      if (url) void handle(url);
-    });
+    void Linking.getInitialURL()
+      .then((url) => {
+        if (url) void handle(url);
+      })
+      .catch(() => {});
 
     // Warm-start case — already running, a new deep link arrives.
     const sub = Linking.addEventListener('url', (event) => void handle(event.url));
@@ -464,11 +511,13 @@ function PushTapHandler() {
     }
 
     // Cold-start: the app was launched by tapping a notification.
-    void Notifications.getLastNotificationResponseAsync().then((resp) => {
-      if (resp?.notification?.request?.content?.data) {
-        routeForKind(resp.notification.request.content.data.kind);
-      }
-    });
+    void Notifications.getLastNotificationResponseAsync()
+      .then((resp) => {
+        if (resp?.notification?.request?.content?.data) {
+          routeForKind(resp.notification.request.content.data.kind);
+        }
+      })
+      .catch(() => {});
 
     // Warm-start: user taps a notification while the app is already in
     // memory (foreground OR background).
@@ -483,4 +532,41 @@ function PushTapHandler() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  errorScreen: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  errorCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderWidth: 1,
+    borderRadius: 22,
+    padding: 24,
+    gap: 12,
+  },
+  errorTitle: {
+    fontFamily: 'Newsreader',
+    fontSize: 28,
+    letterSpacing: -0.8,
+  },
+  errorBody: {
+    fontFamily: 'Figtree',
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  errorButton: {
+    marginTop: 8,
+    minHeight: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  errorButtonLabel: {
+    fontFamily: 'Figtree',
+    fontSize: 15,
+    fontWeight: '600',
+  },
 });

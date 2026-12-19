@@ -293,12 +293,14 @@ function GradeButton({
   const ink = useInk();
   const reduced = useReduced();
   const scale = useRef(new Animated.Value(1)).current;
-  const [Icon, label, color, backgroundColor] =
-    grade === 'good'
-      ? ([Check, 'Good call', ink.mint, ink.mintSubtle] as const)
-      : grade === 'bad'
-        ? ([X, 'Bad call', ink.rose, ink.roseSubtle] as const)
-        : ([ChevronsRight, 'Skip', ink.textPrimary, ink.bgTileInset] as const);
+  const isGood = grade === 'good';
+  const isBad = grade === 'bad';
+  const Icon = isGood ? Check : isBad ? X : ChevronsRight;
+  const label = isGood ? 'Good call' : isBad ? 'Bad call' : 'Skip';
+  const color = isGood ? ink.mint : isBad ? ink.rose : ink.textSecondary;
+  const backgroundColor = isGood ? ink.mintSubtle : isBad ? ink.roseSubtle : ink.bgTileInset;
+  const borderColor = isGood ? ink.mint : isBad ? ink.rose : ink.borderStrong;
+
   function press(toValue: number) {
     Animated.timing(scale, {
       toValue,
@@ -308,9 +310,7 @@ function GradeButton({
     }).start();
   }
   return (
-    <Animated.View
-      style={[grade === 'skip' ? styles.skip : styles.verdict, { transform: [{ scale }] }]}
-    >
+    <Animated.View style={[styles.verdict, { transform: [{ scale }] }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={grade === 'skip' ? 'Skip this trade' : 'Mark as ' + label.toLowerCase()}
@@ -318,10 +318,26 @@ function GradeButton({
         onPress={onPress}
         onPressIn={() => press(0.96)}
         onPressOut={() => press(1)}
-        style={[type.button, styles.action, disabled && styles.disabled, { backgroundColor }]}
+        style={({ pressed }) => [
+          styles.action,
+          {
+            backgroundColor,
+            borderColor,
+            opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
+          },
+        ]}
       >
-        <Icon size={17} color={color} />
-        <Text style={[type.label, styles.label, { color }]}>{label}</Text>
+        <View style={styles.iconSlot}>
+          <Icon size={18} color={color} strokeWidth={2.2} />
+        </View>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
+          style={[styles.label, { color }]}
+        >
+          {label}
+        </Text>
       </Pressable>
     </Animated.View>
   );
@@ -366,11 +382,33 @@ const styles = StyleSheet.create({
   wrap: { flexWrap: 'wrap' },
   heading: { fontSize: 23 },
   thesis: { gap: 4 },
-  controls: { flexDirection: 'row', gap: 8 },
-  skip: { flex: 0.77 },
-  verdict: { flex: 1 },
-  disabled: { opacity: 0.65 },
-  action: { minHeight: 52, paddingHorizontal: 4, borderRadius: 16, flexWrap: 'wrap', gap: 3 },
-  label: { fontWeight: '600', textAlign: 'center' },
+  controls: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
+  verdict: { flex: 1, minWidth: 0 },
+  action: {
+    minHeight: 72,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  iconSlot: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  label: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '600',
+    textAlign: 'center',
+    width: '100%',
+    includeFontPadding: false,
+  },
   receipt: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });

@@ -9,7 +9,7 @@ export function MotionReveal({
   delay = 0,
   animate = true,
   bar = false,
-  duration = bar ? 450 : 260,
+  duration = bar ? 450 : 220,
   horizontal = 0,
   vertical = horizontal ? 0 : 8,
 }: {
@@ -34,7 +34,10 @@ export function MotionReveal({
       value.setValue(1);
     };
     const play = (reduced: boolean) => {
-      if (cancelled || reduced) return;
+      if (cancelled || reduced) {
+        value.setValue(1);
+        return;
+      }
       value.setValue(0);
       Animated.timing(value, {
         delay,
@@ -42,9 +45,11 @@ export function MotionReveal({
         duration,
         easing: Easing.bezier(0.22, 1, 0.36, 1),
         useNativeDriver: Platform.OS !== 'web',
-      }).start();
+      }).start(({ finished }) => {
+        if (!cancelled && finished) value.setValue(1);
+      });
     };
-    if (Platform.OS === 'web' && typeof window.matchMedia === 'function') {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
       const onChange = (event: MediaQueryListEvent) => { if (event.matches) finish(); };
       preference.addEventListener('change', onChange);

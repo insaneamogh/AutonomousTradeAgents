@@ -43,6 +43,7 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
   const { data, isLoading, isError, refetch } = useReviewQueue(WINDOW_DAYS);
   const grade = useGradeDecision(WINDOW_DAYS);
   const router = useRouter();
+  const ink = useInk();
   const { decisionId } = useLocalSearchParams<{ decisionId?: string }>();
   const isDemo = useIsDemoSession();
   const [saved, setSaved] = useState<{ id: string; symbol: string } | null>(null);
@@ -167,13 +168,20 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
           <TradeSummary key={item.decisionId} item={item} disabled={disabled} submit={submit} />
         </View>
         <View style={wide ? styles.feedback : styles.stack}>
-          <Tile className="p-5 gap-3">
-            <Text className="font-serif text-[26px] text-text-primary dark:text-text-primary-dark">
-              Your verdict
-            </Text>
-            <Text className="font-sans text-[15px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
-              Given what the agent knew at entry, was this a good decision?
-            </Text>
+          <View
+            style={[
+              styles.verdictCard,
+              { backgroundColor: ink.bgTile, borderColor: ink.hairline },
+            ]}
+          >
+            <View style={styles.verdictHeader}>
+              <Text style={[styles.verdictTitle, { color: ink.textPrimary }]}>
+                Your verdict
+              </Text>
+              <Text style={[styles.verdictPrompt, { color: ink.textSecondary }]}>
+                Given what the agent knew at entry, was this a good decision?
+              </Text>
+            </View>
             {!isDemo && (
               <Feedback
                 key={item.decisionId}
@@ -181,10 +189,16 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
                 change={(next) => setDraft({ id: item.decisionId, ...next })}
               />
             )}
+            <View style={[styles.verdictDivider, { backgroundColor: ink.hairline }]} />
             <GradeButtons disabled={disabled} submit={submit} />
             <Text
               accessibilityLiveRegion="polite"
-              className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark"
+              style={[
+                styles.verdictStatus,
+                {
+                  color: grade.isError ? ink.rose : ink.textTertiary,
+                },
+              ]}
             >
               {isDemo
                 ? DEMO_DISABLED_REASON
@@ -194,7 +208,7 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
                     ? 'Couldn’t save. Tap your grade to retry.'
                     : 'Grades save your feedback. They never place orders.'}
             </Text>
-          </Tile>
+          </View>
         </View>
       </Animated.View>
     </>
@@ -213,4 +227,32 @@ const styles = StyleSheet.create({
   summary: { flex: 1.12, minWidth: 0 },
   stack: { width: '100%' },
   feedback: { flex: 1, minWidth: 0 },
+  verdictCard: {
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 20,
+    gap: 16,
+  },
+  verdictHeader: { gap: 4 },
+  verdictTitle: {
+    fontFamily: 'Newsreader',
+    fontSize: 27,
+    lineHeight: 33,
+    letterSpacing: -0.5,
+  },
+  verdictPrompt: {
+    fontFamily: 'Figtree',
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  verdictDivider: {
+    height: StyleSheet.hairlineWidth,
+    width: '100%',
+  },
+  verdictStatus: {
+    fontFamily: 'Figtree',
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+  },
 });
