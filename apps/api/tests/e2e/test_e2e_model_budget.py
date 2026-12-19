@@ -12,12 +12,18 @@ from trading_agents.llm import Model
 pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("e2e_db")]
 
 
-@pytest.mark.parametrize(("model", "attempts", "usd"), [
-    (Model.HAIKU, 9, "100"),
-    ("gemini-3.1-flash-lite", 100, "0.10"),
-])
+@pytest.mark.parametrize(
+    ("model", "attempts", "usd"),
+    [
+        (Model.HAIKU, 9, "100"),
+        ("gemini-3.1-flash-lite", 100, "0.10"),
+    ],
+)
 async def test_racing_workers_cannot_exceed_the_call_cap(
-    monkeypatch: pytest.MonkeyPatch, model: str, attempts: int, usd: str,
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    attempts: int,
+    usd: str,
 ) -> None:
     monkeypatch.setattr(budget, "council_mode", lambda: "hybrid")
     monkeypatch.setenv("MAX_DAILY_LLM_CALLS", "5")
@@ -37,3 +43,24 @@ async def test_racing_workers_cannot_exceed_the_call_cap(
     results = await asyncio.gather(*(call() for _ in range(attempts)), return_exceptions=True)
     assert results.count(None) == 5, results
     assert sum(isinstance(r, budget.BudgetBlocked) for r in results) == attempts - 5
+
+
+async def test_monthly_cap_includes_other_users_and_previous_days(monkeypatch):
+    from sqlalchemy import text
+
+    from engine.db import async_session_factory
+
+    monkeypatch.setattr(budget, "council_mode", lambda: "hybrid")
+    monkeypatch.setenv("MAX_DAILY_LLM_SPEND_USD", "50")
+    monkeypatch.setenv("MAX_MONTHLY_LLM_SPEND_USD", "20")
+    token = budget._current.set({"role": "event_veto", "user_id": None, "council_run_id": None})
+    try:
+        await budget.reserve(Model.HAIKU, {}, 200)
+        async with async_session_factory()() as db, db.begin():
+            await db.execute(
+                text("UPDATE llm_calls SET cost_usd=20,called_at=date_trunc('month',now(),'UTC')")
+            )
+        with pytest.raises(budget.BudgetBlocked, match="Monthly"):
+            await budget.reserve("gemini-3.1-flash-lite", {}, 200)
+    finally:
+        budget._current.reset(token)

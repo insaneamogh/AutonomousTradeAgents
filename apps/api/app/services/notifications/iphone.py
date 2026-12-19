@@ -1,4 +1,4 @@
-"""Owner-only iPhone Home Screen push. Never log capability URLs or push keys."""
+"""Account-scoped iPhone Home Screen push. Never log capability URLs or push keys."""
 
 import asyncio
 import base64
@@ -43,8 +43,6 @@ class Subscription(BaseModel):
 
 
 def owner(user: AuthedUser = Depends(require_real_auth)) -> UUID:
-    if str(user.id) != os.getenv("AGENT_CRON_USER_ID"):
-        raise HTTPException(403, "Paper account owner only")
     return UUID(str(user.id))
 
 

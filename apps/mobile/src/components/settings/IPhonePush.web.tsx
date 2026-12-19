@@ -35,7 +35,7 @@ export function IPhonePush() {
           : 'Paper trade details and P&L may appear on your lock screen. Tap below, then tap Allow.',
       );
     })().catch(() =>
-      setState('Push setup is unavailable. Sign in with the paper account owner profile.'),
+      setState('Push setup is unavailable. Sign in to Morrow and try again.'),
     );
   }, [unsupported]);
   async function change(enable: boolean) {
@@ -52,8 +52,8 @@ export function IPhonePush() {
         const sub =
           current ??
           (await sw.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
-        setRegistered(true);
         await request(root + '/register', { method: 'POST', body: sub.toJSON() });
+        setRegistered(true);
         setState('Apple accepted the test. Check Notification Center for Morrow.');
       } else {
         if (current) {

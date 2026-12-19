@@ -55,7 +55,7 @@ async def agent_activity(user_id: str) -> dict:
             SELECT r.reviewed_at AS at, r.grade, d.symbol, d.id, d.realized_pnl AS pnl
             FROM decision_review r JOIN agent_decisions d
             ON d.id=r.decision_id AND d.user_id=r.operator_user_id
-            WHERE r.operator_user_id=CAST(:uid AS uuid)
+            WHERE r.operator_user_id=CAST(:uid AS uuid) AND d.realized_pnl IS NOT NULL
             AND r.reviewed_at >= now() - interval '180 days'
             ORDER BY r.reviewed_at DESC LIMIT 20
         """)

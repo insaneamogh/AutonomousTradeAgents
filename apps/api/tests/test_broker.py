@@ -158,6 +158,8 @@ def test_start_returns_pkce_authorize_url(client: TestClient) -> None:
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["authorizeUrl"].startswith("https://app.alpaca.markets/oauth/authorize?")
+    assert "env=paper" in body["authorizeUrl"]
+    assert "account%3Awrite" not in body["authorizeUrl"]
     assert "code_challenge=" in body["authorizeUrl"]
     assert "code_challenge_method=S256" in body["authorizeUrl"]
     assert body["state"]
@@ -582,7 +584,7 @@ def _capture_redirect_uri_sent_to_token_endpoint() -> tuple[dict[str, list[str]]
         return httpx.Response(
             200,
             json={
-                "access_token": "tok-XXX",
+                "access_token": "tok-XXX", "account_number": "PA-TEST",
                 "refresh_token": "",
                 "expires_in": 0,
                 "token_type": "Bearer",

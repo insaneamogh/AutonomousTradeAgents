@@ -118,6 +118,7 @@ export function useGradeDecision(windowDays = 30) {
       });
       void queryClient.invalidateQueries({ queryKey: ['review', 'queue', userId ?? 'anon'] });
       void queryClient.invalidateQueries({ queryKey: ['review', 'agreement', userId ?? 'anon'] });
+      void queryClient.invalidateQueries({ queryKey: ['learning', userId] });
       void queryClient.invalidateQueries({ queryKey: ['agent-activity', userId] });
       void queryClient.invalidateQueries({ queryKey: ['calibrationScorecard', userId ?? 'anon'] });
     },

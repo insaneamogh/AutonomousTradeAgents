@@ -50,6 +50,9 @@ def order() -> list[str]:
         return []
     if first not in MODELS:
         first = "anthropic"
+    fallback = os.getenv("MORROW_FALLBACK_PROVIDER", "").strip().lower()
+    if fallback:
+        return [first, fallback] if fallback in MODELS and fallback != first else [first]
     return [first, *(p for p in MODELS if p != first)]
 
 

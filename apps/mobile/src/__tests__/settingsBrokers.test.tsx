@@ -163,13 +163,13 @@ describe('BrokersCard', () => {
     }
   });
 
-  it('keeps the native deep link off the web flag on a phone', async () => {
+  it('uses the single registered HTTPS callback on a phone', async () => {
     setConnections([]);
     const tree = render(<BrokersCard />);
     await act(async () => {
       await press(tree, 'connect-alpaca-paper');
     });
-    expect(bc.startAlpacaOAuth).toHaveBeenCalledWith(true, undefined);
+    expect(bc.startAlpacaOAuth).toHaveBeenCalledWith(true, 'web');
   });
 
   it('Cancel stops waiting', async () => {
@@ -204,7 +204,7 @@ describe('BrokersCard', () => {
     await act(async () => {
       await press(tree, 'reconnect-alpaca');
     });
-    expect(bc.startAlpacaOAuth).toHaveBeenCalledWith(true, Platform.OS === 'web' ? 'web' : undefined);
+    expect(bc.startAlpacaOAuth).toHaveBeenCalledWith(true, 'web');
   });
 
   it('still shows enabled server paper connections as healthy', () => {

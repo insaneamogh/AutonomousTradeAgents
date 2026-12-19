@@ -15,7 +15,7 @@ import logging
 import uuid
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.time import utc_now
@@ -84,6 +84,11 @@ class PostgresBrokerStore:
                 .on_conflict_do_update(
                     constraint="uq_broker_connections_user_broker_env",
                     set_=dict(
+                        # Consent for one account must never authorize another.
+                        auto_approve_consent=case(
+                            (BrokerConnection.account_number.is_distinct_from(account_number), False),
+                            else_=BrokerConnection.auto_approve_consent,
+                        ),
                         account_number=account_number,
                         encrypted_access_token=encrypted_access_token,
                         encrypted_refresh_token=encrypted_refresh_token,

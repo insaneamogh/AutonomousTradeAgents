@@ -130,12 +130,13 @@ def _landing_page(
         links.append(f'<a href="{esc(web, quote=True)}">Return to the app</a>')
         links.append('<a href="autotrader://settings">Open the phone app</a>')
     else:
-        links.append('<a href="autotrader://settings">Return to the app</a>')
+        links.append('<a href="/settings/brokers">Return to the app</a>')
+        links.append('<a href="autotrader://settings">Open the phone app</a>')
     body = f"<h2>{esc(title)}</h2><p>{para}</p>"
     if note:
         body += f"<p><small>{esc(note)}</small></p>"
     body += "<p>" + " | ".join(links) + "</p>"
-    return HTMLResponse(body, status_code=status_code)
+    return HTMLResponse(body, status_code=status_code, headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
 
 
 def _require_crypto() -> None:
@@ -183,6 +184,8 @@ async def start_alpaca_oauth(
     # native deep-link default, completely unchanged.
     redirect_uri = alpaca_oauth.default_web_redirect_uri() if body.platform == "web" else None
 
+    if not body.is_paper:
+        raise HTTPException(400, "Connect an Alpaca paper account only.")
     built = alpaca_oauth.build_authorize_url(redirect_uri=redirect_uri)
     pending.put(
         PendingOAuth(
@@ -269,6 +272,8 @@ async def _complete_alpaca_connect(
             detail="state mismatch",
         )
 
+    if not stash.is_paper:
+        raise HTTPException(400, "Restart with a paper account.")
     try:
         tokens = await alpaca_oauth.exchange_code_for_tokens(
             code=code,
@@ -401,7 +406,7 @@ async def alpaca_browser_redirect(
         f"Alpaca {kind} account connected ✓",
         "Account ",
         rec.account_number or "unknown",
-        " is now linked — you can close this tab and return to the app.",
+        " is linked. Return to Morrow to choose whether to allow automatic paper trades.",
     )
 
 

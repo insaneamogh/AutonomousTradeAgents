@@ -182,7 +182,7 @@ async def _verified_proposal_ids(
     if uid is None:
         return set()
 
-    from sqlalchemy import select
+    from sqlalchemy import select, text
 
     from engine.db.models import AgentDecision
 
@@ -191,6 +191,13 @@ async def _verified_proposal_ids(
         rows = await session.execute(
             select(proposal_id, AgentDecision.reasoning)
             .where(AgentDecision.user_id == uid, proposal_id.in_(proposal_ids))
+            # A promoted review rule leaves the proposal pending for the user.
+            # This gate is never on the exit or manual execution paths.
+            .where(text("""NOT EXISTS (
+                SELECT 1 FROM paper_review_rules r WHERE r.user_id=agent_decisions.user_id
+                AND r.strategy=agent_decisions.selected_strategy
+                AND r.regime=agent_decisions.regime AND r.side=agent_decisions.final_action
+            )"""))
         )
         verified = set()
         for pid, reasoning in rows:

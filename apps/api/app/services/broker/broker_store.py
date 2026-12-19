@@ -123,6 +123,8 @@ class InMemoryBrokerStore:
         )
         now = utc_now()
         if existing is not None:
+            if existing.account_number != account_number:
+                existing.auto_approve_consent = False
             existing.account_number = account_number
             existing.encrypted_access_token = encrypted_access_token
             existing.encrypted_refresh_token = encrypted_refresh_token

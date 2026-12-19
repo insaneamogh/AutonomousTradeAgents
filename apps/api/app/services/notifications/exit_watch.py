@@ -57,10 +57,23 @@ async def collect(factory, owner: UUID) -> int:
     return len(ids)
 
 
-async def watch(owner_id: str) -> None:
+async def collect_all() -> int:
+    from app.services.broker.broker_store import get_broker_store
+
+    accounts = await get_broker_store().list_active_connections_by_broker("alpaca")
+    count = 0
+    for user in {a.user_id for a in accounts if a.is_paper}:
+        try:
+            count += await collect(async_session_factory(), UUID(str(user)))
+        except Exception:
+            log.exception("Paper exit check failed for one account")
+    return count
+
+
+async def watch() -> None:
     while True:
         try:
-            count = await collect(async_session_factory(), UUID(owner_id))
+            count = await collect_all()
             log.info("Paper exit monitor: %d new notices, next check in 30 minutes", count)
         except Exception:
             log.exception("Paper exit monitor failed")

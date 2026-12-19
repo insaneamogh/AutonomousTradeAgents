@@ -106,3 +106,13 @@ async def test_task_routing_respects_key_health_and_explicit_provider(monkeypatc
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
     monkeypatch.setenv("LLM_FALLBACK_ENABLED", "0")
     assert routing.for_task("fundamental") == ["gemini"]
+
+
+def test_only_configured_fallback(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("MORROW_FALLBACK_PROVIDER", "gemini")
+    assert routing.for_task("event_veto") == ["anthropic", "gemini"]
+    routing.failure("anthropic", "fake-anthropic", 429)
+    assert routing.candidates() == ["gemini"]
+    routing.failure("gemini", "fake-gemini", 401)
+    assert routing.candidates() == []

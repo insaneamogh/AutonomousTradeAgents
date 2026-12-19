@@ -39,6 +39,7 @@ import {
 
 import { BentoQuiet, HeroHeadline, Tile, TileLabel, TileValue } from '@/components/bento';
 import type { Grade, ReviewQueueItem } from '@/hooks/useReview';
+import { Feedback, blank, feedback } from '@/components/daybook/Learning';
 import { useGradeDecision, useReviewQueue } from '@/hooks/useReview';
 
 const WINDOW_DAYS = 30;
@@ -46,9 +47,7 @@ const WINDOW_DAYS = 30;
 export default function ReviewScreen() {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
-      <ScrollView
-        contentContainerClassName="grow w-full max-w-[760px] self-center px-5 pt-5 pb-12 gap-4"
-      >
+      <ScrollView contentContainerClassName="grow w-full max-w-[760px] self-center px-5 pt-5 pb-12 gap-4">
         <View className="gap-3">
           <Header />
         </View>
@@ -77,7 +76,7 @@ function Header() {
     <View className="gap-3">
       <View className="flex-row items-center justify-between">
         <HeroHeadline>Trade review</HeroHeadline>
-        <BentoQuiet label="My grades" onPress={() => router.push('/calibration')} />
+        <BentoQuiet label="My grades & learning" onPress={() => router.push('/calibration')} />
       </View>
       <Text className="font-sans text-[14px] leading-[20px] text-text-secondary dark:text-text-secondary-dark">
         Was the decision sound given what was known at entry? Your grade records feedback. It never
@@ -150,6 +149,7 @@ function Body() {
   const [saved, setSaved] = useState<{ id: string; symbol: string } | null>(null);
   const [reviewedTarget, setReviewedTarget] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const [draft, setDraft] = useState({ id: '', ...blank });
 
   if (isLoading) {
     return (
@@ -239,7 +239,11 @@ function Body() {
     inFlight.current = true;
     setSaved(null);
     grade.mutate(
-      { decisionId: item.decisionId, grade: g },
+      {
+        decisionId: item.decisionId,
+        grade: g,
+        notes: draft.id === item.decisionId ? feedback(draft) : undefined,
+      },
       {
         onSuccess: () => {
           setSaved({ id: item.decisionId, symbol: item.symbol });
@@ -256,6 +260,12 @@ function Body() {
     <>
       {refreshNotice}
       {handOff}
+      {deck[0] && !isDemo && (
+        <Feedback
+          draft={draft.id === deck[0].decisionId ? draft : blank}
+          change={(next) => setDraft({ id: deck[0].decisionId, ...next })}
+        />
+      )}
       <SwipeDeck
         key={deck[0]?.decisionId}
         items={deck}
@@ -342,7 +352,8 @@ function ReviewCardBody({ item }: { item: ReviewQueueItem }) {
           </Text>
         </View>
         <Text className="font-sans text-[13px] text-text-tertiary dark:text-text-tertiary-dark">
-          {item.closedAt ? 'Closed ' : 'Decided '}{formatRelative(item.closedAt ?? item.triggeredAt)}
+          {item.closedAt ? 'Closed ' : 'Decided '}
+          {formatRelative(item.closedAt ?? item.triggeredAt)}
         </Text>
       </View>
 

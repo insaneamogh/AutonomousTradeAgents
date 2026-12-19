@@ -1,3 +1,4 @@
+import { Learning } from '@/components/daybook/Learning';
 import { AgentActivity } from '@/components/daybook/AgentActivity';
 import { goBack } from '@/lib/navigation';
 import { MonthlyCalibration } from '@/components/daybook/MonthlyCalibration';
@@ -38,6 +39,7 @@ export default function CalibrationScreen() {
           <HeroSub>Your grades record the quality of a decision. A good decision can still lose money.</HeroSub>
         </View>
 
+        <Learning />
         <AgentActivity reviews />
         <HeroSub>Calibration compares your grade with the strategy review. Skips and unscored trades do not count.</HeroSub>
         {isLoading ? (

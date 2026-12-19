@@ -211,7 +211,7 @@ async def test_filled_ledger_and_saved_review(monkeypatch, outbox):
         assert history["positions"][0]["entryFilledAt"] == filled_at
         queue = "/api/v1/review/queue?windowDays=30"
         assert (await api.get(queue)).json()["items"][0]["decisionId"] == pid
-        grade = await api.post("/api/v1/review/" + pid, json={"grade": "good"})
+        grade = await api.post("/api/v1/review/" + pid, json={"grade": "good", "notes":"[Well executed] held the plan"})
         assert grade.status_code == 200
         assert (await api.get(queue)).json()["items"] == []
         audit = (await api.get("/api/v1/decisions/agent-activity")).json()
@@ -223,3 +223,10 @@ async def test_filled_ledger_and_saved_review(monkeypatch, outbox):
         report = result.json()
         assert report["history"]["strategies"][0]["trades"] == 1
         assert report["overlaps"] == []
+        learn = (await api.get("/api/v1/review/learning")).json()
+        assert learn["memory"][0]["notes"] == "[Well executed] held the plan"
+        assert learn["rules"] == []
+        response = await api.put("/api/v1/review/learning/rule", json={
+            "strategy":"momentum", "side":"BUY", "regime":"bull", "enabled":True})
+        assert response.status_code == 409
+        assert (await api.post("/api/v1/review/passes/"+pid,json={"grade":"bad"})).status_code == 404

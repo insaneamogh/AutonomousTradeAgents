@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from typing import Literal
 
 from app.services.broker import alpaca_oauth, zerodha_connect
-from app.services.broker.env_bootstrap import env_keys_present
 
 AuthKind = Literal["oauth", "request_token", "api_key"]
 CatalogStatus = Literal["available", "needs_server_config", "planned"]
@@ -50,7 +49,7 @@ def _unset(*names: str) -> tuple[str, ...]:
 
 
 def build_catalog() -> list[BrokerCatalogEntry]:
-    alpaca_ok = alpaca_oauth.is_configured() or env_keys_present()
+    alpaca_ok = alpaca_oauth.is_configured()
     alpaca_missing = (
         () if alpaca_ok
         else ("ALPACA_OAUTH_CLIENT_ID", "ALPACA_OAUTH_CLIENT_SECRET")
@@ -63,7 +62,7 @@ def build_catalog() -> list[BrokerCatalogEntry]:
             auth="oauth",
             status="available" if alpaca_ok else "needs_server_config",
             supports_paper=True, supports_options=True,
-            note="US stocks and options. Paper and live accounts.",
+            note="Connect your own Alpaca paper account. Live trading is disabled.",
             missing_config=alpaca_missing,
         ),
         BrokerCatalogEntry(

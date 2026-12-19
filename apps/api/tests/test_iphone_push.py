@@ -7,7 +7,6 @@ import pytest
 import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.services.notifications import iphone
@@ -47,8 +46,7 @@ def test_apple_payload_is_signed_and_encrypted(monkeypatch):
     assert b"sample breakout" not in calls[0][1]["data"]
 
 
-def test_other_accounts_cannot_register(monkeypatch):
+def test_subscription_identity_comes_from_authenticated_user(monkeypatch):
     monkeypatch.setenv("AGENT_CRON_USER_ID", str(uuid4()))
-    with pytest.raises(HTTPException) as error:
-        iphone.owner(SimpleNamespace(id=str(uuid4())))
-    assert error.value.status_code == 403
+    other = uuid4()
+    assert iphone.owner(SimpleNamespace(id=str(other))) == other

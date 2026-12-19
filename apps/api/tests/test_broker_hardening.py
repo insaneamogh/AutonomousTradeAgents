@@ -190,5 +190,9 @@ def test_catalog_lists_four_and_reports_missing_names_only(
     monkeypatch.setenv("ALPACA_API_KEY", "k")
     monkeypatch.setenv("ALPACA_SECRET_KEY", "s")
     items = {i["id"]: i for i in client.get("/api/v1/broker/catalog", headers=_h(access)).json()}
+    assert items["alpaca"]["status"] == "needs_server_config"
+    monkeypatch.setenv("ALPACA_OAUTH_CLIENT_ID", "client")
+    monkeypatch.setenv("ALPACA_OAUTH_CLIENT_SECRET", "secret")
+    items = {i["id"]: i for i in client.get("/api/v1/broker/catalog", headers=_h(access)).json()}
     assert items["alpaca"]["status"] == items["zerodha"]["status"] == "available"
     assert items["alpaca"]["missingConfig"] == []

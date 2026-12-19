@@ -168,7 +168,7 @@ class AuthorizeBuild:
 
 def build_authorize_url(
     *,
-    scopes: tuple[str, ...] = ("account:write", "trading"),
+    scopes: tuple[str, ...] = ("trading",),
     redirect_uri: str | None = None,
 ) -> AuthorizeBuild:
     """Construct an /oauth/authorize URL with PKCE.
@@ -182,6 +182,7 @@ def build_authorize_url(
     challenge = code_challenge_from_verifier(verifier)
 
     params = {
+        "env": "paper",
         "response_type": "code",
         "client_id": client_id(),
         "redirect_uri": redirect_uri or default_redirect_uri(),
@@ -262,11 +263,22 @@ async def exchange_code_for_tokens(
     if resp.status_code >= 400:
         # Don't log the body — it may include client_secret echo / sensitive
         # error context. Status + truncated message is enough for triage.
-        snippet = resp.text[:200]
-        logger.warning("alpaca token exchange failed: %s — %s", resp.status_code, snippet)
+        logger.warning("alpaca token exchange failed: %s", resp.status_code)
         raise TokenExchangeError(f"token endpoint returned {resp.status_code}")
 
     data = resp.json()
+    # Standard Alpaca grants may contain just a bearer token, without a number.
+    if data.get("access_token") and not data.get("account_number"):
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as paper:
+                account = await paper.get(
+                    "https://paper-api.alpaca.markets/v2/account",
+                    headers={"Authorization": "Bearer " + data["access_token"]},
+                )
+                account.raise_for_status()
+                data["account_number"] = account.json()["account_number"]
+        except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+            raise TokenExchangeError("Unable to verify the Alpaca paper account") from exc
     return IssuedBrokerTokens(
         access_token=str(data.get("access_token", "")),
         refresh_token=str(data.get("refresh_token", "")),

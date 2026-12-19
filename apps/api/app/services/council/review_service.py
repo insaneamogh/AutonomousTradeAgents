@@ -220,7 +220,7 @@ async def build_agreement(
 
     return AgreementResponse(
         window_days=window_days,
-        total_reviewed=len(reviews),
+        total_reviewed=sum(r.decision_id in decisions_by_id for r in reviews),
         agreement_pct=(agreeing / counted * 100) if counted else 0.0,
         buckets=buckets,
     )

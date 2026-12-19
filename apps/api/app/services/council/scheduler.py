@@ -387,10 +387,10 @@ class CouncilScheduler:
     def start(self) -> None:
         if self._tasks:
             return
-        if _flag("USE_POSTGRES") and _flag("PAPER_EXIT_WATCH_ENABLED") and os.getenv("AGENT_CRON_USER_ID"):
+        if _flag("USE_POSTGRES") and _flag("PAPER_EXIT_WATCH_ENABLED"):
             from app.services.notifications.exit_watch import watch
 
-            self._tasks.append(asyncio.create_task(watch(os.environ["AGENT_CRON_USER_ID"])))
+            self._tasks.append(asyncio.create_task(watch()))
         if _flag("COUNCIL_BASELINE_ENABLED", default=True):
             self._tasks.append(asyncio.create_task(self._baseline_loop()))
         else:

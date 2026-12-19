@@ -76,6 +76,20 @@ async def reserve(model: str, payload: Any, max_tokens: int) -> None:
         await session.execute(text("SELECT pg_advisory_xact_lock(746291032)"))
         now = datetime.now(UTC)
         today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        # Same lock as daily admission, including reservations by other users/workers.
+        try:
+            monthly = Decimal(os.getenv("MAX_MONTHLY_LLM_SPEND_USD", "20"))
+        except InvalidOperation as exc:
+            raise BudgetBlocked("Invalid monthly budget") from exc
+        if not monthly.is_finite() or monthly <= 0:
+            raise BudgetBlocked("Monthly model budget disabled")
+        month_cost = await session.scalar(
+            select(func.coalesce(func.sum(LlmCall.cost_usd), 0)).where(
+                LlmCall.called_at >= today.replace(day=1), LlmCall.is_mock.is_(False)
+            )
+        )
+        if month_cost is None or month_cost + estimate > min(monthly, Decimal(20)):
+            raise BudgetBlocked("Monthly model budget reached")
         cap = daily_call_cap(council_mode())
         if cap is not None:
             calls = await session.scalar(

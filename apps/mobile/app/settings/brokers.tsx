@@ -105,7 +105,7 @@ export function BrokersCard() {
     try {
       // A browser cannot catch the autotrader:// deep link, so on web the
       // server hands back its own HTTPS landing page as the redirect.
-      const started = await startAlpacaOAuth(isPaper, Platform.OS === 'web' ? 'web' : undefined);
+      const started = await startAlpacaOAuth(isPaper, 'web');
       // oauthNotConfigured: Alpaca's own page would reject the placeholder
       // client id with a generic error, so show the server's warning instead.
       if (started.oauthNotConfigured) {
@@ -113,6 +113,10 @@ export function BrokersCard() {
         return;
       }
       setPendingState(started.state);
+      if (Platform.OS === 'web') {
+        window.location.assign(started.authorizeUrl);
+        return;
+      }
       const canOpen = await Linking.canOpenURL(started.authorizeUrl);
       if (!canOpen) {
         setConnectError("Couldn't open the broker authorization page.");
@@ -190,7 +194,7 @@ export function BrokersCard() {
       );
     }
 
-    if (entry.status === 'needs_server_config') {
+    if (!active && entry.status === 'needs_server_config') {
       return (
         <Card
           key={entry.id}
@@ -255,9 +259,8 @@ export function BrokersCard() {
             Connect Alpaca
           </Text>
           <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
-            Link your Alpaca account so the agent can read positions and (with your approval per
-            trade) place orders. Paper-only in Phase 3 - live is gated on the paper-validation
-            phase.
+            Sign in at Alpaca and choose your paper account. Review each order yourself or turn
+            on automatic paper trading after connecting.
           </Text>
           <Button
             label={pendingState ? 'Waiting for browser…' : 'Connect Alpaca paper'}
