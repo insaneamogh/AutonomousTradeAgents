@@ -1,10 +1,8 @@
-import type { Router } from 'expo-router';
-
-/**
- * Back that cannot strand anyone. After a web reload or a deep link there is
- * no history to pop, and `router.back()` would do nothing (or leave the app).
- */
-export function goBack(router: Router): void {
+export function goBack(router: {
+  canGoBack: () => boolean;
+  back: () => void;
+  replace: (href: '/') => void;
+}): void {
   if (router.canGoBack()) router.back();
   else router.replace('/');
 }

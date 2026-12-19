@@ -46,7 +46,7 @@ export function CompanyLogo({ symbol, size = 40 }: { symbol: string; size?: numb
       {company && failed !== ticker ? (
         <Image
           accessible={false}
-          source={company.source}
+          source={company.source as number}
           contentFit="contain"
           cachePolicy="memory-disk"
           recyclingKey={ticker}

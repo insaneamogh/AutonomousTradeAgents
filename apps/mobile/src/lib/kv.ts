@@ -20,16 +20,35 @@ interface SyncKv {
   delete(key: string): void;
 }
 
+function createMemoryKv(): SyncKv {
+  const store = new Map<string, string>();
+  return {
+    getString: (key) => store.get(key),
+    set: (key, value) => {
+      store.set(key, value);
+    },
+    delete: (key) => {
+      store.delete(key);
+    },
+  };
+}
+
 function createNativeKv(): SyncKv {
   // Lazy require so web bundles don't pull the native module.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { MMKV } = require('react-native-mmkv') as typeof ReactNativeMmkv;
-  const mmkv = new MMKV({ id: 'autotrader.prefs' });
-  return {
-    getString: (key) => mmkv.getString(key),
-    set: (key, value) => mmkv.set(key, value),
-    delete: (key) => mmkv.delete(key),
-  };
+  // Expo Go doesn't bundle react-native-mmkv's native module, so fall back
+  // to an in-memory store when MMKV isn't linked into the host binary.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { MMKV } = require('react-native-mmkv') as typeof ReactNativeMmkv;
+    const mmkv = new MMKV({ id: 'autotrader.prefs' });
+    return {
+      getString: (key) => mmkv.getString(key),
+      set: (key, value) => mmkv.set(key, value),
+      delete: (key) => mmkv.delete(key),
+    };
+  } catch {
+    return createMemoryKv();
+  }
 }
 
 function createWebKv(): SyncKv {

@@ -1,6 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { type ComponentRef, useRef, useState } from 'react';
 import { Animated, Text, View, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card, EmptyState, ErrorState, SkeletonCardStack } from '@app/ui';
@@ -18,7 +18,7 @@ export default function ReviewScreen() {
   const { data } = useReviewQueue(WINDOW_DAYS);
   const router = useRouter();
   const ink = useInk();
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [wide, setWide] = useState(false);
   return (
     <SafeAreaView edges={['top']} style={[styles.canvas, { backgroundColor: ink.bgCanvas }]}>

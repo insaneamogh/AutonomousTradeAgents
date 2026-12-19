@@ -55,66 +55,77 @@ export function BiometricGate({ children, enabled }: Props) {
   const lock = useBiometricStore((s) => s.lock);
 
   const appState = useRef(AppState.currentState);
+  const inFlight = useRef(false);
   // "Biometrics are unavailable on this device" — read-only mode, not a
   // lock screen. Distinct from "available but not yet passed".
   const [readOnly, setReadOnly] = useState(false);
   const [attempts, setAttempts] = useState(0);
+  const [lastError, setLastError] = useState<string | null>(null);
 
   const prompt = useCallback(async () => {
-    // Web has no biometric API — expo-local-authentication reports "no
-    // hardware" on every browser. Treating that as a failed enrolment
-    // would put the web build permanently in read-only mode, which is
-    // security theatre rather than security: on the web the equivalent
-    // control is the OS/browser session, not Face ID. So the gate is
-    // NOT APPLICABLE here and we pass through. Native keeps failing
-    // closed — that is where a stolen unlocked phone is the real threat.
-    if (Platform.OS === 'web') {
-      setTradingUnlocked(true);
-      unlock();
-      return;
-    }
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      // Web has no biometric API — expo-local-authentication reports "no
+      // hardware" on every browser. Treating that as a failed enrolment
+      // would put the web build permanently in read-only mode, which is
+      // security theatre rather than security: on the web the equivalent
+      // control is the OS/browser session, not Face ID. So the gate is
+      // NOT APPLICABLE here and we pass through. Native keeps failing
+      // closed — that is where a stolen unlocked phone is the real threat.
+      if (Platform.OS === 'web') {
+        setTradingUnlocked(true);
+        unlock();
+        return;
+      }
 
-    // Hardware probe. expo-local-authentication returns false on simulators
-    // and on devices whose enrolment was removed.
-    const hasHardware = await LocalAuthentication.hasHardwareAsync();
-    const enrolled = hasHardware ? await LocalAuthentication.isEnrolledAsync() : false;
+      // Hardware probe. expo-local-authentication returns false on simulators
+      // and on devices whose enrolment was removed.
+      const hasHardware = await LocalAuthentication.hasHardwareAsync();
+      const enrolled = hasHardware ? await LocalAuthentication.isEnrolledAsync() : false;
 
-    if (!hasHardware || !enrolled) {
-      // Fail CLOSED for anything that moves money; let the rest render so a
-      // device with broken enrolment can still be used to watch positions.
-      setTradingUnlocked(false, NO_BIOMETRICS_REASON);
-      setReadOnly(true);
-      unlock();
-      return;
-    }
+      if (!hasHardware || !enrolled) {
+        // Fail CLOSED for anything that moves money; let the rest render so a
+        // device with broken enrolment can still be used to watch positions.
+        setTradingUnlocked(false, NO_BIOMETRICS_REASON);
+        setReadOnly(true);
+        setLastError(null);
+        unlock();
+        return;
+      }
 
-    setReadOnly(false);
-    const res = await LocalAuthentication.authenticateAsync({
-      promptMessage: 'Unlock Morrow',
-      cancelLabel: 'Cancel',
-      disableDeviceFallback: false,
-      requireConfirmation: false,
-    });
-    if (res.success) {
-      setAttempts(0);
-      setTradingUnlocked(true);
-      unlock();
-      return;
+      setReadOnly(false);
+      const res = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'Unlock Morrow',
+        cancelLabel: 'Cancel',
+        disableDeviceFallback: false,
+        requireConfirmation: false,
+      });
+      if (res.success) {
+        setAttempts(0);
+        setLastError(null);
+        setTradingUnlocked(true);
+        unlock();
+        return;
+      }
+      // Count every non-success and wait for explicit retry (no auto-loop).
+      setLastError(res.warning ?? res.error);
+      setAttempts((n) => n + 1);
+    } finally {
+      inFlight.current = false;
     }
-    // Count every non-success (cancel included — a cancel loop is exactly
-    // how a shoulder-surfer probes for a moment of inattention).
-    setAttempts((n) => n + 1);
   }, [unlock]);
 
   const retry = useCallback(() => {
     setAttempts(0);
+    setLastError(null);
     void prompt();
   }, [prompt]);
 
-  // Initial mount: prompt once if locked. Stops re-arming after
-  // MAX_ATTEMPTS — the user must press "Try again" explicitly.
+  // Initial mount: prompt once when the gate enables while locked. Do NOT
+  // re-run when `attempts` increments, or a single failure loops back-to-back.
   useEffect(() => {
-    if (!enabled || unlocked || attempts >= MAX_ATTEMPTS) return;
+    if (!enabled || unlocked) return;
     // Let transient mounts clean up before opening a system prompt.
     let cancelled = false;
     void Promise.resolve().then(() => {
@@ -125,7 +136,7 @@ export function BiometricGate({ children, enabled }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [enabled, unlocked, attempts, prompt]);
+  }, [enabled, unlocked, prompt]);
 
   // Background → foreground → re-lock + re-prompt.
   //
@@ -148,15 +159,16 @@ export function BiometricGate({ children, enabled }: Props) {
       const prev = appState.current;
       appState.current = next;
       if (!enabled) return;
-      // Active → background/inactive: lock now so the contents flash isn't
-      // visible if the user re-foregrounds before the next prompt resolves.
-      if (prev === 'active' && (next === 'background' || next === 'inactive')) {
+      // Ignore `inactive` transitions triggered by iOS presenting the
+      // Face ID / passcode dialog itself — only lock on true backgrounding.
+      if (prev === 'active' && next === 'background') {
         setTradingUnlocked(false, LOCKED_REASON);
         lock();
       }
-      // background/inactive → active: re-prompt.
-      if (prev !== 'active' && next === 'active') {
+      // background → active: re-prompt once, unless a prompt is already open.
+      if (prev === 'background' && next === 'active' && !inFlight.current) {
         setAttempts(0);
+        setLastError(null);
         void prompt();
       }
     }
@@ -202,6 +214,11 @@ export function BiometricGate({ children, enabled }: Props) {
             ? `Too many failed attempts (${attempts}). Tap below to try again.`
             : 'Use Face ID / Touch ID to unlock the app.'}
         </Text>
+        {lastError ? (
+          <Text className="text-center text-[12px] leading-[18px] text-danger dark:text-danger-dark">
+            {lastError}
+          </Text>
+        ) : null}
         <Button
           label="Try again"
           variant="primary"

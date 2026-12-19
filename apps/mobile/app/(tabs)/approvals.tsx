@@ -7,7 +7,7 @@ import { useDecisionTimeline } from '@/hooks/useDecisionTimeline';
 import { useApprovalWindow } from '@/hooks/useApprovalWindow';
 import { riskVerdict } from '@/lib/decisionMotion';
 import { Paper } from '@/components/daybook/Paper';
-import { useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Keyboard, Modal, Pressable, RefreshControl, ScrollView, TextInput, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -53,7 +53,7 @@ export default function LedgerScreen() {
   const [query, setQuery] = useState('');
   const [q, setQ] = useState('');
   const [offset, setOffset] = useState(0);
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const history = useDecisions({
     q: q || undefined,
     action: filter === 'Filled' ? 'FILLED' : filter === 'Buy' ? 'BUY' : filter === 'Sell' ? 'SELL' : filter === 'Held' ? 'HOLD' : filter === 'Blocked' ? 'VETOED' : undefined,

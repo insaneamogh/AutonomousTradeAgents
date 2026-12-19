@@ -59,7 +59,7 @@ export function useReveal(key: string, duration: number, linear = false) {
     const animation = Animated.timing(value, {
       toValue: 1,
       duration,
-      easing: linear ? Easing.linear : ease,
+      easing: linear ? (t) => Easing.linear(t) : ease,
       useNativeDriver: driver,
     });
     animation.start();

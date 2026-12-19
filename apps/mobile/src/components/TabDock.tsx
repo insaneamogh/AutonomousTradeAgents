@@ -1,11 +1,14 @@
 import { StyleSheet } from 'react-native';
-import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import type { Tabs } from 'expo-router';
+import type { ComponentProps } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Keyboard, Platform, Pressable, Text, View } from 'react-native';
 import { useIsWide } from '@/lib/layout';
 import { driver, ease, useInk, useReduced } from './daybook/style';
 
-export function TabDock({ state, descriptors, navigation, insets }: BottomTabBarProps) {
+type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
+
+export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: TabBarProps) {
   const ink = useInk();
   const wide = useIsWide();
   const reduced = useReduced();
@@ -81,15 +84,14 @@ export function TabDock({ state, descriptors, navigation, insets }: BottomTabBar
                 accessibilityLabel={title}
                 accessibilityState={{ selected: focused }}
                 onPress={() => {
-                  const event = navigation.emit({
+                  const event = emitter.emit({
                     type: 'tabPress',
                     target: route.key,
                     canPreventDefault: true,
                   });
-                  if (!focused && !event.defaultPrevented)
-                    navigation.navigate(route.name, route.params);
+                  if (!focused && !event.defaultPrevented) navigateToTab(route.key);
                 }}
-                onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}
+                onLongPress={() => emitter.emit({ type: 'tabLongPress', target: route.key })}
                 style={({ pressed }) => ({
                   flex: 1,
                   minHeight: 54,
