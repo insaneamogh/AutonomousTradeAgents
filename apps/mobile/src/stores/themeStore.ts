@@ -12,6 +12,8 @@
  */
 
 import { colorScheme } from 'nativewind';
+import { Platform } from 'react-native';
+import { palette } from '@app/ui/tokens';
 import { create } from 'zustand';
 
 import { kv } from '@/lib/kv';
@@ -27,7 +29,22 @@ function loadInitial(): ThemePreference {
 
 /** Push the preference into NativeWind. 'system' hands control back to the OS. */
 function applyToColorScheme(pref: ThemePreference): void {
-  colorScheme.set(pref);
+  if (Platform.OS !== 'web' || typeof document === 'undefined') {
+    colorScheme.set(pref);
+    return;
+  }
+  // On web, NativeWind's 'system' removes .dark even when the OS is dark.
+  const mode =
+    pref === 'system'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+        ? 'dark'
+        : 'light'
+      : pref;
+  colorScheme.set(mode);
+  document.documentElement.classList.toggle('dark', mode === 'dark');
+  document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
+    meta.content = palette[mode].bgCanvas;
+  });
 }
 
 interface ThemeState {
@@ -41,8 +58,18 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   preference: loadInitial(),
   setPreference: (pref) => {
     kv.set(STORAGE_KEY, pref);
-    applyToColorScheme(pref);
-    set({ preference: pref });
+    const update = () => {
+      applyToColorScheme(pref);
+      set({ preference: pref });
+    };
+    if (
+      Platform.OS === 'web' &&
+      typeof document !== 'undefined' &&
+      typeof document.startViewTransition === 'function' &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      document.startViewTransition(update);
+    } else update();
   },
   applyTheme: () => applyToColorScheme(get().preference),
 }));

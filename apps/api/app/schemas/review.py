@@ -40,6 +40,8 @@ class ReviewQueueItem(_Base):
     decision_id: str
     triggered_at: datetime
     closed_at: datetime | None = None
+    close_reason: str | None = None
+    selector_rationale: str = ""
     symbol: str
     side: str
     """BUY / SELL / HOLD — for HOLD we still show the card so the operator

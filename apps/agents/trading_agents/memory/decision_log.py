@@ -98,6 +98,7 @@ class DecisionEntry:
     realized_pnl: float | None = None
     reviewed_at: datetime | None = None
     closed_at: datetime | None = None
+    close_reason: str | None = None
 
 
 def _visible_to(entry: DecisionEntry, user_id: str) -> bool:

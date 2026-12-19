@@ -20,7 +20,8 @@ import assetFigtree_500Medium from '../assets/daybook/fonts/Figtree_500Medium.tt
 // Order matters: registerAuthSnapshot() must run BEFORE any TanStack Query
 // fetch fires (the queries read the access token via the interceptor).
 
-import { useEffect, useState } from 'react';
+import { useInk, useIsDark } from '@/components/daybook/style';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
   Slot,
@@ -112,16 +113,27 @@ export default function RootLayout() {
   // Apply the persisted appearance preference before the tree renders so the
   // first paint is already in the right theme (no flash). The store's initial
   // value is read synchronously from MMKV.
-  useEffect(() => {
-    useThemeStore.getState().applyTheme();
+  const dark = useIsDark();
+  const ink = useInk();
+  useLayoutEffect(() => {
+    const sync = () => useThemeStore.getState().applyTheme();
+    sync();
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    media.addEventListener('change', sync);
+    window.addEventListener('pageshow', sync);
+    return () => {
+      media.removeEventListener('change', sync);
+      window.removeEventListener('pageshow', sync);
+    };
   }, []);
 
   if (!fontsReady && !fontError) return null;
   return (
-    <GestureHandlerRootView style={styles.root}>
+    <GestureHandlerRootView style={[styles.root, { backgroundColor: ink.bgCanvas }]}>
       <QueryClientProvider client={queryClient}>
         <SafeAreaProvider>
-          <StatusBar style="auto" />
+          <StatusBar style={dark ? 'light' : 'dark'} />
           <RootGate />
         </SafeAreaProvider>
       </QueryClientProvider>

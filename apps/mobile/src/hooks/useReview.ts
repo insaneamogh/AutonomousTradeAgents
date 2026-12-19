@@ -17,6 +17,8 @@ export interface ReviewQueueItem {
   decisionId: string;
   triggeredAt: string;
   closedAt?: string | null;
+  closeReason?: string | null;
+  selectorRationale?: string;
   symbol: string;
   side: string;
   qty: number | null;

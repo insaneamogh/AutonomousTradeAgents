@@ -6,9 +6,16 @@
     <!-- viewport-fit=cover lets env(safe-area-inset-*) report the notch / home bar. -->
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
     <title>%WEB_TITLE%</title>
+    <script>
+      try {
+        const preference = localStorage.getItem('autotrader.prefs.theme');
+        document.documentElement.classList.toggle('dark', preference === 'dark' ||
+          (preference !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches));
+      } catch {}
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" type="image/png" href="/icon.png" />
-    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="icon" type="image/png" href="/morrow-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/morrow-180.png" />
     <meta name="theme-color" content="#151517" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#FAF9F5" media="(prefers-color-scheme: light)" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -32,6 +39,13 @@
         display: flex;
         height: 100%;
         flex: 1;
+      }
+      @supports (height: 100dvh) {
+        html, body, #root { height: 100dvh; }
+      }
+      ::view-transition-old(root), ::view-transition-new(root) {
+        animation-duration: 180ms;
+        animation-timing-function: ease-out;
       }
     </style>
   </head>

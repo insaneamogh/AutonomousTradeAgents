@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs>
+<linearGradient id="night" x2=".35" y2="1"><stop stop-color="#504383"/><stop offset="1" stop-color="#211c43"/></linearGradient>
+<linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffdfa2"/><stop offset="1" stop-color="#ff9678"/></linearGradient>
+<linearGradient id="ridge" x2="1" y2=".5"><stop stop-color="#d3bdff"/><stop offset="1" stop-color="#9372f5"/></linearGradient>
+</defs>
+<path fill="url(#night)" d="M0 0H512V512H0z"/>
+<circle cx="324" cy="159" r="63" fill="url(#sun)"/>
+<path d="M57 378l100-196q24-47 51 0L314 378h-78l-53-109-51 109z" fill="url(#ridge)"/>
+<path d="M185 378l93-141q67-106 119 20l60 121h-80l-39-85q-6-15-15-2l-57 87z" fill="#fff8ed"/>
+</svg>

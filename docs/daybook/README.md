@@ -16,6 +16,12 @@ Settings opens separate screens for broker connections, trading controls and not
 
 The proposal deck supports keyboard browsing on web. Opening a decision reveals its timeline over 220 ms. A confirmation shows a pending state until the server replies. A veto appears over 200 ms. Profit updates use a subtle opacity change. Decision dots and funnel bars start 8 ms apart, capped at 240 ms. Respect reduced motion and keep every result readable without animation.
 
+## Morrow on the Home Screen
+
+The Journal sunrise and app icon share the same two ridgelines. The illustration is decorative. Keep the 24-hour realized result separate from the list of recent paper exits. Each exit expands to show the entry signal and a link to the decision. Open Settings → Notifications in the installed app to enable paper exit alerts for that device.
+
+On web, resolve the saved appearance before drawing the page. Keep the canvas, dock, browser chrome and text in the same mode on launch, resume and system changes. The appearance switch fades over 180 ms where supported. The dock moves the active indicator over 210 ms. Both changes apply immediately with reduced motion.
+
 ## Screen map
 
 | # | Screen | What the person can learn or do |
@@ -44,8 +50,8 @@ The proposal deck supports keyboard browsing on web. Opening a decision reveals 
 ## Layout and visual language
 
 - Use Newsreader for titles and the lead decision, Figtree for controls and explanations, Figtree with tabular numerals for money and changing figures. Keep the currency visible.
-- At 941 CSS pixels and above, use a persistent left rail and a two-column workspace. Give the decision the wider column and put evidence beside it. Constrain the workspace on large displays.
-- At 940 pixels and below, stack the primary decision before evidence. Use Journal, Agents, Ledger, Portfolio and More in the bottom bar. Preserve space for the safe area and avoid hiding the last row behind navigation.
+- At 900 CSS pixels and above, use a persistent left rail and a two-column workspace. Give the decision the wider column and put evidence beside it. Constrain the workspace on large displays.
+- Below 900 CSS pixels, stack the decision above the feedback controls. Keep Journal, Ledger, Agents, Review and Settings in the dock. Its five 54 px touch targets sit above the home indicator. Apply the bottom inset once, outside the rounded bar.
 - Target 16 px body copy, 14 px secondary text, 33–42 px phone titles, 42–62 px desktop titles and 44 px minimum touch areas. Give the phone 21 px side margins, reducing to 14 px on compact screens. Allow wrapping and test at enlarged text settings.
 - Light theme uses white paper, #19191B ink, #64636B secondary text and #294BBD actions. Dark uses #151517 paper, #222225 raised surfaces, #F4F1ED ink, #B5B4BC secondary text and #ABBFFF actions. Use subtle texture only on the lead card. Leave tables and charts quiet.
 - Use the card stack for sequential decisions. Use rows for comparison and a time-ordered trace for causality. Avoid putting every number inside a separate box.

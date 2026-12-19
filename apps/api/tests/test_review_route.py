@@ -22,21 +22,21 @@ from __future__ import annotations
 
 import asyncio
 import os
-from datetime import datetime, timezone
-from typing import Iterator
+from collections.abc import Iterator
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
 
 os.environ.setdefault("DEV_AUTH_BYPASS", "1")
 
-from app.main import app  # noqa: E402
-from app.services.auth.auth_store import (  # noqa: E402
+from app.main import app
+from app.services.auth.auth_store import (
     FIXTURE_USER_ID,
     reset_auth_store_for_tests,
 )
-from app.services.council.review_store import reset_review_store_for_tests  # noqa: E402
-from trading_agents.memory import (  # noqa: E402
+from app.services.council.review_store import reset_review_store_for_tests
+from trading_agents.memory import (
     DecisionEntry,
     get_confidence_store,
     get_decision_log,
@@ -88,7 +88,7 @@ def _seed_completed(
         user_id=user_id,
         symbol=symbol,
         horizon="short",
-        triggered_at=datetime.now(timezone.utc),
+        triggered_at=datetime.now(UTC),
         selected_strategy=strategy,
         selector_confidence=0.6,
         final_action="BUY",
@@ -115,7 +115,7 @@ def _seed_open(symbol: str, *, user_id: str = FIXTURE_USER_ID) -> DecisionEntry:
         user_id=user_id,
         symbol=symbol,
         horizon="short",
-        triggered_at=datetime.now(timezone.utc),
+        triggered_at=datetime.now(UTC),
         selected_strategy="momentum",
         selector_confidence=0.6,
         final_action="BUY",
@@ -335,14 +335,18 @@ def test_scorecard_identifies_a_month_with_only_skips(client: TestClient) -> Non
 
 def test_recent_close_from_older_entry_in_review_and_realized_window(client):
     from datetime import timedelta
+
     from app.services.orders.portfolio_service import _realized_by_market
 
     token, uid = _login(client, "recent-close@example.com")
     entry = _seed_completed("CAT", "sma_crossover", -92.28, user_id=uid)
-    entry.closed_at = datetime.now(timezone.utc)
+    entry.closed_at = datetime.now(UTC)
+    entry.close_reason = "bracket_stop"
+    entry.selector_rationale = "price_vs_20dma"
     entry.triggered_at = entry.closed_at - timedelta(days=45)
     entry.raw_state = {"bullCase": "Recovery", "bearCase": "Weak trend"}
     response = client.get("/api/v1/review/queue?windowDays=30", headers=_bearer(token))
     item = response.json()["items"][0]
     assert item["closedAt"] and item["bearCase"] == "Weak trend"
+    assert item["closeReason"] == "bracket_stop" and item["selectorRationale"] == "price_vs_20dma"
     assert asyncio.run(_realized_by_market(uid, 1))["US"]["realized_pnl"] == -92.28

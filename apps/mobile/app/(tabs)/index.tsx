@@ -1,3 +1,4 @@
+import { JournalCover } from '@/components/daybook/JournalCover';
 import { ExitNotices } from '@/components/daybook/ExitNotices';
 import { Moon, Sun, CalendarDays } from 'lucide-react-native';
 import { useThemeStore } from '@/stores/themeStore';
@@ -5,7 +6,6 @@ import {
   DecisionDeck,
   AgentDots,
   EquityChart,
-  GrossResult,
 } from '@/components/daybook';
 import { useInk, useIsDark, type } from '@/components/daybook/style';
 import { JournalOverview } from '@/components/daybook/JournalOverview';
@@ -63,13 +63,7 @@ export default function HomeScreen() {
         </View>
         {wide ? null : <ModeBadges />}
         <CircuitBreakerBanner onReviewPositions={() => router.push('/positions')} />
-        <View style={styles.heading}>
-          <Text style={[type.title, styles.title, { color: ink.textPrimary }]}>
-            Journal
-          </Text>
-          <GrossResult />
-        </View>
-        <ExitNotices />
+        <JournalCover />
         <Columns
           gap={20}
           primary={
@@ -85,6 +79,7 @@ export default function HomeScreen() {
                   if (!wide) scroll.current?.scrollTo({ y: checksOffset.current, animated: false });
                 }}
               />
+              <ExitNotices />
               <Text accessibilityRole="header" style={[type.title, { color: ink.textPrimary }]}>Latest decisions</Text>
               <DecisionDeck
                 onPick={(id) => router.push(`/pick/${id}`)}
@@ -293,7 +288,5 @@ function ScannerTile() {
 const styles = StyleSheet.create({
   date: { flex: 1 },
   themeButton: { paddingHorizontal: 12 },
-  heading: { gap: 7 },
-  title: { fontSize: 38, letterSpacing: -1.4 },
   portfolio: { borderTopWidth: 1, paddingTop: 18 },
 });

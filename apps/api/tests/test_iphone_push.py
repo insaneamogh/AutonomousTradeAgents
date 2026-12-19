@@ -50,3 +50,19 @@ def test_subscription_identity_comes_from_authenticated_user(monkeypatch):
     monkeypatch.setenv("AGENT_CRON_USER_ID", str(uuid4()))
     other = uuid4()
     assert iphone.owner(SimpleNamespace(id=str(other))) == other
+
+
+def test_alert_leads_with_result_and_normalizes_signal():
+    from app.services.notifications.exit_watch import signal_text
+
+    signal = signal_text(
+        "trend_regime=downtrend, wants downtrend; below the 20-DMA by -4.63%", "momentum"
+    )
+    assert signal == "Trend matched (downtrend); 4.63% below the 20-day average"
+    assert signal_text(None, "sma_crossover") == "SMA crossover"
+    note = iphone.exit_message(
+        dict(id="decision", symbol="CAT", pnl=-92.28, signal=signal, exit="Stop loss filled")
+    )
+    assert "−$92.28" in note["title"]
+    assert note["body"].startswith("Exit: Stop loss filled")
+    assert signal in note["body"] and note["decisionId"] == "decision"

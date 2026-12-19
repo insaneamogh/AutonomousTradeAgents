@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 from uuid import UUID
 
 from sqlalchemy import text
@@ -80,6 +81,28 @@ async def watch() -> None:
         await asyncio.sleep(1800)
 
 
+def signal_text(signal: str | None, strategy: str | None) -> str:
+    """Render stored signals for both Journal and Apple push without changing the audit log."""
+    label = signal or strategy or "Agent entry"
+    label = re.sub(
+        r"trend_regime=(uptrend|downtrend|sideways), wants \1\b",
+        lambda m: f"Trend matched ({m[1]})",
+        label,
+        flags=re.I,
+    )
+    label = re.sub(r"trend_regime=([\w-]+), wants ([\w-]+)", r"Trend: \1, expected \2", label)
+    label = re.sub(
+        r"(above|below) the (\d+)-DMA by [+-]?(\d+(?:\.\d+)?)%",
+        r"\3% \1 the \2-day average",
+        label,
+        flags=re.I,
+    )
+    label = re.sub(
+        r"\b(sma|ema|rsi|atr|macd|vwap)\b", lambda m: m[1].upper(), label.replace("_", " ")
+    )
+    return label[:1].upper() + label[1:]
+
+
 async def recent(factory, owner: UUID, ids: list[UUID] | None = None) -> list[dict]:
     async with factory() as session:
         rows = (
@@ -107,7 +130,7 @@ async def recent(factory, owner: UUID, ids: list[UUID] | None = None) -> list[di
             "id": str(r.id),
             "symbol": r.symbol,
             "closedAt": r.closed_at.isoformat(),
-            "signal": r.signal or (r.selected_strategy or "Agent entry").replace("_", " "),
+            "signal": signal_text(r.signal, r.selected_strategy),
             "exit": REASONS.get(r.close_reason, "Agent exit"),
             "pnl": float(r.realized_pnl),
         }

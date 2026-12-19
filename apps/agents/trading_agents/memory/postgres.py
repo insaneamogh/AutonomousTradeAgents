@@ -87,6 +87,7 @@ def _row_to_entry(r: AgentDecision) -> DecisionEntry:
         realized_pnl=float(r.realized_pnl) if r.realized_pnl is not None else None,
         reviewed_at=r.reviewed_at,
         closed_at=r.closed_at,
+        close_reason=r.close_reason,
         degraded_nodes=list(r.degraded_nodes) if r.degraded_nodes else None,
         technical=r.technical,
         fundamental=r.fundamental,

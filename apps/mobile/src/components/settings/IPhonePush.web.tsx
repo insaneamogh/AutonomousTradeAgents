@@ -13,7 +13,10 @@ export function IPhonePush() {
   const [registered, setRegistered] = useState(false);
   const unsupported =
     typeof window === 'undefined' ||
-    !window.matchMedia('(display-mode: standalone)').matches ||
+    !(
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone
+    ) ||
     !('PushManager' in window) ||
     !('serviceWorker' in navigator);
   useEffect(() => {
@@ -23,20 +26,26 @@ export function IPhonePush() {
       await navigator.serviceWorker.register(worker);
       const sw = await navigator.serviceWorker.ready;
       const sub = await sw.pushManager.getSubscription();
-      setRegistered(!!sub);
+      const active =
+        sub &&
+        (
+          await request<{ registered: boolean }>(root + '/status', {
+            method: 'POST',
+            body: sub.toJSON(),
+          })
+        ).registered;
+      setRegistered(!!active);
       setKey(
         Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/') + '='), (c) =>
           c.charCodeAt(0),
         ),
       );
       setState(
-        sub
-          ? 'This phone has a subscription. Send a test to confirm delivery.'
+        active
+          ? 'This iPhone is registered for paper exits. Send a test to check delivery.'
           : 'Paper trade details and P&L may appear on your lock screen. Tap below, then tap Allow.',
       );
-    })().catch(() =>
-      setState('Push setup is unavailable. Sign in to Morrow and try again.'),
-    );
+    })().catch(() => setState('Push setup is unavailable. Sign in to Morrow and try again.'));
   }, [unsupported]);
   async function change(enable: boolean) {
     if (!key || busy) return;
@@ -57,8 +66,8 @@ export function IPhonePush() {
         setState('Apple accepted the test. Check Notification Center for Morrow.');
       } else {
         if (current) {
-          await current.unsubscribe();
           await request(root + '/disable', { method: 'POST', body: current.toJSON() });
+          await current.unsubscribe();
         }
         setRegistered(false);
         setState('Alerts are off on this iPhone.');

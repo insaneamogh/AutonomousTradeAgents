@@ -1,7 +1,7 @@
 {
   "name": "Morrow",
   "short_name": "Morrow",
-  "description": "An autonomous trading desk that shows its refusals.",
+  "description": "Your trading journal, agent decisions and paper trade reviews.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -9,7 +9,18 @@
   "theme_color": "#FAF9F5",
   "background_color": "#FAF9F5",
   "icons": [
-    { "src": "/icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" },
-    { "src": "/adaptive-icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "maskable" }
-  ]
+    {
+      "src": "/morrow-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/morrow-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "id": "/"
 }

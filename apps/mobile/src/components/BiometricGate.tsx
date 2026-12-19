@@ -169,7 +169,9 @@ export function BiometricGate({ children, enabled }: Props) {
     if (!enabled) setTradingUnlocked(false, LOCKED_REASON);
   }, [enabled]);
 
-  if (!enabled) {
+  // Web has no prompt. Keep the router mounted while session restoration
+  // enables the gate, or it discards the URL opened by a notification.
+  if (!enabled || Platform.OS === 'web') {
     return <>{children}</>;
   }
 

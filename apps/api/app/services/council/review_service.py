@@ -89,6 +89,8 @@ async def build_queue(
                 decision_id=d.id,
                 triggered_at=d.triggered_at,
                 closed_at=d.closed_at,
+                close_reason=d.close_reason,
+                selector_rationale=d.selector_rationale or "",
                 symbol=d.symbol,
                 side=d.final_action,
                 qty=(proposal or {}).get("qty") if proposal else None,

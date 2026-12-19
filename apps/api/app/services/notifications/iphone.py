@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+from typing import Annotated
 from uuid import UUID
 
 from cryptography.hazmat.primitives import serialization
@@ -42,12 +43,12 @@ class Subscription(BaseModel):
         return hashlib.sha256(self.endpoint.encode()).hexdigest()
 
 
-def owner(user: AuthedUser = Depends(require_real_auth)) -> UUID:
+def owner(user: Annotated[AuthedUser, Depends(require_real_auth)]) -> UUID:
     return UUID(str(user.id))
 
 
 @router.get("/key")
-async def public_key(user_id: UUID = Depends(owner)):
+async def public_key(user_id: Annotated[UUID, Depends(owner)]):
     secret = os.getenv("MORROW_VAPID_KEY")
     if not secret:
         raise HTTPException(503, "Push unavailable")
@@ -77,8 +78,18 @@ def send(sub: Subscription, message: dict) -> int:
         return 503
 
 
+@router.post("/status")
+async def registration_status(sub: Subscription, user_id: Annotated[UUID, Depends(owner)]):
+    async with async_session_factory()() as db:
+        found = await db.scalar(
+            text("SELECT 1 FROM iphone_push WHERE endpoint_hash=:key AND user_id=:uid"),
+            {"key": sub.digest(), "uid": user_id},
+        )
+    return {"registered": bool(found)}
+
+
 @router.post("/register")
-async def register(sub: Subscription, user_id: UUID = Depends(owner)):
+async def register(sub: Subscription, user_id: Annotated[UUID, Depends(owner)]):
     encrypted = encrypt_for_storage(sub.model_dump_json())
     status = await asyncio.to_thread(send, sub, TEST)
     if not 200 <= status < 300:
@@ -103,9 +114,22 @@ async def remove(user_id: UUID, key: str):
 
 
 @router.post("/disable")
-async def disable(sub: Subscription, user_id: UUID = Depends(owner)):
+async def disable(sub: Subscription, user_id: Annotated[UUID, Depends(owner)]):
     await remove(user_id, sub.digest())
     return {"disabled": True}
+
+
+def exit_message(notice: dict) -> dict:
+    pnl = notice["pnl"]
+    sign = "+" if pnl > 0 else "−" if pnl < 0 else ""
+    signal = notice["signal"]
+    if len(signal) > 110:
+        signal = signal[:109].rsplit(" ", 1)[0] + "…"
+    return {
+        "title": f"Morrow · {notice['symbol']} · {sign}${abs(pnl):,.2f} paper P&L",
+        "body": f"Exit: {notice['exit']}\nEntry: {signal}",
+        "decisionId": notice["id"],
+    }
 
 
 async def notify(factory, user_id: UUID, ids: list[UUID]):
@@ -123,10 +147,7 @@ async def notify(factory, user_id: UUID, ids: list[UUID]):
     from app.services.notifications.exit_watch import recent
 
     for notice in await recent(factory, user_id, ids):
-        msg = {
-            "title": f"Morrow · {notice['symbol']} closed · Paper",
-            "body": f"Entry: {notice['signal'][:130]} · Exit: {notice['exit']} · P&L: ${notice['pnl']:+,.2f}",
-        }
+        msg = exit_message(notice)
         for key, cipher in devices:
             try:
                 sub = Subscription.model_validate_json(decrypt_from_storage(cipher))

@@ -9,7 +9,8 @@
  * Expo Router's own. Auth routes and signed-out sessions get no rail.
  */
 import { useState, type ReactNode } from 'react';
-import { StyleSheet, Pressable, ScrollView, Text, View } from 'react-native';
+import logo from '../../assets/daybook/morrow.png';
+import { Image, StyleSheet, Pressable, ScrollView, Text, View } from 'react-native';
 import { Link, usePathname } from 'expo-router';
 import type { Href } from 'expo-router';
 import {
@@ -77,13 +78,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   const authed = useAuthStore((s) => s.status === 'authenticated');
   const pathname = usePathname();
   const ink = useInk();
-  if (!wide || !authed || pathname.startsWith('/auth')) return <>{children}</>;
+  // Keep the route subtree mounted when auth resolves or the viewport resizes.
+  const showRail = wide && authed && !pathname.startsWith('/auth');
 
   return (
     <View style={[styles.workspace, { backgroundColor: ink.bgCanvas }]}>
-      <Rail pathname={pathname} />
+      {showRail && <Rail pathname={pathname} />}
       <View style={styles.center}>
-        <View style={[styles.content, { maxWidth: layout.workspaceMaxWidth }]}>{children}</View>
+        <View style={[styles.content, showRail && { maxWidth: layout.workspaceMaxWidth }]}>
+          {children}
+        </View>
       </View>
     </View>
   );
@@ -109,9 +113,12 @@ function Rail({ pathname }: { pathname: string }) {
       ]}
     >
       <ScrollView contentContainerStyle={styles.railContent}>
-        <Text accessibilityRole="header" style={[styles.wordmark, { color: ink.textPrimary }]}>
-          Morrow
-        </Text>
+        <View style={brandStyles.brand}>
+          <Image source={logo} style={brandStyles.mark} />
+          <Text accessibilityRole="header" style={[styles.wordmark, { color: ink.textPrimary }]}>
+            Morrow
+          </Text>
+        </View>
         {RAIL_ITEMS.map((item) => {
           const Icon = item.icon;
           const current = active === item;
@@ -129,16 +136,16 @@ function Rail({ pathname }: { pathname: string }) {
                   {
                     minHeight: layout.minTarget,
                     backgroundColor: current
-                      ? ink.bgTileInset
+                      ? ink.accentPrimary + '20'
                       : hovered === item.label
                         ? ink.bgSurfaceMuted
                         : 'transparent',
                   },
                 ])}
               >
-                <Icon size={20} color={current ? ink.textPrimary : ink.textSecondary} />
+                <Icon size={20} color={current ? ink.accentText : ink.textSecondary} />
                 <Text
-                  style={[styles.label, { color: current ? ink.textPrimary : ink.textSecondary }]}
+                  style={[styles.label, { color: current ? ink.accentText : ink.textSecondary }]}
                 >
                   {item.label}
                 </Text>
@@ -215,7 +222,7 @@ const styles = StyleSheet.create({
   content: { flex: 1, width: '100%' },
   rail: { borderRightWidth: 1 },
   railContent: { padding: 16, gap: 4, flexGrow: 1 },
-  wordmark: { fontFamily: 'Newsreader', fontSize: 28, paddingBottom: 12 },
+  wordmark: { fontFamily: 'Newsreader', fontSize: 28, paddingTop: 4 },
   link: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -235,4 +242,9 @@ const styles = StyleSheet.create({
   spacer: { flex: 1, minHeight: 20 },
   email: { fontFamily: 'Figtree', fontSize: 12, paddingHorizontal: 12 },
   action: { fontFamily: 'Figtree', fontSize: 15 },
+});
+
+const brandStyles = StyleSheet.create({
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 12 },
+  mark: { width: 34, height: 34, borderRadius: 11 },
 });
