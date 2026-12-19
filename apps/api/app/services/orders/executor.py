@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from datetime import date as _date
 from typing import TYPE_CHECKING
 
@@ -56,6 +57,7 @@ from app.services.orders.execution_claim import (
 )
 from app.services.orders.live_trading_gate import check_live_trading_gate
 from app.services.orders.order_store import persist_order_result, persist_order_submit
+from app.services.orders.overlap import Exposure, OverlapError
 from app.services.orders.provenance import ExecutionAccount, execution_account, refusal
 from app.services.platform.trading_mode import live_trading_state, trading_mode
 
@@ -223,9 +225,36 @@ async def _execute_via_broker(
 
         # 1. Re-evaluate risk against the BROKER's view of the world,
         # merged with OUR halt/PDT state. Fails closed if state is unreadable.
+        guard_entry = account.broker == "alpaca" and account.is_paper and not proposal.is_option
+        started = datetime.now(UTC)
+        open_symbols = set()
+        if guard_entry and hasattr(broker, "open_equity_symbols"):
+            try:
+                open_symbols = await broker.open_equity_symbols()
+            except Exception:
+                open_symbols = None
         risk_ctx = await _build_risk_context(
             broker, user_id=user_id, source=getattr(conn, "broker", None)
         )
+        exposure = None
+        held = sum(p.qty for p in risk_ctx.open_positions
+                   if not p.is_option and p.symbol.upper() == proposal.symbol.upper())
+        reducing = (held >= proposal.qty if proposal.side == "SELL" else held <= -proposal.qty)
+        if guard_entry and not reducing:
+            if open_symbols is None:
+                return refusal(proposal_id, "open_orders_unavailable",
+                               "Cannot verify pending orders. Retry after broker sync.")
+            exposure = Exposure(
+                started,
+                frozenset(open_symbols).union(
+                    p.symbol for p in risk_ctx.open_positions if p.qty and not p.is_option
+                ),
+                (risk_caps or RiskCaps.from_env()).max_correlation_cluster,
+            )
+            try:
+                exposure.check(proposal.symbol)
+            except OverlapError as exc:
+                return refusal(proposal_id, exc.rule, str(exc))
         risk_inputs = await load_risk_inputs(proposal, user_id=user_id)
         risk_decision = _re_run_risk(proposal, risk_ctx, risk_caps, risk_inputs)
 
@@ -400,7 +429,11 @@ async def _execute_via_broker(
                 client_order_id=client_order_id,
                 qty=adjusted_qty,
                 is_paper=conn.is_paper,
+                exposure=exposure,
             )
+        except OverlapError as exc:
+            await release_execution_claim(user_id=user_id, proposal_id=proposal_id)
+            return refusal(proposal_id, exc.rule, str(exc))
         except ExecutorError:
             await release_execution_claim(user_id=user_id, proposal_id=proposal_id)
             raise

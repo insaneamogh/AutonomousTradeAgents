@@ -48,6 +48,7 @@ from engine.env import env_flag
 
 if TYPE_CHECKING:
     from app.schemas.approvals import ApprovalProposalDto
+    from app.services.orders.overlap import Exposure
     from broker.types import Order as BrokerOrder
 
 logger = logging.getLogger("api.order_store")
@@ -61,6 +62,7 @@ async def persist_order_submit(
     client_order_id: str,
     qty: int,
     is_paper: bool,
+    exposure: Exposure | None = None,
 ) -> uuid.UUID | None:
     """Insert the pending ``orders`` row. Returns the row id (existing row's
     id on an idempotent retry), or None when Postgres is inactive.
@@ -86,9 +88,11 @@ async def persist_order_submit(
 
     factory = async_session_factory()
     async with factory() as session:
+        if exposure is not None:
+            await exposure.reserve(session, uid, conn_id, proposal.symbol, client_order_id)
         decision_stmt = (
             select(AgentDecision.id)
-            .where(AgentDecision.proposal["id"].astext == proposal.id)
+            .where(AgentDecision.user_id == uid, AgentDecision.proposal["id"].astext == proposal.id)
             .limit(1)
         )
         decision_id = (await session.execute(decision_stmt)).scalar_one_or_none()

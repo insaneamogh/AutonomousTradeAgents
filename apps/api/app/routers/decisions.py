@@ -103,3 +103,12 @@ async def activity_summary(user: AuthedUser = Depends(get_current_user)) -> dict
     if not env_flag("USE_POSTGRES"):
         raise HTTPException(503, "Agent history requires a connected database.")
     return await agent_activity(str(user.id))
+
+
+@router.get("/paper-performance")
+async def performance(user: AuthedUser = Depends(get_current_user)) -> dict:
+    from app.services.council.paper_performance import paper_performance
+
+    if not env_flag("USE_POSTGRES"):
+        raise HTTPException(503, "Paper performance requires a connected database.")
+    return await paper_performance(str(user.id))

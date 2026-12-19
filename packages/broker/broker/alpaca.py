@@ -328,6 +328,14 @@ class AlpacaBroker(BrokerInterface):
         raw = await asyncio.to_thread(self._client.get_order_by_id, broker_order_id)
         return self._order_from_alpaca(raw)
 
+    async def open_equity_symbols(self) -> set[str]:
+        """Include manual orders placed outside the app, without canceling any."""
+        req = GetOrdersRequest(status=QueryOrderStatus.OPEN, limit=500)
+        rows = await asyncio.to_thread(self._client.get_orders, req)
+        if len(rows) >= 500:
+            raise RuntimeError("Incomplete open order snapshot")
+        return {row.symbol.upper() for row in rows if row.symbol}
+
     async def cancel_open_orders(self, symbol: str) -> int:
         """Cancel every open order on a symbol. Returns the cancel count.
 

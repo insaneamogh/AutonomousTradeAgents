@@ -1,4 +1,5 @@
 import {MarketScan} from '@/components/daybook/AgentProgress';
+import { PaperPerformance } from '@/components/daybook/PaperPerformance';
 import { AgentActivity } from '@/components/daybook/AgentActivity';
 import { MotionReveal } from '@/components/MotionReveal';
 import { useRouter } from 'expo-router';
@@ -32,6 +33,7 @@ export default function StrategiesScreen() {
           <HeroHeadline>Agents</HeroHeadline>
           <HeroSub>Follow each stage from strategy selection to a broker fill.</HeroSub>
         </View>
+        <PaperPerformance />
         <AgentActivity />
         <View className="flex-row flex-wrap gap-2">
           <BentoQuiet label="Watchlist" onPress={() => router.push('/watchlist')} />

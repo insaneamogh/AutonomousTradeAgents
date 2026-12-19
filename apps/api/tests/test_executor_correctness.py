@@ -889,3 +889,36 @@ async def test_short_open_passes_risk_with_allow_shorts(
     assert result.risk_blocked is False
     assert len(broker.placed) == 1
     assert broker.placed[0].side == BrokerSide.SELL
+
+
+@pytest.mark.parametrize("held,pending,rule", [
+    ("NVDA", set(), "duplicate_exposure"),
+    ("NVD", set(), "duplicate_exposure"),
+    ("AMD", {"NVDA"}, "duplicate_exposure"),
+    ("AMD", {"AVGO"}, "correlation_cap"),
+    ("AMD", None, "open_orders_unavailable"),
+])
+def test_paper_overlap_refuses_before_submit(monkeypatch, held, pending, rule):
+    async def run():
+        broker = _FakeBroker(positions=[
+            _FakePosition(symbol=held, qty=2, avg_entry_price=100, market_value=200)
+        ])
+
+        async def pending_symbols(self):
+            if pending is None:
+                raise TimeoutError
+            return pending
+
+        monkeypatch.setattr(_FakeBroker, "open_equity_symbols", pending_symbols, raising=False)
+        _patch_broker(monkeypatch, broker)
+        store = MockStore()
+        dto = _proposal()
+        await store.append_pending(dto)
+        result = await execute_proposal(
+            user_id=USER_ID, proposal_id=dto.id, store=store,
+            risk_caps=RiskCaps(max_correlation_cluster=2),
+        )
+        assert result.risk_veto_rule == rule
+        assert not broker.placed
+
+    asyncio.run(run())
