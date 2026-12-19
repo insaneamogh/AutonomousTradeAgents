@@ -465,6 +465,15 @@ if _web_dist.is_dir():
         app.mount("/assets", StaticFiles(directory=_web_dist / "assets"), name="web-assets")
 
     _web_index = _web_dist / "index.html"
+    _public_files = {
+        "push-worker.js",
+        "manifest.webmanifest",
+        "icon.png",
+        "adaptive-icon.png",
+        "morrow-180.png",
+        "morrow-192.png",
+        "morrow-512.png",
+    }
 
     @app.get("/{full_path:path}", include_in_schema=False)
     async def serve_web_app(full_path: str) -> FileResponse:
@@ -477,8 +486,8 @@ if _web_dist.is_dir():
         ``/api/*`` is excluded so a bad/removed endpoint still 404s as JSON
         instead of silently returning the app shell.
         """
-        if full_path in {"push-worker.js","manifest.webmanifest","icon.png","adaptive-icon.png"} and (_web_dist/full_path).is_file():
-            return FileResponse(_web_dist/full_path, headers={"Cache-Control":"no-cache"})
+        if full_path in _public_files and (_web_dist / full_path).is_file():
+            return FileResponse(_web_dist / full_path, headers={"Cache-Control": "no-cache"})
         if full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not Found")
         # No-cache: index.html references content-hashed bundle filenames
