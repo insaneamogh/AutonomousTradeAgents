@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Keyboard, Pressable, Text, View } from 'react-native';
+import { Animated, Keyboard, Platform, Pressable, Text, View } from 'react-native';
 import { useIsWide } from '@/lib/layout';
 import { driver, ease, useInk, useReduced } from './daybook/style';
 
@@ -37,12 +37,15 @@ export function TabDock({ state, descriptors, navigation, insets }: BottomTabBar
     return () => anim.stop();
   }, [offset, reduced, slot, state.index]);
   if (wide || typing) return null;
+  // Let the rounded tray extend into the inset while keeping controls clear.
+  const installed = Platform.OS === 'web' && typeof document !== 'undefined' &&
+    document.documentElement.classList.contains('installed');
   return (
     <View
       style={[
         styles.tray,
         {
-          paddingBottom: Math.max(9, insets.bottom),
+          paddingBottom: Math.max(9, insets.bottom - (installed ? 12 : 0)),
           paddingLeft: Math.max(insets.left, 10),
           paddingRight: Math.max(insets.right, 10),
           backgroundColor: ink.bgCanvas,

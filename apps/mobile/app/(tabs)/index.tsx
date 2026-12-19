@@ -8,8 +8,7 @@ import {
   EquityChart,
 } from '@/components/daybook';
 import { useInk, useIsDark, type } from '@/components/daybook/style';
-import { JournalOverview } from '@/components/daybook/JournalOverview';
-import { useRef } from 'react';
+import { JournalOverview, RecentActivity } from '@/components/daybook/JournalOverview';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -33,15 +32,13 @@ import { useScannerStatus } from '@/hooks/useScannerStatus';
 export default function HomeScreen() {
   const router = useRouter();
   const ink = useInk();
-  const scroll = useRef<ScrollView>(null);
-  const checksOffset = useRef(0);
   const setTheme = useThemeStore((s) => s.setPreference);
   const dark = useIsDark();
   const Icon = dark ? Sun : Moon;
   const wide = useIsWide();
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
-      <ScrollView ref={scroll} contentContainerClassName="px-5 pb-32 pt-2 gap-5">
+      <ScrollView contentContainerClassName="px-5 pb-6 pt-2 gap-5">
         <View style={type.row}>
           <CalendarDays size={17} color={ink.textSecondary} />
           <Text style={[type.label, styles.date, { color: ink.textSecondary }]}>
@@ -69,17 +66,10 @@ export default function HomeScreen() {
           primary={
             <>
               <JournalOverview
-                wide={wide}
                 onApprovals={() => router.push('/approvals')}
                 onPortfolio={() => router.push('/positions')}
                 onAgents={() => router.push('/strategies')}
-                onLedger={() => router.push('/approvals')}
-                onDecision={(id) => router.push(`/decision/${id}`)}
-                onStatus={() => {
-                  if (!wide) scroll.current?.scrollTo({ y: checksOffset.current, animated: false });
-                }}
               />
-              <ExitNotices />
               <Text accessibilityRole="header" style={[type.title, { color: ink.textPrimary }]}>Latest decisions</Text>
               <DecisionDeck
                 onPick={(id) => router.push(`/pick/${id}`)}
@@ -107,14 +97,17 @@ export default function HomeScreen() {
                 </Pressable>
               </View>
               <EquityChart />
+              <RecentActivity
+                onLedger={() => router.push('/approvals')}
+                onDecision={(id) => router.push(`/decision/${id}`)}
+              />
+              <ExitNotices />
               <AutonomyTile />
               <View className="flex-row gap-3">
                 <TradingModeTile />
               </View>
               <AgreementTile />
-              <View onLayout={(event) => { checksOffset.current = event.nativeEvent.layout.y; }}>
-                <HealthTile />
-              </View>
+              <HealthTile />
               <ScannerTile />
             </>
           }
