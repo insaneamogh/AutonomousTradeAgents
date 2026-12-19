@@ -468,11 +468,20 @@ if _web_dist.is_dir():
     _public_files = {
         "push-worker.js",
         "manifest.webmanifest",
-        "icon.png",
-        "adaptive-icon.png",
         "morrow-180.png",
         "morrow-192.png",
         "morrow-512.png",
+    }
+
+    # Older installs and Apple discovery requests must get image bytes, not the SPA.
+    _icon_aliases = {
+        "apple-touch-icon.png": "morrow-180.png",
+        "apple-touch-icon-precomposed.png": "morrow-180.png",
+        "apple-touch-icon-180x180.png": "morrow-180.png",
+        "apple-touch-icon-180x180-precomposed.png": "morrow-180.png",
+        "favicon.ico": "morrow-192.png",
+        "icon.png": "morrow-512.png",
+        "adaptive-icon.png": "morrow-512.png",
     }
 
     @app.get("/{full_path:path}", include_in_schema=False)
@@ -486,6 +495,7 @@ if _web_dist.is_dir():
         ``/api/*`` is excluded so a bad/removed endpoint still 404s as JSON
         instead of silently returning the app shell.
         """
+        full_path = _icon_aliases.get(full_path, full_path)
         if full_path in _public_files and (_web_dist / full_path).is_file():
             return FileResponse(_web_dist / full_path, headers={"Cache-Control": "no-cache"})
         if full_path.startswith("api/"):

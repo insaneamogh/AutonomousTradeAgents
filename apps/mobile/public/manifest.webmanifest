@@ -10,13 +10,13 @@
   "background_color": "#FAF9F5",
   "icons": [
     {
-      "src": "/morrow-192.png",
+      "src": "/morrow-192.png?v=2",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/morrow-512.png",
+      "src": "/morrow-512.png?v=2",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
