@@ -44,6 +44,9 @@ router = APIRouter(tags=["insights"])
 Market = Annotated[Literal["US", "IN"], Query()]
 
 
+_current_user = Depends(get_current_user)
+
+
 def _require_postgres() -> None:
     if not env_flag("USE_POSTGRES"):
         raise HTTPException(
@@ -103,6 +106,8 @@ class VetoRuleDto(CamelCaseModel):
     """FINALS ONLY — the number the product stands behind."""
     prevented_loss_usd: float | None = None
     last_at: str | None = None
+    latest_decision_id: str | None = None
+    latest_symbol: str | None = None
     # Marks-so-far, including still-`partial` ghosts. PROVISIONAL: a ghost
     # finalizes only after `horizonDays` TRADING days, so for the first week
     # of an account's life every one of these is `partial` and `ghostPnl` is
@@ -183,7 +188,7 @@ class VetoExemplarResponse(CamelCaseModel):
 async def ghost_summary(
     window_days: int = Query(default=30, ge=1, le=365, alias="windowDays"),
     market: Market = "US",
-    user: AuthedUser = Depends(get_current_user),
+    user: AuthedUser = _current_user,
 ) -> GhostSummaryResponse:
     _require_postgres()
     s = await build_ghost_summary(window_days, user_id=user.id, market=market)
@@ -233,7 +238,7 @@ async def ghost_summary(
 async def veto_ledger(
     window_days: int = Query(default=30, ge=1, le=365, alias="windowDays"),
     market: Market = "US",
-    user: AuthedUser = Depends(get_current_user),
+    user: AuthedUser = _current_user,
 ) -> VetoLedgerResponse:
     _require_postgres()
     ledger = await build_veto_ledger(window_days, user_id=user.id, market=market)
@@ -254,6 +259,8 @@ async def veto_ledger(
                 blocked_notional=r.blocked_notional,
                 ghost_pnl=r.ghost_pnl,
                 prevented_loss_usd=r.prevented_loss_usd,
+                latest_decision_id=r.latest_decision_id,
+                latest_symbol=r.latest_symbol,
                 last_at=r.last_at.isoformat() if r.last_at else None,
                 marked_pnl=r.marked_pnl,
                 marked_count=r.marked_count,
@@ -278,7 +285,7 @@ async def veto_exemplar(
     rule: str,
     market: Market = "US",
     window_days: int | None = Query(default=None, ge=1, le=365, alias="windowDays"),
-    user: AuthedUser = Depends(get_current_user),
+    user: AuthedUser = _current_user,
 ) -> VetoExemplarResponse:
     """The single most extreme refusal under ``rule`` — largest
     ``abs(ghostPnl)`` among finalized ghosts, never the most recent."""
@@ -361,7 +368,7 @@ def _stage_dtos(stages: list[FunnelStage]) -> list[FunnelStageDto]:
 async def funnel(
     window_days: int = Query(default=30, ge=1, le=365, alias="windowDays"),
     limit: int = Query(default=20, ge=1, le=200),
-    user: AuthedUser = Depends(get_current_user),
+    user: AuthedUser = _current_user,
 ) -> FunnelResponse:
     _require_postgres()
     report = await build_funnel_report(window_days, user_id=user.id, limit=limit)
@@ -435,7 +442,7 @@ class ScanFunnelResponse(CamelCaseModel):
     "/insights/scan-funnel", response_model=ScanFunnelResponse, response_model_by_alias=True
 )
 async def scan_funnel(
-    user: AuthedUser = Depends(get_current_user),
+    user: AuthedUser = _current_user,
 ) -> ScanFunnelResponse:
     """Report the caller's most recent scheduled scan and universe refresh."""
     report = await build_scan_funnel_report_for_scheduler(user.id)

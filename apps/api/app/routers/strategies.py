@@ -35,6 +35,33 @@ async def performance(
     )
 
 
+async def _research_ticker(query: str) -> str:
+    """Resolve a company for read-only studies. Never guess between share classes."""
+    import re
+
+    from fastapi import HTTPException
+
+    from app.services.broker.symbol_search import search_symbols
+
+    value = query.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9 .&'-]{1,40}", value):
+        raise HTTPException(422, "Expected a US ticker or company name")
+    ticker = r"[A-Z]{1,6}(?:[.-][A-Z])?"
+    hits = await search_symbols(value, limit=25)
+    if any(hit.symbol == value for hit in hits) and re.fullmatch(ticker, value):
+        return value
+    matches = {
+        hit.symbol for hit in hits
+        if re.fullmatch(ticker, hit.symbol)
+        and re.match(re.escape(value) + r"\b", hit.name.upper())
+    }
+    if len(matches) == 1:
+        return matches.pop()
+    if matches or not re.fullmatch(ticker, value):
+        raise HTTPException(422, "Choose a specific US ticker")
+    return value
+
+
 @router.get("/research/{symbol}")
 async def research(
     symbol: str,
@@ -44,7 +71,6 @@ async def research(
 ):
     """Read-only Alpaca paper study using completed daily bars."""
     import asyncio
-    import re
 
     from fastapi import HTTPException
 
@@ -53,9 +79,7 @@ async def research(
     from app.services.council.research import reviewed_signals, study
     from trading_agents.features import FeatureDataUnavailableError
 
-    symbol = symbol.strip().upper()
-    if not re.fullmatch(r"[A-Z]{1,6}(?:[.-][A-Z])?", symbol):
-        raise HTTPException(422, "Expected a US equity ticker")
+    symbol = await _research_ticker(symbol)
     try:
         async with council_account(user.id, broker="alpaca") as (provider, _):
             account = getattr(provider, "execution_account", None)

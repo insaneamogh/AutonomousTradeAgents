@@ -38,14 +38,14 @@ const VARIANT_CLASSES: Record<Variant, string> = {
   secondary:
     'bg-bg-surface-elevated border border-border-strong dark:bg-bg-surface-elevated-dark dark:border-border-strong-dark',
   tertiary: 'bg-transparent',
-  destructive: 'bg-danger active:opacity-80 dark:bg-danger-dark',
+  destructive: 'bg-[#FA114F] active:opacity-80',
 };
 
 const VARIANT_LABEL_CLASSES: Record<Variant, string> = {
   primary: 'text-cta-label dark:text-cta-label-dark',
   secondary: 'text-text-primary dark:text-text-primary-dark',
   tertiary: 'text-accent-primary dark:text-accent-primary-dark',
-  destructive: 'text-white',
+  destructive: 'text-black',
 };
 
 const SIZE_CLASSES: Record<Size, string> = {
@@ -90,7 +90,7 @@ export function Button({
     >
       {loading ? (
         <ActivityIndicator
-          color={variant === 'primary' || variant === 'destructive' ? '#fff' : undefined}
+          color={variant === 'destructive' ? '#000' : variant === 'primary' ? '#fff' : undefined}
           size="small"
         />
       ) : (

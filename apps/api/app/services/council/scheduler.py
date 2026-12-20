@@ -178,9 +178,9 @@ async def _watchlist_with_instruments() -> tuple[list[str], dict[str, str]]:
     try:
         curated = await _load_user_watchlist(_cron_user())
     except Exception:
-        logger.exception("user watchlist load failed — using the env list")
-        return _env_watchlist(), {}
-    if not curated:
+        logger.exception("user watchlist unavailable, skipping scan")
+        return [], {}
+    if curated is None:
         return _env_watchlist(), {}
     return [sym for sym, _ in curated], {sym: ac for sym, ac in curated}
 
@@ -188,7 +188,7 @@ async def _watchlist_with_instruments() -> tuple[list[str], dict[str, str]]:
 async def _account_watchlist(user_id: str) -> tuple[list[str], dict[str, str]]:
     from trading_agents.jobs.daily_cron import _load_user_watchlist
 
-    rows = await _load_user_watchlist(user_id)
+    rows = await _load_user_watchlist(user_id) or []
     return [symbol for symbol, _ in rows], dict(rows)
 
 

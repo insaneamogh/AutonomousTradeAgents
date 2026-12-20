@@ -1,6 +1,8 @@
+import { vetoRuleLabels } from '@app/shared-types';
+
 /** Presentation only. Keep wire keys and the stored decision unchanged. */
 const phrases: Record<string, string> = {
-  drawdown_halt_active: 'Drawdown circuit breaker active',
+  ...vetoRuleLabels,
   marubozu_bull: 'bullish marubozu',
   marubozu_bear: 'bearish marubozu',
   trend_regime_aligned: 'Trend matches the trade direction',

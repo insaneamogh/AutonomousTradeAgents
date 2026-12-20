@@ -128,6 +128,8 @@ def test_pending_ghosts_excluded_from_prevented_loss(monkeypatch: pytest.MonkeyP
 
     assert ledger.total_vetoes == 1
     row = ledger.rules[0]
+    assert row.latest_decision_id == str(dec.id)
+    assert row.latest_symbol == dec.symbol
     assert row.ghost_pnl is None
     assert row.prevented_loss_usd is None, "a pending ghost must render as unknown, not $0/realized"
 

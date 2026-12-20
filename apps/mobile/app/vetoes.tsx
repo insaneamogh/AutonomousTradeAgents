@@ -17,7 +17,7 @@ import { ErrorState, EmptyState, Skeleton, cn } from '@app/ui';
 
 import { BentoQuiet, HeroHeadline, HeroSub, Tile, TileLabel, TileValue } from '@/components/bento';
 import { ApiError } from '@/lib/api';
-import { money, signedMoney, wouldHave } from '@/lib/format';
+import { humanize, money, signedMoney, wouldHave } from '@/lib/format';
 import { useVetoLedger, useVetoExemplar } from '@/hooks/useInsights';
 import type { InsightsCurrency, InsightsMarket } from '@/hooks/useInsights';
 
@@ -102,7 +102,6 @@ export default function VetoLedgerScreen() {
         <Columns
           primary={
             <>
-              <GhostBuckets key={market} market={market} currency={currency} />
               {isLoading ? (
                 <>
                   <Skeleton className="h-16 w-full" />
@@ -134,7 +133,7 @@ export default function VetoLedgerScreen() {
                     <RuleTile key={market + r.rule} r={r} currency={currency} market={market} />
                   ))}
                   <Text className="mt-1 text-center text-[12px] leading-[16px] text-text-tertiary dark:text-text-tertiary-dark">
-                    Final loss avoided uses settled hypothetical outcomes. A dash indicates an unavailable final amount.
+                    Final amounts include only trades that reached the end of their tracking period.
                   </Text>
                 </>
               )}
@@ -142,8 +141,9 @@ export default function VetoLedgerScreen() {
           }
           evidence={
             <>
+              <GhostBuckets key={market} market={market} currency={currency} />
               {data ? <TrimList ledger={data} /> : null}
-              <Funnels />
+              {market === 'US' ? <Funnels /> : null}
             </>
           }
         />
@@ -162,7 +162,9 @@ function Funnels() {
         <ErrorState title="Couldn’t load the symbol scan funnel" onRetry={() => scan.refetch()} />
       ) : (
         <ScanFunnel
-          universe={scan.data?.universe ?? { eligibleCount: null, examinedCount: null, refreshedAt: null }}
+          universe={
+            scan.data?.universe ?? { eligibleCount: null, examinedCount: null, refreshedAt: null }
+          }
           sweep={scan.data?.sweep ?? null}
           loading={scan.isLoading}
         />
@@ -176,11 +178,24 @@ function Funnels() {
           windowDays={30}
           runs={contracts.data?.aggregate.runs}
           bought={contracts.data?.aggregate.bought}
+          reasons={contracts.data?.aggregate.topRejectionReasons}
         />
       )}
     </>
   );
 }
+
+const ruleHelp: Record<string, string> = {
+  event_check_failed:
+    'The event review could not verify the proposal, so the trade was blocked as a precaution.',
+  event_veto: 'The review found a risk in recent news or earnings that could affect this trade.',
+  min_council_confidence: 'The proposal did not meet the minimum confidence needed for a trade.',
+  max_open_positions: 'Another position would exceed the portfolio limit.',
+  single_name_concentration: 'This trade would put too much of the portfolio in one company.',
+  short_requires_stop: 'A short position needs a protective stop before it can open.',
+  short_gross_exposure_cap:
+    'This trade would push the combined value of short positions above the limit.',
+};
 
 function RuleTile({
   r,
@@ -198,7 +213,7 @@ function RuleTile({
     <Tile className="gap-2">
       <View className="flex-row items-center justify-between gap-2">
         <Text className="flex-1 text-[14px] font-medium text-text-primary dark:text-text-primary-dark">
-          {vetoRuleLabels[r.rule] ?? r.rule}
+          {vetoRuleLabels[r.rule] ?? humanize(r.rule)}
         </Text>
         <Text
           className="font-sans text-[14px] font-medium text-text-primary dark:text-text-primary-dark"
@@ -207,9 +222,7 @@ function RuleTile({
           ×{r.count}
         </Text>
       </View>
-      <Text className="font-sans text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
-        {r.rule}
-      </Text>
+      {ruleHelp[r.rule] ? <HeroSub>{ruleHelp[r.rule]}</HeroSub> : null}
       <View className="flex-row gap-2">
         <Tile inset className="flex-1 gap-0.5 p-2.5">
           <TileLabel>Blocked</TileLabel>
@@ -218,20 +231,25 @@ function RuleTile({
         <Tile inset className="flex-1 gap-0.5 p-2.5">
           <TileLabel>Final loss avoided</TileLabel>
           <TileValue tone={prevented != null && prevented > 0 ? 'mint' : 'default'}>
-            {prevented == null ? '—' : fmt(prevented, currency)}
+            {prevented == null ? 'Pending' : fmt(prevented, currency)}
           </TileValue>
         </Tile>
       </View>
 
-      <View className="flex-row justify-between gap-2">
-        <TileLabel>Would have</TileLabel>
-        <TileValue tone={would.label === 'saved' ? 'mint' : would.label === 'missed' ? 'rose' : 'default'}>
-          {would.value == null ? 'pending' : `${signedMoney(would.value, currency)} · ${would.label}${would.provisional ? ' so far' : ''}`}
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <TileLabel>Net effect</TileLabel>
+        <TileValue
+          tone={would.label === 'saved' ? 'mint' : would.label === 'missed' ? 'rose' : 'default'}
+        >
+          {would.value == null
+            ? 'pending'
+            : `${signedMoney(would.value, currency)} · ${would.label}${would.provisional ? ' so far' : ''}`}
         </TileValue>
       </View>
       {r.markedPnl != null && (
         <HeroSub>
-          {r.markedCount ?? '—'} of {r.count} priced · {fmt(r.markedPnl, currency)} so far
+          {r.markedCount != null ? `${r.markedCount} of ${r.count} priced · ` : ''}Hypothetical P&L{' '}
+          {fmt(r.markedPnl, currency)} so far
         </HeroSub>
       )}
       <BentoQuiet
@@ -253,19 +271,34 @@ function Exemplar({
   aggregate: VetoRuleDto;
 }) {
   const router = useRouter();
-  const { data, isLoading, isError, error, refetch } = useVetoExemplar(aggregate.rule, market);
+  const { data, isLoading, isError, error, refetch } = useVetoExemplar(
+    aggregate.ghostPnl == null ? null : aggregate.rule,
+    market,
+  );
   if (isLoading) return <Skeleton className="h-12 w-full" />;
-  if (isError && error instanceof ApiError && error.status === 404) {
+  if (
+    aggregate.ghostPnl == null ||
+    (isError && error instanceof ApiError && error.status === 404)
+  ) {
     return (
-      <Tile inset className="gap-2">
-        <TileLabel>No finalized refusal yet</TileLabel>
-        <HeroSub>
-          {aggregate.markedPnl == null
-            ? 'A provisional mark is unavailable.'
-            : `${signedMoney(aggregate.markedPnl, currency, 2)} marked so far across this rule.`}
-        </HeroSub>
-        <BentoQuiet label="Check for final mark" onPress={() => void refetch()} />
-      </Tile>
+      <MotionReveal>
+        <Tile inset className="gap-2">
+          <TileLabel>
+            {aggregate.latestSymbol ? `Latest block · ${aggregate.latestSymbol}` : 'Blocked trade'}
+          </TileLabel>
+          <HeroSub>
+            {aggregate.markedPnl == null
+              ? 'There is no measured outcome for this rule yet. You can still check why the trade was blocked.'
+              : `${signedMoney(aggregate.markedPnl, currency, 2)} across this rule so far. Prices can still change before the tracking period ends.`}
+          </HeroSub>
+          {aggregate.latestDecisionId ? (
+            <BentoQuiet
+              label="See decision history"
+              onPress={() => router.push(`/decision/${aggregate.latestDecisionId}`)}
+            />
+          ) : null}
+        </Tile>
+      </MotionReveal>
     );
   }
   if (isError || !data) return <ErrorState title="Example unavailable" onRetry={() => refetch()} />;
@@ -274,16 +307,22 @@ function Exemplar({
       <View className="gap-2">
         <Tile inset className="gap-3 overflow-hidden">
           <Paper />
-          <View className="absolute inset-0 bg-[#34264d]/90" pointerEvents="none" />
+          <View className="absolute inset-0 bg-[#291f49]/90" pointerEvents="none" />
           <View className="flex-row justify-between gap-2">
             <Text className="font-medium text-white">Hypothetical result</Text>
             <Text className="rounded-full bg-black/20 px-3 py-1 text-[12px] text-white">Final</Text>
           </View>
-          <Text className="font-sans text-[30px] font-semibold text-white">{signedMoney(data.ghostPnl, currency, 2)}</Text>
+          <Text className="font-sans text-[30px] font-semibold text-white">
+            {signedMoney(data.ghostPnl, currency, 2)}
+          </Text>
           <View className="h-2 overflow-hidden rounded-full bg-white/20">
-            <MotionReveal bar><View className="h-2 w-full rounded-full bg-[#aabcf7]" /></MotionReveal>
+            <MotionReveal bar>
+              <View className="h-2 w-full rounded-full bg-[#33c2f3]" />
+            </MotionReveal>
           </View>
-          <Text className="text-[13px] text-white">{data.horizonDays} trading days · {data.symbol}</Text>
+          <Text className="text-[13px] text-white">
+            {data.horizonDays} trading days · {data.symbol}
+          </Text>
         </Tile>
         <Tile inset className="gap-2">
           <TileLabel>Effect of blocking</TileLabel>
@@ -296,7 +335,10 @@ function Exemplar({
           </TileValue>
           <HeroSub>Separate from realized account P&L.</HeroSub>
           {data.lastPrice != null ? (
-            <HeroSub>Entry to final mark · {money(data.entryPrice, currency, 2)} → {money(data.lastPrice, currency, 2)}</HeroSub>
+            <HeroSub>
+              Entry to final mark · {money(data.entryPrice, currency, 2)} →{' '}
+              {money(data.lastPrice, currency, 2)}
+            </HeroSub>
           ) : null}
           {data.rationale ? <HeroSub>{decisionText(data.rationale)}</HeroSub> : null}
           <BentoQuiet

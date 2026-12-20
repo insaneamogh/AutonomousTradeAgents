@@ -1,14 +1,4 @@
-import { useRouter } from 'expo-router';
-import {
-  BarChart3,
-  GitCompare,
-  Layers,
-  ListFilter,
-  Radar,
-  Scale,
-  ShieldAlert,
-} from 'lucide-react-native';
-import type { ComponentType } from 'react';
+import { BarChart3, GitCompare, Layers, Radar } from 'lucide-react-native';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -17,7 +7,7 @@ import { ConfidenceBar, ErrorState, Skeleton, formatRelative } from '@app/ui';
 import { DirectionPill, HeroHeadline } from '@/components/bento';
 import { AgentActivity } from '@/components/daybook/AgentActivity';
 import { MarketScan } from '@/components/daybook/AgentProgress';
-import { AccordionCard, PressScale } from '@/components/daybook/MotionPrimitives';
+import { AccordionCard } from '@/components/daybook/MotionPrimitives';
 import { PaperComparison } from '@/components/daybook/PaperComparison';
 import { PaperPerformance } from '@/components/daybook/PaperPerformance';
 import { StrategyLab } from '@/components/daybook/StrategyLab';
@@ -26,7 +16,6 @@ import type { StrategyPerformance } from '@/hooks/useStrategiesPerformance';
 import { useStrategiesPerformance } from '@/hooks/useStrategiesPerformance';
 
 export default function StrategiesScreen() {
-  const router = useRouter();
   const ink = useInk();
   const { data, isLoading, isError, refetch } = useStrategiesPerformance(30);
 
@@ -46,17 +35,6 @@ export default function StrategiesScreen() {
       <ScrollView contentContainerStyle={styles.page}>
         <View style={styles.header}>
           <HeroHeadline>Agents</HeroHeadline>
-        </View>
-
-        {/* Quick actions */}
-        <View style={styles.quickRow}>
-          <QuickChip
-            icon={ListFilter}
-            label="Watchlist"
-            onPress={() => router.push('/watchlist')}
-          />
-          <QuickChip icon={ShieldAlert} label="Ledger" onPress={() => router.push('/approvals')} />
-          <QuickChip icon={Scale} label="Calibration" onPress={() => router.push('/calibration')} />
         </View>
 
         {/* Primary overview + collapsible activity sections */}
@@ -118,7 +96,7 @@ export default function StrategiesScreen() {
           <AccordionCard
             icon={GitCompare}
             title="Paper comparison"
-            summary="Compare Quant, Hybrid & SPY on a single ticker"
+            summary="Compare Quant, Hybrid and SPY by ticker or company"
           >
             <PaperComparison />
           </AccordionCard>
@@ -129,38 +107,6 @@ export default function StrategiesScreen() {
         </Text>
       </ScrollView>
     </SafeAreaView>
-  );
-}
-
-function QuickChip({
-  icon: Icon,
-  label,
-  onPress,
-}: {
-  icon: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
-  label: string;
-  onPress: () => void;
-}) {
-  const ink = useInk();
-  return (
-    <PressScale
-      containerStyle={styles.flex}
-      haptic="selection"
-      scaleTo={0.96}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={[
-        styles.quickChip,
-        {
-          backgroundColor: ink.bgTile,
-          borderColor: ink.hairline,
-        },
-      ]}
-    >
-      <Icon size={19} color={ink.textPrimary} strokeWidth={1.8} />
-      <Text style={[styles.quickChipLabel, { color: ink.textPrimary }]}>{label}</Text>
-    </PressScale>
   );
 }
 
@@ -217,7 +163,7 @@ function StrategyRow({ s, isFirst }: { s: StrategyPerformance; isFirst: boolean 
               },
             ]}
           >
-            {winRate === null ? '—' : `${winRate.toFixed(0)}%`}
+            {winRate === null ? 'No exits' : `${winRate.toFixed(0)}%`}
           </Text>
         </View>
         <View style={[styles.statDivider, { backgroundColor: ink.hairline }]} />
@@ -288,27 +234,6 @@ const styles = StyleSheet.create({
     gap: 18,
   },
   header: { gap: 4 },
-  quickRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 10,
-  },
-  quickChip: {
-    minHeight: 70,
-    paddingVertical: 10,
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  quickChipLabel: {
-    fontFamily: 'Figtree',
-    fontSize: 13,
-    fontWeight: '600',
-    lineHeight: 18,
-  },
   groupLabel: {
     marginTop: 6,
     paddingHorizontal: 4,

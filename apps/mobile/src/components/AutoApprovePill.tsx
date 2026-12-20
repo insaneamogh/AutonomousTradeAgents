@@ -18,9 +18,9 @@ import { useMemo, useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Zap } from 'lucide-react-native';
-import { useColorScheme } from 'nativewind';
 
-import { Button, Card, Toggle, cn, palette } from '@app/ui';
+
+import { Button, Card, Toggle, cn } from '@app/ui';
 
 import { useBrokerConnections, useSetAutoApproveConsent } from '@/hooks/useBrokerConnections';
 import { notify } from '@/lib/dialog';
@@ -31,7 +31,7 @@ import { Paper } from './daybook/Paper';
 export function AutoApprovePill({ compact = false, permissions = false }: { compact?: boolean; permissions?: boolean }) {
   const { data: connections } = useBrokerConnections();
   const setConsent = useSetAutoApproveConsent();
-  const { colorScheme } = useColorScheme();
+
   const isDemo = useIsDemoSession();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
@@ -85,7 +85,7 @@ export function AutoApprovePill({ compact = false, permissions = false }: { comp
       : 'Auto-approve is off. Every trade waits for your approval. Double ' +
         'tap to turn on autonomous entries.';
 
-  const iconColor = palette[colorScheme === 'light' ? 'light' : 'dark'].warning;
+  const iconColor = '#FA114F';
 
   const dialog = confirmingId != null ? (
     <Modal transparent visible animationType="none" onRequestClose={() => setConfirmingId(null)}>
@@ -159,7 +159,7 @@ export function AutoApprovePill({ compact = false, permissions = false }: { comp
         compact ? 'self-center shrink-0 px-3' : 'self-start px-4',
         'rounded-full border',
         armed
-          ? 'border-warning/40 bg-warning-subtle dark:border-warning-dark/40 dark:bg-warning-subtle-dark'
+          ? 'border-[#FA114F]/40 bg-[#FFEAF0] dark:border-[#FA114F]/40 dark:bg-[#390C19]'
           : 'border-hairline bg-bg-tile dark:border-hairline-dark dark:bg-bg-tile-dark',
         unavailable && 'opacity-50',
         busy && 'opacity-70',
@@ -170,7 +170,7 @@ export function AutoApprovePill({ compact = false, permissions = false }: { comp
         className={cn(
           'text-[13px] font-bold uppercase tracking-[0.6px] leading-[18px]',
           armed
-            ? 'text-warning dark:text-warning-dark'
+            ? 'text-[#FA114F]'
             : 'text-text-secondary dark:text-text-secondary-dark',
         )}
       >

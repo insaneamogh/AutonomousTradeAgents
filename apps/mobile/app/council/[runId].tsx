@@ -24,11 +24,11 @@ import { useCouncilProgress } from '@/hooks/useCouncilRun';
 import { runErrorMessage } from '@/lib/api';
 
 const NODE_ORDER: CouncilNode[] = [
+  'selector',
   'router',
   'technical',
   'fundamental',
   'macro',
-  'selector',
   'drafter',
   'risk_officer',
 ];
@@ -83,11 +83,11 @@ export default function CouncilTheaterScreen() {
         <Pressable
           onPress={() => goBack(router)}
           accessibilityRole="button"
-          accessibilityLabel="Back to ledger"
+          accessibilityLabel="Go back"
           className="min-h-[44px] justify-center"
         >
           <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
-            ← Ledger
+            ← Back
           </Text>
         </Pressable>
 
@@ -178,6 +178,17 @@ function NodeRowTile({ row }: { row: NodeRow }) {
           </Text>
           <ScoreBadge summary={row.summary} node={row.node} />
         </View>
+        {row.node === 'router' && Array.isArray(row.summary?.analystSubset) &&
+          row.summary.analystSubset.length > 0 && (
+            <Text className="font-sans text-[13px] text-text-secondary dark:text-text-secondary-dark">
+              Selected · {row.summary.analystSubset.map((role) => strategyLabel(String(role))).join(' · ')}
+            </Text>
+          )}
+        {row.state === 'skipped' && (
+          <Text className="font-sans text-[13px] text-text-secondary dark:text-text-secondary-dark">
+            Skipped · This run did not use the {NODE_LABEL[row.node].toLowerCase()}.
+          </Text>
+        )}
         {typeof row.summary?.thesis === 'string' ? (
           <Text className="font-sans text-[14px] leading-[19px] text-text-secondary dark:text-text-secondary-dark">
             {decisionText(row.summary.thesis)}
@@ -207,7 +218,7 @@ function ScoreBadge({
       >
         {approved
           ? 'CLEAR'
-          : `VETO · ${typeof summary.vetoRule === 'string' ? summary.vetoRule : 'rule fired'}`}
+          : `VETO · ${typeof summary.vetoRule === 'string' ? strategyLabel(summary.vetoRule) : 'rule fired'}`}
       </Text>
     );
   }
@@ -224,7 +235,7 @@ function ScoreBadge({
   if (typeof summary.regime === 'string') {
     return (
       <Text className="font-sans text-[13px] font-semibold text-text-secondary dark:text-text-secondary-dark">
-        {summary.regime}
+        {strategyLabel(summary.regime)}
       </Text>
     );
   }
@@ -273,7 +284,7 @@ function VerdictTile({
         {result.finalAction === 'VETOED' ? 'Vetoed by the risk engine' : 'Council holds'}
       </Text>
       <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
-        {result.riskReason || 'No trade this run.'}
+        {decisionText(result.riskReason) || 'No trade this run.'}
         {result.riskVetoRule ? ` (${strategyLabel(result.riskVetoRule)})` : ''}
       </Text>
     </Tile>

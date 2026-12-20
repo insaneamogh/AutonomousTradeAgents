@@ -123,7 +123,14 @@ export function AutonomyTile() {
             {modelRouting.detail}
           </Text>
         )}
-        <Text className="font-sans text-[12px] font-medium text-accent-text dark:text-accent-text-dark">
+        <Text
+          className={cn(
+            'font-sans text-[12px] font-medium',
+            failing > 0
+              ? 'text-rose dark:text-rose-dark'
+              : 'text-gain dark:text-gain-dark',
+          )}
+        >
           {failing > 0
             ? `${failing} of ${checks.length} checks failing`
             : `${checks.length} checks ok`}

@@ -49,7 +49,7 @@ export function GhostBuckets({
   return (
     <View className="gap-3">
       <View className="flex-row flex-wrap gap-3">
-        <Tile className="min-w-[240px] flex-1 gap-1">
+        <Tile className="min-w-[210px] flex-1 gap-1">
           <TileLabel>Loss avoided</TileLabel>
           <TileValue tone="mint">
             {ghostSideMoney(ghost.savedUsd, vetoed.lossAvoidedUsd, currency) ??
@@ -66,7 +66,7 @@ export function GhostBuckets({
                 )}
           </HeroSub>
         </Tile>
-        <Tile className="min-w-[240px] flex-1 gap-1">
+        <Tile className="min-w-[210px] flex-1 gap-1">
           <TileLabel>Upside missed</TileLabel>
           <TileValue tone="rose">
             {declined.count === 0
@@ -80,7 +80,7 @@ export function GhostBuckets({
                 ))}
           </TileValue>
           <HeroSub>
-            {emptyBucketCaption(declined.count, 'No picks declined by hand. Auto-approve is on.') ??
+            {emptyBucketCaption(declined.count, 'No picks declined by hand.') ??
               pendingAwareCaption(
                 'What declined picks would have made',
                 ghost.missedUsd,
@@ -97,7 +97,7 @@ export function GhostBuckets({
         ].map(([label, bucket]) => {
           const b = bucket as typeof vetoed;
           return (
-            <Tile key={label as string} inset className="min-w-[240px] flex-1 gap-1">
+            <Tile key={label as string} inset className="min-w-[210px] flex-1 gap-1">
               <TileLabel>{label as string}</TileLabel>
               <Text style={[styles.balance, { color: toneColor(b.ghostPnl) }]}>
                 {signedMoney(b.ghostPnl, currency)}

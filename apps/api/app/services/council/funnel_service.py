@@ -114,6 +114,12 @@ def _extract_funnel(reasoning: object) -> dict[str, Any] | None:
     """
     if not isinstance(reasoning, dict):
         return None
+    if (
+        reasoning.get("decision_source") in ("mock", "synthetic")
+        or reasoning.get("feature_source") == "synthetic"
+        or reasoning.get("council_mode") == "demo"
+    ):
+        return None
     funnel = reasoning.get("contract_funnel")
     if not isinstance(funnel, dict):
         return None
@@ -133,7 +139,7 @@ def _stage_counts(funnel: Mapping[str, Any]) -> dict[str, int]:
     return {
         key: value
         for key, value in counts.items()
-        if isinstance(value, int) and not isinstance(value, bool)
+        if key in _STAGE_ORDER and type(value) is int and value >= 0
     }
 
 
@@ -220,6 +226,8 @@ def build_funnel_report_from_rows(
             continue
 
         counts = _stage_counts(funnel)
+        if not counts:
+            continue
         all_counts.append(counts)
 
         reason = _clean_str(funnel.get("rejection_reason"))
@@ -291,7 +299,7 @@ async def build_funnel_report(
             )
             .where(
                 AgentDecision.triggered_at >= cutoff,
-                AgentDecision.reasoning.is_not(None),
+                AgentDecision.reasoning["contract_funnel"].astext.is_not(None),
                 *tenant,
             )
             .order_by(AgentDecision.triggered_at.desc())

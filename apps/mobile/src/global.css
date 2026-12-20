@@ -38,3 +38,8 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* The search pill draws its own rounded focus ring, including keyboard focus. */
+#watchlist-symbol-search:focus {
+  outline: none;
+}

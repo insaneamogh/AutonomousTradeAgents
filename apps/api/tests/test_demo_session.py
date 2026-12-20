@@ -133,6 +133,8 @@ LEAKY_ROUTES = [
     ("POST", "/api/v1/agent/run/start", {"symbol": "AAPL"}),
     ("POST", "/api/v1/watchlist", {"symbol": "AAPL"}),
     ("DELETE", "/api/v1/watchlist/AAPL", None),
+    ("DELETE", "/api/v1/watchlist", None),
+    ("POST", "/api/v1/watchlist/defaults", None),
     ("POST", f"/api/v1/review/{DUMMY_ID}", {"grade": "good"}),
 ]
 

@@ -306,8 +306,9 @@ export function Learning() {
               const isBad = v === 'bad';
               const Icon = isGood ? Check : isBad ? X : ChevronsRight;
               const label = isGood ? 'Right to pass' : isBad ? 'Wrong to pass' : 'Skip';
-              const color = isGood || isBad ? ink.onVolt : ink.textSecondary;
-              const fill = isGood ? ink.volt : isBad ? ink.pulseRed : ink.bgTileInset;
+              const color = isGood || isBad ? '#FFFFFF' : ink.textSecondary;
+              const fill = isGood ? '#283609' : isBad ? '#350914' : ink.bgTileInset;
+              const border = isGood ? ink.volt : isBad ? ink.pulseRed : ink.bgTileInset;
               return (
                 <PressScale
                   key={v}
@@ -320,7 +321,7 @@ export function Learning() {
                   style={[
                     styles.action,
                     grade.isPending && styles.actionDisabled,
-                    { backgroundColor: fill, borderColor: fill },
+                    { backgroundColor: fill, borderColor: border },
                   ]}
                   onPress={() => grade.mutate({ id: g.id, grade: v })}
                 >

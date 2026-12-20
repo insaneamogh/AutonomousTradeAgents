@@ -2,11 +2,20 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { StyleSheet, Animated, Pressable, Text, TextInput, View } from 'react-native';
 
+import { useSymbolSearch } from '@/hooks/useSymbolSearch';
 import { useBrokerConnections } from '@/hooks/useBrokerConnections';
 import { ApiError, request } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 
 import { type, useInk, useReveal } from './style';
+
+interface Research {
+  symbol: string;
+  bars: number;
+  asOf: string | null;
+  comparison?: Comparison;
+  strategies?: { strategy: string; meanReturnPct: number | null; windows: number[] }[];
+}
 
 interface Portfolio {
   netPct: number;
@@ -197,19 +206,21 @@ export function PaperComparison() {
   const account = connections.data?.find(
     (b) => b.broker === 'alpaca' && b.isPaper && b.status === 'active',
   );
+  const search = useSymbolSearch(account && !ticker ? draft : '', { limit: 4 });
   const result = useQuery({
     queryKey: ['strategies', 'paperComparison', user, account?.id, ticker],
-    queryFn: () => request<{ comparison?: Comparison }>(`/api/v1/strategies/research/${ticker}`),
+    queryFn: ({ signal }) =>
+      request<Research>(`/api/v1/strategies/research/${encodeURIComponent(ticker)}`, { signal }),
     enabled: Boolean(ticker && user && account),
     retry: false,
     refetchOnWindowFocus: false,
     gcTime: 0,
   });
-  const valid = /^[A-Z]{1,6}(?:[.-][A-Z])?$/.test(draft);
+  const valid = /^[A-Z0-9 .&'-]{1,40}$/.test(draft.trim());
   const submit = () => {
     if (!valid || result.isFetching || !account) return;
-    if (ticker === draft) void result.refetch();
-    else setTicker(draft);
+    if (ticker === draft.trim()) void result.refetch();
+    else setTicker(draft.trim());
   };
   const caption = [type.label, { color: ink.textSecondary }];
   return (
@@ -225,13 +236,16 @@ export function PaperComparison() {
               accessibilityLabel="US stock ticker"
               autoCapitalize="characters"
               autoCorrect={false}
-              placeholder="Ticker, e.g. AAPL"
+              placeholder="Ticker or company"
               placeholderTextColor={ink.textSecondary}
               value={draft}
-              onChangeText={(v) => setDraft(v.trim().toUpperCase())}
+              onChangeText={(v) => {
+                setTicker('');
+                setDraft(v.toUpperCase());
+              }}
               onSubmitEditing={submit}
               returnKeyType="go"
-              maxLength={8}
+              maxLength={40}
               style={[
                 type.body,
                 styles.field,
@@ -253,18 +267,66 @@ export function PaperComparison() {
               </Text>
             </Pressable>
           </View>
+          {!ticker && draft.trim() && Array.isArray(search.data)
+            ? search.data.map((hit) => (
+                <Pressable
+                  key={hit.symbol}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setDraft(hit.symbol);
+                    setTicker(hit.symbol);
+                  }}
+                  style={styles.choice}
+                >
+                  <Text style={[type.body, { color: ink.textPrimary }]}>{hit.symbol}</Text>
+                  <Text style={caption}>{hit.name}</Text>
+                </Pressable>
+              ))
+            : null}
           {draft && !valid ? <Text style={caption}>Enter a valid US stock ticker.</Text> : null}
           {ticker && !result.isFetching ? (
             <View accessibilityLiveRegion="polite" style={styles.message}>
-              <Text style={[type.body, { color: ink.textPrimary }]}>{ticker}</Text>
+              <Text style={[type.body, { color: ink.textPrimary }]}>
+                {result.data?.symbol ?? ticker}
+              </Text>
               {result.isError || !result.data?.comparison ? (
                 <Text style={caption}>
                   {result.error instanceof ApiError && result.error.status === 404
-                    ? 'No daily history found.'
-                    : 'Paper comparison unavailable. Verify your Alpaca connection and retry.'}
+                    ? 'No history for this symbol. Check the ticker or select a company from search.'
+                    : result.error instanceof ApiError && result.error.status === 422
+                      ? 'Choose a specific ticker from the search results.'
+                      : 'Paper comparison unavailable. Verify your Alpaca connection and retry.'}
                 </Text>
               ) : (
-                <Results key={ticker} comparison={result.data.comparison} />
+                <>
+                  {result.data.asOf && (
+                    <Text style={caption}>
+                      {result.data.bars} daily bars through {result.data.asOf}
+                    </Text>
+                  )}
+                  <Results key={ticker} comparison={result.data.comparison} />
+                  {!result.data.comparison.pairs &&
+                    result.data.strategies?.some((s) => s.meanReturnPct != null) && (
+                      <View style={styles.message}>
+                        <Text style={[type.body, { color: ink.textPrimary }]}>
+                          Historical simulations
+                        </Text>
+                        <Text style={caption}>
+                          Average return per 60-session test window. These are separate from matched
+                          reviews and paper fills.
+                        </Text>
+                        {result.data.strategies.map(
+                          (s) =>
+                            s.meanReturnPct != null && (
+                              <Text key={s.strategy} style={caption}>
+                                {label(s.strategy)} · {signed(s.meanReturnPct)}% ·{' '}
+                                {s.windows.length} windows
+                              </Text>
+                            ),
+                        )}
+                      </View>
+                    )}
+                </>
               )}
             </View>
           ) : null}
@@ -283,6 +345,7 @@ export function PaperComparison() {
 }
 
 const styles = StyleSheet.create({
+  choice: { minHeight: 44, justifyContent: 'center' },
   comparison: { gap: 12 },
   section: { gap: 6 },
   track: { height: 5, borderRadius: 4, overflow: 'hidden' },

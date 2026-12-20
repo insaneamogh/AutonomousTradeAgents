@@ -32,6 +32,7 @@ class WatchlistItem:
     asset_class: str
     active: bool
     created_at: datetime
+    source: str = "manual"
 
 
 @runtime_checkable
@@ -41,6 +42,7 @@ class WatchlistStore(Protocol):
         self, user_id: str, symbol: str, asset_class: str = "equity"
     ) -> WatchlistItem: ...
     async def remove(self, user_id: str, symbol: str) -> bool: ...
+    async def replace(self, user_id: str, defaults: tuple[str, ...]) -> None: ...
 
 
 class InMemoryWatchlistStore:
@@ -53,12 +55,10 @@ class InMemoryWatchlistStore:
             key=lambda i: i.symbol,
         )
 
-    async def add(
-        self, user_id: str, symbol: str, asset_class: str = "equity"
-    ) -> WatchlistItem:
+    async def add(self, user_id: str, symbol: str, asset_class: str = "equity") -> WatchlistItem:
         key = (user_id, symbol.upper())
         existing = self._items.get(key)
-        if existing is not None:
+        if existing is not None and existing.asset_class == asset_class:
             return existing
         item = WatchlistItem(
             id=str(uuid.uuid4()),
@@ -73,6 +73,12 @@ class InMemoryWatchlistStore:
 
     async def remove(self, user_id: str, symbol: str) -> bool:
         return self._items.pop((user_id, symbol.upper()), None) is not None
+
+    async def replace(self, user_id: str, defaults: tuple[str, ...]) -> None:
+        for item in await self.list_items(user_id):
+            await self.remove(user_id, item.symbol)
+        for symbol in defaults:
+            await self.add(user_id, symbol)
 
 
 class PostgresWatchlistStore:
@@ -101,14 +107,13 @@ class PostgresWatchlistStore:
                 symbol=r.symbol,
                 asset_class=r.asset_class,
                 active=r.active,
+                source=r.source,
                 created_at=r.created_at,
             )
             for r in rows
         ]
 
-    async def add(
-        self, user_id: str, symbol: str, asset_class: str = "equity"
-    ) -> WatchlistItem:
+    async def add(self, user_id: str, symbol: str, asset_class: str = "equity") -> WatchlistItem:
         from sqlalchemy import select
         from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -132,7 +137,7 @@ class PostgresWatchlistStore:
                     # asset_class to whatever was just requested — the same
                     # "the latest add wins" semantics active=True already
                     # had, applied to the one other field add() accepts.
-                    set_={"active": True, "asset_class": asset_class},
+                    set_={"active": True, "asset_class": asset_class, "source": "manual"},
                 )
             )
             await session.execute(stmt)
@@ -164,10 +169,36 @@ class PostgresWatchlistStore:
                 .where(UserWatchlistItem.user_id == uuid.UUID(user_id))
                 .where(UserWatchlistItem.symbol == symbol.upper())
                 .where(UserWatchlistItem.active.is_(True))
-                .values(active=False)
+                .values(active=False, source="manual")
             )
             await session.commit()
         return bool(result.rowcount)
+
+    async def replace(self, user_id: str, defaults: tuple[str, ...]) -> None:
+        from sqlalchemy import update
+        from sqlalchemy.dialects.postgresql import insert
+
+        from engine.db.models import User, UserWatchlistItem
+
+        uid = uuid.UUID(user_id)
+        async with self._session_factory() as session, session.begin():
+            await session.execute(
+                update(User).where(User.id == uid).values(watchlist_manual_only=not defaults)
+            )
+            await session.execute(
+                update(UserWatchlistItem)
+                .where(UserWatchlistItem.user_id == uid)
+                .values(active=False)
+            )
+            if defaults:
+                await session.execute(
+                    insert(UserWatchlistItem)
+                    .values([dict(user_id=uid, symbol=symbol, active=True) for symbol in defaults])
+                    .on_conflict_do_update(
+                        constraint="uq_user_watchlist_user_symbol",
+                        set_={"active": True, "source": "manual", "asset_class": "equity"},
+                    )
+                )
 
 
 _store: LazyEnvSingleton[WatchlistStore] = LazyEnvSingleton(

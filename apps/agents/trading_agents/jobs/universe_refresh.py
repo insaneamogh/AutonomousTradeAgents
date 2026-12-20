@@ -158,6 +158,18 @@ async def refresh_watchlist(
     wins, and a symbol can't have two rows under the same (user_id, symbol)
     unique constraint regardless of source.
     """
+    from sqlalchemy import delete, select
+
+    from engine.db.models import User, UserWatchlistItem
+    from engine.db.session import async_session_factory
+
+    uid = _uuid.UUID(user_id)
+    factory = async_session_factory()
+    mode = select(User.watchlist_manual_only).where(User.id == uid)
+    async with factory() as session:
+        if await session.scalar(mode):
+            return {"equity": 0, "options": 0, "manual_only": 1}
+
     screen = await screen_universe(
         api_key=api_key,
         secret_key=secret_key,
@@ -166,16 +178,11 @@ async def refresh_watchlist(
     )
     equity, options = screen.equity, screen.options
 
-    from sqlalchemy import delete, select
-
-    from engine.db.models import UserWatchlistItem
-    from engine.db.session import async_session_factory
-
-    uid = _uuid.UUID(user_id)
     option_set = set(options)
-
-    factory = async_session_factory()
     async with factory() as session:
+        # Serialize with clear/reset so a scan in flight cannot refill an empty list.
+        if await session.scalar(mode.with_for_update()):
+            return {"equity": 0, "options": 0, "manual_only": 1}
         # Existing rows under ANY source, read fresh in this same
         # transaction — a manual row added between screens must still win.
         existing = set(

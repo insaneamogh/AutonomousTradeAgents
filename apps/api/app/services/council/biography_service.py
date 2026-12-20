@@ -293,6 +293,9 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
             detail=detail,
             data={
                 "regime": row.regime,
+                "councilMode": reasoning.get("council_mode"),
+                "routerRationale": reasoning.get("router_rationale"),
+                "analystSubset": reasoning.get("analyst_subset") or row.analyst_subset or [],
                 "decisionSource": reasoning.get("decision_source"),
                 "strategyVersion": reasoning.get("strategy_version"),
                 "priceDay": reasoning.get("price_day"),

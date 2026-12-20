@@ -67,3 +67,18 @@ export function useRemoveWatchlistSymbol() {
     onSettled: () => qc.invalidateQueries({ queryKey: WATCHLIST_KEY }),
   });
 }
+
+export function useReplaceWatchlist() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, 'clear' | 'defaults'>({
+    mutationFn: (mode) =>
+      mode === 'clear'
+        ? request<void>('/api/v1/watchlist', { method: 'DELETE' })
+        : request<void>('/api/v1/watchlist/defaults', { method: 'POST' }),
+    onSuccess: async (_, mode) => {
+      await qc.cancelQueries({ queryKey: WATCHLIST_KEY });
+      if (mode === 'clear') qc.setQueryData(WATCHLIST_KEY, []);
+      await qc.invalidateQueries({ queryKey: WATCHLIST_KEY });
+    },
+  });
+}

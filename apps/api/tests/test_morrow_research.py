@@ -87,3 +87,26 @@ def test_matched_windows_include_costs_drawdowns_exposure_and_model_attribution(
     assert mismatch["unmatched"] == 2 and mismatch["pairs"] == 1
     with pytest.raises(ValueError):
         compare("AAPL", bars, spy, signals, account, date(2025, 2, 1), fee_bps=float("nan"))
+
+
+@pytest.mark.asyncio
+async def test_research_ticker_resolves_names_without_guessing_classes(monkeypatch):
+    from fastapi import HTTPException
+
+    from app.routers.strategies import _research_ticker
+    from app.services.broker import symbol_search
+
+    async def search(query, *, limit):
+        return [
+            SimpleNamespace(name="Tesla, Inc.", symbol="TSLA"),
+            SimpleNamespace(name="Short Tesla Fund", symbol="TSLX"),
+            SimpleNamespace(name="Alphabet Class A", symbol="GOOGL"),
+            SimpleNamespace(name="Alphabet Class C", symbol="GOOG"),
+        ]
+
+    monkeypatch.setattr(symbol_search, "search_symbols", search)
+    assert await _research_ticker("Tesla") == "TSLA"
+    assert await _research_ticker("tsla") == "TSLA"
+    with pytest.raises(HTTPException) as exc:
+        await _research_ticker("Alphabet")
+    assert exc.value.status_code == 422

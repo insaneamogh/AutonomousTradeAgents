@@ -3,12 +3,15 @@ import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { RotateCcw } from 'lucide-react-native';
 import type { CouncilProgressResponse, ScanFunnelSweepDto } from '@app/shared-types';
+import { useAutonomy } from '@/hooks/useAutonomy';
 import { useScanFunnel } from '@/hooks/useScanFunnel';
 import { type, useInk, useReduced, useReveal, ease, driver } from './style';
 import { Paper } from './Paper';
 import { councilState } from './progress';
 
+const scanBlue = '#33c2f3';
 const styles = StyleSheet.create({
+  refresh: { minHeight: 44, justifyContent: 'center' },
   paper: { borderRadius: 22, padding: 20, gap: 13, overflow: 'hidden', marginVertical: 10 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 7 },
   cell: { width: '12.5%', paddingHorizontal: 3 },
@@ -72,7 +75,7 @@ function Sweep({ sweep: s }: { sweep: ScanFunnelSweepDto }) {
   const stages = [
     ['Scanned', s.watchlistSize],
     ['Passed screening', s.clearedMath],
-    ['Reached council', s.admittedToLlm],
+    ['Sent for AI review', s.admittedToLlm],
   ] as const;
   return (
     <View style={styles.paper}>
@@ -116,7 +119,10 @@ function Sweep({ sweep: s }: { sweep: ScanFunnelSweepDto }) {
           return (
             <View key={i} style={styles.cell}>
               <Animated.View
-                style={[styles.dot, { backgroundColor: ink.accentPrimary, opacity }]}
+                style={[
+                  styles.dot,
+                  { backgroundColor: lit ? ink.accentPrimary : scanBlue, opacity },
+                ]}
               />
             </View>
           );
@@ -130,6 +136,11 @@ function Sweep({ sweep: s }: { sweep: ScanFunnelSweepDto }) {
           </View>
         ))}
       </View>
+      {Object.entries(s.cappedBreakdown).map(([reason, count]) => (
+        <Text key={reason} style={[type.label, { color: ink.textSecondary }]}>
+          {count} skipped · {reason.replaceAll('_', ' ').replace(/\bllm\b/gi, 'AI')}
+        </Text>
+      ))}
       {s.watchlistSize > 32 && (
         <Text style={[type.label, { color: ink.textSecondary }]}>
           Bars show proportions across the scan.
@@ -139,8 +150,55 @@ function Sweep({ sweep: s }: { sweep: ScanFunnelSweepDto }) {
   );
 }
 export function MarketScan() {
-  const { data } = useScanFunnel();
-  return data?.sweep?.watchlistSize ? <Sweep sweep={data.sweep} /> : null;
+  const ink = useInk();
+  const { data, isFetching, isError, refetch } = useScanFunnel();
+  const universe = data?.universe;
+  return (
+    <View style={styles.summary}>
+      {universe?.eligibleCount != null && universe.examinedCount != null && (
+        <Text style={[type.body, { color: ink.textPrimary }]}>
+          {universe.eligibleCount} of {universe.examinedCount} symbols eligible at the last universe
+          update.
+        </Text>
+      )}
+      {data?.sweep ? <Sweep sweep={data.sweep} /> : data ? <WaitingForScan /> : null}
+      {isError && (
+        <Text style={[type.body, { color: ink.textSecondary }]}>
+          {data ? 'Refresh failed. Showing the previous scan.' : 'Unable to load the latest scan.'}
+        </Text>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        disabled={isFetching}
+        onPress={() => void refetch()}
+        style={styles.refresh}
+      >
+        <Text style={[type.body, { color: ink.accentText }]}>
+          {isFetching ? 'Checking for scans…' : 'Refresh results'}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function WaitingForScan() {
+  const { data } = useAutonomy();
+  const ink = useInk();
+  return (
+    <View style={styles.summary}>
+      <Text style={[type.body, { color: ink.textPrimary }]}>
+        No scan recorded since the scanner started.
+      </Text>
+      <Text style={[type.label, { color: ink.textSecondary }]}>
+        {data?.headline ?? 'The next completed scan will show how many symbols passed screening.'}
+      </Text>
+      {data?.nextSweepAt && (
+        <Text style={[type.label, { color: ink.textSecondary }]}>
+          Next scan · {new Date(data.nextSweepAt).toLocaleString()}
+        </Text>
+      )}
+    </View>
+  );
 }
 const Arc = Animated.createAnimatedComponent(Circle);
 function CouncilRing({ done, finished }: { done: number; finished: boolean }) {

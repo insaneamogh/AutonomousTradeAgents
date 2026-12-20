@@ -18,9 +18,9 @@ import {
 import { ContractFunnel } from '@/components/daybook/Funnels';
 import { InputCoverage } from '@/components/daybook/InputCoverage';
 import { PressScale } from '@/components/daybook/MotionPrimitives';
-import { Paper } from '@/components/daybook/Paper';
+import { DecisionPaper, paperTones } from '@/components/daybook/DecisionPaper';
 import { instrument } from '@/components/daybook/companies';
-import { useInk } from '@/components/daybook/style';
+import { useInk, useIsDark } from '@/components/daybook/style';
 import { useDecisionTimeline } from '@/hooks/useDecisionTimeline';
 import { useFunnel } from '@/hooks/useFunnel';
 import { riskVerdict } from '@/lib/decisionMotion';
@@ -108,6 +108,8 @@ export default function DecisionBiographyScreen() {
   const id = (Array.isArray(rawId) ? rawId[0] : rawId) ?? null;
   const router = useRouter();
   const ink = useInk();
+  const dark = useIsDark();
+  const heroPaper = paperTones[dark ? 'dark' : 'light'].blue;
   const { data, isLoading, isError, error, refetch } = useDecisionTimeline(id);
   // request() throws with a status; a 404 means the decision is gone, anything else is a failure.
   const status = (error as { status?: number } | null)?.status;
@@ -143,46 +145,51 @@ export default function DecisionBiographyScreen() {
 
   const heroCard = data ? (
     <MotionReveal duration={240} vertical={6}>
-      <View style={[styles.heroCard, { borderColor: ink.hairline }]}>
-        <Paper />
+      <View style={[styles.heroCard, { borderColor: heroPaper.border }]}>
+        <DecisionPaper tone="blue" />
         <View style={styles.heroTopRow}>
           <CompanyLogo symbol={symbol} size={44} />
           <View style={styles.heroIdentity}>
-            <Text numberOfLines={1} style={[styles.heroName, { color: ink.textPrimary }]}>
+            <Text numberOfLines={1} style={[styles.heroName, { color: heroPaper.ink }]}>
               {company?.name ?? symbol}
             </Text>
-            <Text numberOfLines={1} style={[styles.heroMeta, { color: ink.textSecondary }]}>
+            <Text numberOfLines={1} style={[styles.heroMeta, { color: heroPaper.muted }]}>
               {[company ? symbol : null, heroDate || null].filter(Boolean).join(' · ')}
             </Text>
           </View>
           <View
             style={[
               styles.statusPill,
-              { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
+              { backgroundColor: heroPaper.badgeBg, borderColor: heroPaper.border },
             ]}
           >
-            {hasVeto ? <ShieldAlert size={13} color={ink.textPrimary} strokeWidth={2.2} /> : null}
-            <Text style={[styles.statusPillText, { color: ink.textPrimary }]}>{statusLabel}</Text>
+            {hasVeto ? <ShieldAlert size={13} color={heroPaper.badgeInk} strokeWidth={2.2} /> : null}
+            <Text style={[styles.statusPillText, { color: heroPaper.badgeInk }]}>{statusLabel}</Text>
           </View>
         </View>
 
-        <Text style={[styles.heroHeadline, { color: ink.textPrimary }]}>{heroHeadline}</Text>
+        <Text style={[styles.heroHeadline, { color: heroPaper.ink }]}>{heroHeadline}</Text>
 
         {hasVeto ? (
           <View style={styles.vetoBlock}>
             {vetoRule ? (
-              <View style={[styles.ruleChip, { backgroundColor: ink.bgTileInset }]}>
-                <Text style={[styles.ruleChipText, { color: ink.textPrimary }]}>{vetoRule}</Text>
+              <View
+                style={[
+                  styles.ruleChip,
+                  { backgroundColor: heroPaper.badgeBg, borderColor: heroPaper.border },
+                ]}
+              >
+                <Text style={[styles.ruleChipText, { color: heroPaper.badgeInk }]}>{vetoRule}</Text>
               </View>
             ) : null}
             {veto?.detail ? (
-              <Text style={[styles.heroBody, { color: ink.textSecondary }]}>
+              <Text style={[styles.heroBody, { color: heroPaper.muted }]}>
                 {decisionText(veto.detail)}
               </Text>
             ) : null}
           </View>
         ) : (
-          <Text style={[styles.heroBody, { color: ink.textSecondary }]}>
+          <Text style={[styles.heroBody, { color: heroPaper.muted }]}>
             {events.length > 0
               ? `Decision history · ${events.length} recorded step${events.length === 1 ? '' : 's'}`
               : 'Decision history'}
@@ -308,6 +315,11 @@ function EventRow({ e, isLast }: { e: TimelineEventDto; isLast: boolean }) {
       ? eventData.realizedPnl
       : null;
   const stamp = e.at ? formatEventDate(e.at) : '';
+  const routed = Array.isArray(eventData.analystSubset)
+    ? eventData.analystSubset.filter((role): role is string => typeof role === 'string')
+    : [];
+  const quantitative = eventData.councilMode === 'quant' || eventData.councilMode === 'hybrid';
+  const routerNote = typeof eventData.routerRationale === 'string' ? decisionText(eventData.routerRationale) : '';
   const analysts =
     e.kind === 'proposed' && Array.isArray(eventData.analysts)
       ? eventData.analysts.filter(
@@ -386,6 +398,29 @@ function EventRow({ e, isLast }: { e: TimelineEventDto; isLast: boolean }) {
           </View>
         ) : null}
 
+        {e.kind === 'proposed' && (
+          <MotionReveal duration={200} vertical={4}>
+            <View style={[styles.strategyBlock, { backgroundColor: ink.bgTileInset }]}>
+              <Text style={[styles.strategyHeading, { color: ink.textPrimary }]}>
+                {quantitative ? 'Quantitative screening' : 'Router'}
+                {typeof eventData.regime === 'string' && eventData.regime ? ' · ' + strategyLabel(eventData.regime) : ''}
+              </Text>
+              <Text style={[styles.strategyReason, { color: ink.textSecondary }]}>
+                {quantitative
+                  ? 'This path skips the router and separate technical, fundamental and macro analyst calls. It uses strategy rules and risk checks.'
+                  : routerNote || (routed.length ? 'Selected analysts' : 'No routing explanation recorded for this run.')}
+              </Text>
+              {!quantitative && routed.length > 0 && (
+                <Text style={[styles.strategyReason, { color: ink.textSecondary }]}>
+                  {routed.map(strategyLabel).join(' · ')}
+                </Text>
+              )}
+              {!quantitative && !analysts.length && (
+                <Text style={[styles.strategyReason, { color: ink.textSecondary }]}>No analyst reports recorded.</Text>
+              )}
+            </View>
+          </MotionReveal>
+        )}
         {analysts.length > 0 ? (
           <View style={styles.analystList}>
             {analysts.map((a, idx) => {
@@ -402,11 +437,11 @@ function EventRow({ e, isLast }: { e: TimelineEventDto; isLast: boolean }) {
                   ]}
                 >
                   <View style={styles.analystTop}>
-                    <Text style={[styles.analystRole, { color: ink.textTertiary }]}>{role}</Text>
+                    <Text style={[styles.analystRole, { color: ink.textTertiary }]}>{strategyLabel(role)} analyst</Text>
                     <Text style={[styles.analystScore, { color: ink.textPrimary }]}>
                       {typeof a.score === 'number' && Number.isFinite(a.score)
                         ? Math.round(a.score)
-                        : '—'}
+                        : 'Unscored'}
                     </Text>
                   </View>
                   <Text style={[styles.analystThesis, { color: ink.textSecondary }]}>
@@ -509,6 +544,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   ruleChipText: {
     fontFamily: 'Figtree',

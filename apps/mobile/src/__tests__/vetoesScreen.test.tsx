@@ -52,6 +52,30 @@ describe('VetoLedgerScreen', () => {
     useScanFunnel.mockReturnValue({ data: undefined, isLoading: true });
   });
 
+  it('opens real decision history even while the outcome is pending', () => {
+    const { useVetoExemplar } = jest.requireMock<{ useVetoExemplar: jest.Mock }>('@/hooks/useInsights');
+    useVetoExemplar.mockReturnValue({ isLoading: false });
+    useVetoLedger.mockReturnValue({
+      data: {
+        ...ledger('USD'),
+        rules: [{ rule: 'event_check_failed', count: 1, blockedNotional: 1234, ghostPnl: null,
+          latestDecisionId: 'real-decision', latestSymbol: 'AAL' }],
+      },
+    });
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<VetoLedgerScreen />); });
+    act(() => {
+      const { onPress } = tree.root.findByProps({ label: 'Inspect a blocked trade' }).props as { onPress: () => void };
+      onPress();
+    });
+    expect(useVetoExemplar).toHaveBeenCalledWith(null, 'US');
+    const json = JSON.stringify(tree.toJSON());
+    expect(json).toContain('Latest block · AAL');
+    expect(json).toContain('See decision history');
+    expect(json).not.toContain('event_check_failed');
+    act(() => tree.unmount());
+  });
+
   it('switches market, passes it to the hook, and formats with the returned currency', () => {
     useVetoLedger.mockImplementation((_d: number, market: string) => ({
       data: market === 'IN' ? ledger('INR') : ledger('USD'),
@@ -63,6 +87,8 @@ describe('VetoLedgerScreen', () => {
     });
     expect(useVetoLedger).toHaveBeenLastCalledWith(30, 'US');
     expect(JSON.stringify(tree.toJSON())).toContain('$120,000');
+    expect(JSON.stringify(tree.toJSON())).toContain('Max premium pct');
+    expect(JSON.stringify(tree.toJSON())).not.toContain('max_premium_pct');
 
     act(() => {
       const { onPress } = tree.root.findByProps({ testID: 'veto-market-IN' }).props as { onPress: () => void };

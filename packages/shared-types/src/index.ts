@@ -226,6 +226,7 @@ export interface WatchlistItemDto {
   id: string;
   symbol: string;
   assetClass: WatchlistAssetClass;
+  source?: 'manual' | 'auto';
   active: boolean;
   /** ISO 8601 string. */
   createdAt: string;
@@ -533,6 +534,8 @@ export interface GhostSummaryResponse {
 }
 
 export interface VetoRuleDto {
+  latestDecisionId?: string | null;
+  latestSymbol?: string | null;
   rule: string;
   count: number;
   /** One count per refusal. Includes provisional as well as final marks. */

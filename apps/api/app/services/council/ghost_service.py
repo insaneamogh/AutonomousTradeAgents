@@ -153,6 +153,8 @@ class VetoRuleRow:
     ghost under this rule reaches its full horizon."""
     prevented_loss_usd: float | None
     last_at: datetime | None
+    latest_decision_id: str | None = None
+    latest_symbol: str | None = None
     marked_pnl: float | None = None
     """``ghost_pnl`` plus every still-``partial`` mark under this rule.
 
@@ -415,7 +417,7 @@ async def build_veto_ledger(
         # `ghost_pnl` on each pass, so a `partial` row's value is a real
         # mark against a real price — just not the one at the horizon yet.
         ghost_marks: list[float] = []
-        last_at: datetime | None = None
+        latest = max((dec for dec, _ in pairs), key=lambda d: (d.triggered_at, str(d.id)))
         for dec, ghost in pairs:
             p = dec.proposal if isinstance(dec.proposal, dict) else {}
             n = p.get("estimatedNotional", p.get("estimated_notional"))
@@ -426,8 +428,6 @@ async def build_veto_ledger(
                 ghost_marks.append(value)
                 if ghost.status == "final":
                     ghost_finals.append(value)
-            if last_at is None or (dec.triggered_at and dec.triggered_at > last_at):
-                last_at = dec.triggered_at
         ghost_pnl = round(sum(ghost_finals), 2) if ghost_finals else None
         out.append(
             VetoRuleRow(
@@ -436,7 +436,9 @@ async def build_veto_ledger(
                 blocked_notional=round(notional, 2),
                 ghost_pnl=ghost_pnl,
                 prevented_loss_usd=round(max(0.0, -ghost_pnl), 2) if ghost_pnl is not None else None,
-                last_at=last_at,
+                last_at=latest.triggered_at,
+                latest_decision_id=str(latest.id),
+                latest_symbol=latest.symbol,
                 marked_pnl=round(sum(ghost_marks), 2) if ghost_marks else None,
                 marked_count=len(ghost_marks) or None,
                 loss_avoided_count=sum(v < 0 for v in ghost_marks),

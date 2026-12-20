@@ -16,6 +16,7 @@ class WatchlistItemDto(CamelCaseModel):
     # Phase A widening: "equity" (stocks/ETFs) or "option" (long calls/puts
     # only — docs/OPTIONS_PLAN.md). Was Literal["equity"] pre-widening.
     asset_class: Literal["equity", "option"] = "equity"
+    source: Literal["manual", "auto"] = "manual"
     active: bool = True
     created_at: datetime
 

@@ -115,7 +115,7 @@ describe('ContractFunnel', () => {
     const tree = renderFunnel({ stages: HELD_STAGES, rejectionReason: 'no_delta_in_band', symbol: 'NVDA' });
     const text = JSON.stringify(tree.toJSON());
     expect(text).toContain('HELD');
-    expect(text).toContain('no_delta_in_band');
+    expect(text).toContain('No delta in band');
     // The interpolated count is the DTE-window stage's survivor count
     // (1,843), delivered here as delta_band's own `dropped` figure.
     expect(text).toContain('1,843');
@@ -173,16 +173,16 @@ describe('ContractFunnel', () => {
     expect(text).toContain('−0');
   });
 
-  it('omits the aggregate "WE BOUGHT" footer on a single-run render', () => {
+  it('omits the aggregate "Buy decisions ·" footer on a single-run render', () => {
     const tree = renderFunnel({ stages: HELD_STAGES, rejectionReason: 'no_delta_in_band' });
     const text = JSON.stringify(tree.toJSON());
-    expect(text).not.toContain('WE BOUGHT');
+    expect(text).not.toContain('Buy decisions ·');
   });
 
-  it('shows the aggregate "WE BOUGHT" footer with the given count', () => {
+  it('shows the aggregate "Buy decisions ·" footer with the given count', () => {
     const tree = renderFunnel({ stages: BOUGHT_STAGES, windowDays: 30, runs: 14, bought: 3 });
     const text = JSON.stringify(tree.toJSON());
-    expect(text).toContain('WE BOUGHT 3');
+    expect(text).toContain('Buy decisions · 3');
   });
 });
 
@@ -249,11 +249,11 @@ describe('ScanFunnel', () => {
     expect(text).toContain('14');
   });
 
-  it('falls back to the raw skip_reason string for an unmapped reason', () => {
+  it('formats unmapped reasons as readable text', () => {
     const sweep: ScanFunnelSweepDto = { ...SWEEP_BASELINE, cappedBreakdown: { some_future_reason: 3 } };
     const tree = renderScanFunnel({ universe: UNIVERSE, sweep });
     const text = JSON.stringify(tree.toJSON());
-    expect(text).toContain('some_future_reason');
+    expect(text).toContain('Some future reason');
   });
 
   it('captions a triggered sweep\'s narrow sample distinctly from a baseline one', () => {

@@ -20,12 +20,12 @@ import assetFigtree_500Medium from '../assets/daybook/fonts/Figtree_500Medium.tt
 // Order matters: registerAuthSnapshot() must run BEFORE any TanStack Query
 // fetch fires (the queries read the access token via the interceptor).
 
-import { useInk, useIsDark } from '@/components/daybook/style';
+import { useInk, useIsDark, useReduced } from '@/components/daybook/style';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
   type ErrorBoundaryProps,
-  Slot,
+  Stack,
   useGlobalSearchParams,
   useRootNavigationState,
   useRouter,
@@ -194,6 +194,8 @@ export default function RootLayout() {
  *   3. ``BiometricGate``   — Face ID / Touch ID on top of authenticated screens.
  */
 function RootGate() {
+  const ink = useInk();
+  const reduced = useReduced();
   const status = useAuthStore((s) => s.status);
   const isAuthed = status === 'authenticated';
   const gateUser = useAuthStore((s) => s.user?.userId);
@@ -220,10 +222,13 @@ function RootGate() {
       <DemoSessionBanner />
       <AuthRouteGuard demoPending={demoPending}>
         <BiometricGate enabled={isAuthed} userId={gateUser}>
-          {/* Wide screens get a left rail around the same routes; narrow ones
-              render `<Slot />` untouched (the tabs own the navigation). */}
+          {/* Keep the originating tab, filters and scroll offset under each detail page. */}
           <AppShell>
-            <Slot />
+            <Stack screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: ink.bgCanvas },
+              animation: reduced ? 'none' : 'default',
+            }} />
           </AppShell>
         </BiometricGate>
       </AuthRouteGuard>

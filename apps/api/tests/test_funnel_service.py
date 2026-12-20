@@ -158,6 +158,18 @@ def test_row_without_contract_funnel_is_skipped() -> None:
 # ─────────────────────────────────────────────────────────────────────
 
 
+def test_only_observed_contract_counts_contribute() -> None:
+    rows = [
+        _row(reasoning={**_funnel({"total": 50}), "decision_source": "synthetic"}),
+        _row(reasoning={**_funnel({"total": 70}), "council_mode": "demo"}),
+        _row(reasoning=_funnel({"total": -1})),
+        _row(reasoning=_funnel({"total": 0})),
+    ]
+    report = build_funnel_report_from_rows(rows, window_days=30)
+    assert report.aggregate.runs == 1
+    assert report.aggregate.stages[0].survivors == 0
+
+
 def test_non_dict_reasoning_does_not_raise() -> None:
     """Break this by removing the `isinstance(reasoning, dict)` guard —
     a bare `.get(...)` on a string/list/None raises AttributeError."""

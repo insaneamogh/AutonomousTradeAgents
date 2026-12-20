@@ -5,7 +5,8 @@ import { PaperPerformance } from './PaperPerformance';
 const mockQuery = jest.fn<{data:unknown}, [unknown]>();
 jest.mock('@/stores/authStore', () => ({ useAuthStore: () => 'owner' }));
 jest.mock('@tanstack/react-query', () => ({ useQuery: (opts: unknown) => mockQuery(opts) }));
-jest.mock('./style', () => ({ useReveal: () => 1 }));
+jest.mock('./style', () => ({ useReveal: () => 1, useInk:()=>({}) }));
+jest.mock('./MotionPrimitives', () => ({ AnimatedBar: () => null }));
 
 it('separates the new baseline from history and handles incomplete exit and comparison data', () => {
   const g = {

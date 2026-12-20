@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, Animated, Pressable, Text, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 
+import { decisionText } from '@/lib/decisionText';
 import { type, useInk, useReveal } from './style';
 
 function labels(list: unknown) {
@@ -19,7 +20,7 @@ export function InputCoverage({ data }: { data: Record<string, unknown> }) {
   const total = available.length + missing.length;
   if (!total) return null;
   const Arrow = open ? ChevronUp : ChevronDown;
-  const caption = [type.label, { color: ink.textSecondary }];
+  const caption = [type.label, styles.caption, { color: ink.textSecondary }];
   const details = [
     typeof snapshot.feed === 'string' && snapshot.feed.toUpperCase(),
     typeof snapshot.filingDate === 'string' && 'Filed ' + snapshot.filingDate,
@@ -55,8 +56,8 @@ export function InputCoverage({ data }: { data: Record<string, unknown> }) {
       </Pressable>
       {open && (
         <Animated.View style={[styles.detail, { opacity }]}>
-          <Text style={caption}>Available · {available.join(', ') || 'None'}</Text>
-          {missing.length > 0 && <Text style={caption}>Unavailable · {missing.join(', ')}</Text>}
+          <Text style={caption}>Available · {available.map(decisionText).join(', ') || 'None'}</Text>
+          {missing.length > 0 && <Text style={caption}>Unavailable · {missing.map(decisionText).join(', ')}</Text>}
           {details ? <Text style={caption}>{details}</Text> : null}
           <Text style={caption}>
             Coverage records what was available at decision time. It does not measure confidence.
@@ -69,8 +70,15 @@ export function InputCoverage({ data }: { data: Record<string, unknown> }) {
 
 const styles = StyleSheet.create({
   container: { borderRadius: 16, paddingHorizontal: 14, marginVertical: 8 },
-  header: { minHeight: 48, flexWrap: 'wrap' },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  header: {
+    minHeight: 48,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignContent: 'center',
+    paddingVertical: 10,
+  },
+  status: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  detail: { gap: 7, paddingBottom: 14 },
+  detail: { gap: 7, paddingBottom: 14, alignItems: 'center' },
+  caption: { textAlign: 'center' },
 });

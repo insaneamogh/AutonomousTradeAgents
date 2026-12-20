@@ -15,7 +15,7 @@ import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, ChevronDown, Moon, Settings, Sun } from 'lucide-react-native';
 
-import { Skeleton, StatusPill } from '@app/ui';
+import { Skeleton } from '@app/ui';
 
 import { AutoApprovePill } from '@/components/AutoApprovePill';
 import { Columns } from '@/components/Columns';
@@ -34,7 +34,7 @@ import { formatMoney } from '@/components/home/format';
 import { useAccount } from '@/hooks/useAccount';
 import { useActivity } from '@/hooks/useActivity';
 import { useAutonomy } from '@/hooks/useAutonomy';
-import type { ComponentHealth, ComponentStatus } from '@/hooks/useHealthFull';
+import type { ComponentHealth } from '@/hooks/useHealthFull';
 import { useHealthFull } from '@/hooks/useHealthFull';
 import { useVetoLedger } from '@/hooks/useInsights';
 import { useReviewAgreement } from '@/hooks/useReview';
@@ -190,6 +190,12 @@ export default function HomeScreen() {
       : autonomy.data?.state === 'blocked'
         ? ink.rose
         : ink.textTertiary;
+  const systemSummaryColor =
+    autonomy.data && failingChecks === 0 && autonomy.data.state !== 'blocked'
+      ? ink.gain
+      : autonomy.data?.state === 'blocked' || failingChecks > 0
+        ? ink.rose
+        : ink.textSecondary;
 
   const dateLabel = new Date().toLocaleDateString(undefined, {
     weekday: 'long',
@@ -300,6 +306,7 @@ export default function HomeScreen() {
       <DisclosureSection
         title="System & autonomy"
         summary={systemSummary}
+        summaryColor={systemSummaryColor}
         dotColor={systemDot}
         open={Boolean(openSections.system)}
         onToggle={() => toggleSection('system')}
@@ -594,20 +601,21 @@ function HealthSection() {
 }
 
 function HealthCell({ label, h }: { label: string; h: ComponentHealth }) {
-  return <StatusPill tone={toneFromStatus(h.status)} label={label} hint={h.label} layout="dot" />;
-}
-
-function toneFromStatus(s: ComponentStatus): 'ok' | 'warning' | 'danger' | 'muted' {
-  switch (s) {
-    case 'ok':
-      return 'ok';
-    case 'warning':
-      return 'warning';
-    case 'danger':
-      return 'danger';
-    default:
-      return 'muted';
-  }
+  const ink = useInk();
+  const healthy = label === 'BROKER' || label === 'RECONCILER' ? ink.mint : ink.gain;
+  const color = h.status === 'ok' ? healthy
+    : h.status === 'warning' ? ink.warning
+    : h.status === 'danger' ? ink.rose : ink.textTertiary;
+  return (
+    <MotionReveal vertical={4} duration={180} key={h.status}>
+      <View style={styles.healthSignal} accessibilityLabel={label + ', ' + h.status + ', ' + h.label}>
+        <Text style={[styles.healthLabel, { color }]}>
+          ● {label}
+        </Text>
+        <Text style={[styles.helperCopy, { color: ink.textSecondary }]}>{h.label}</Text>
+      </View>
+    </MotionReveal>
+  );
 }
 
 function ScannerSection() {
@@ -814,6 +822,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
+  healthSignal: { gap: 4 },
+  healthLabel: { fontFamily: 'Figtree', fontSize: 12, fontWeight: '600', letterSpacing: 0.8 },
   healthGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 12 },
   healthCell: { width: '50%', paddingRight: 8 },
   healthFull: { width: '100%' },

@@ -15,7 +15,7 @@ import type { FunnelStageDto, ScanFunnelSweepDto, ScanFunnelUniverseDto } from '
 import { Skeleton } from '@app/ui';
 
 import { Tile, TileLabel } from '@/components/bento';
-import { ago } from '@/lib/format';
+import { ago, humanize } from '@/lib/format';
 
 import { useInk } from './style';
 
@@ -64,20 +64,31 @@ function FunnelBarRow({
       accessibilityLabel={`${stage.label}: ${fmtInt(stage.survivors)} of ${fmtInt(base)}${
         index === 0 ? '' : `, ${fmtInt(stage.dropped)} dropped`
       }`}
-      className="flex-row items-center gap-3"
+      className="gap-1"
     >
-      <Text
-        numberOfLines={2}
-        className="w-[110px] text-[12px] leading-[16px]"
-        style={{ color: isZero ? ink.rose : ink.textSecondary }}
-      >
-        {stage.label}
-      </Text>
+      <View className="flex-row items-center gap-2">
+        <Text
+          numberOfLines={2}
+          className="flex-1 text-[12px] leading-[16px]"
+          style={{ color: isZero ? ink.rose : ink.textSecondary }}
+        >
+          {stage.label}
+        </Text>
+        <Text className="text-right text-[13px]" style={[styles.figure, { color }]}>
+          {fmtInt(stage.survivors)}
+        </Text>
+        <Text
+          className="text-right text-[12px]"
+          style={[styles.figure, { color: ink.textTertiary }]}
+        >
+          {index === 0 ? '' : `−${fmtInt(stage.dropped)}`}
+        </Text>
+      </View>
       <View
-        className="h-3 flex-1 overflow-hidden rounded-full"
+        className="h-3 overflow-hidden rounded-full"
         style={{ backgroundColor: ink.bgTileInset }}
       >
-        <MotionReveal bar delay={Math.min(index * 8, 240)}>
+        <MotionReveal key={scale} bar delay={Math.min(index * 8, 240)}>
           <View
             testID={`funnel-bar-${stage.key}`}
             style={{
@@ -89,15 +100,6 @@ function FunnelBarRow({
           />
         </MotionReveal>
       </View>
-      <Text className="w-[52px] text-right text-[13px]" style={[styles.figure, { color }]}>
-        {fmtInt(stage.survivors)}
-      </Text>
-      <Text
-        className="w-[56px] text-right text-[12px]"
-        style={[styles.figure, { color: ink.textTertiary }]}
-      >
-        {index === 0 ? '' : `−${fmtInt(stage.dropped)}`}
-      </Text>
     </View>
   );
 }
@@ -170,6 +172,7 @@ export interface ContractFunnelProps {
   windowDays?: number;
   runs?: number;
   bought?: number;
+  reasons?: Array<{ reason: string; count: number }>;
   /** Single run that ended in a HOLD. */
   rejectionReason?: string | null;
   rejectionStage?: string | null;
@@ -183,6 +186,7 @@ export function ContractFunnel({
   windowDays,
   runs,
   bought,
+  reasons,
   rejectionReason,
   rejectionStage,
   symbol,
@@ -205,13 +209,13 @@ export function ContractFunnel({
               ? `Contract funnel · ${symbol}`
               : 'Contract funnel'}
         </TileLabel>
-        {aggregate ? (
+        {aggregate && !loading ? (
           <Text className="text-[12px]" style={{ color: ink.textTertiary }}>
-            {`${windowDays}d · ${runs ?? 0} run${(runs ?? 0) === 1 ? '' : 's'} · ${bought ?? 0} bought`}
+            {`${windowDays}d · ${runs ?? 0} run${(runs ?? 0) === 1 ? '' : 's'}`}
           </Text>
         ) : null}
       </View>
-      {!empty && !loading ? (
+      {!empty && !loading && base > 0 ? (
         <View className="flex-row gap-2" accessibilityRole="tablist">
           {(['linear', 'log'] as const).map((s) => (
             <Pressable
@@ -242,6 +246,11 @@ export function ContractFunnel({
         />
       ) : (
         <>
+          <Text style={{ color: ink.textSecondary }} className="text-[13px] leading-[18px]">
+            {base === 0
+              ? 'No contracts were returned by the options chain.'
+              : `Each row shows contracts left after a filter and how many dropped out. ${scale === 'log' ? 'Log scale makes small groups easier to see.' : 'Bar lengths show the share remaining.'}`}
+          </Text>
           {rejectionReason ? (
             <View
               accessibilityRole="alert"
@@ -251,30 +260,42 @@ export function ContractFunnel({
               <Text
                 className="text-[13px] font-semibold"
                 style={{ color: ink.rose }}
-              >{`HELD · ${rejectionReason}`}</Text>
+              >{`HELD · ${humanize(rejectionReason)}`}</Text>
               <Text className="text-[14px] leading-[20px]" style={{ color: ink.textPrimary }}>
                 {rejectionSentence(rejectionReason, stages)}
               </Text>
             </View>
           ) : null}
-          <View className="gap-2.5">
-            {stages.map((s, i) => (
-              <FunnelBarRow
-                key={s.key}
-                stage={s}
-                index={i}
-                base={base}
-                scale={scale}
-                isZero={s.key === zeroKey}
-              />
-            ))}
-          </View>
+          {base > 0 && (
+            <View className="gap-2.5">
+              {stages.map((s, i) => (
+                <FunnelBarRow
+                  key={s.key}
+                  stage={s}
+                  index={i}
+                  base={base}
+                  scale={scale}
+                  isZero={s.key === zeroKey}
+                />
+              ))}
+            </View>
+          )}
+          {reasons?.slice(0, 3).map(({ reason, count }) => (
+            <View key={reason} className="flex-row justify-between gap-2">
+              <Text className="flex-1 text-[13px]" style={{ color: ink.textSecondary }}>
+                {humanize(reason)}
+              </Text>
+              <Text style={{ color: ink.textPrimary }}>
+                {count} {count === 1 ? 'run' : 'runs'}
+              </Text>
+            </View>
+          ))}
           {aggregate ? (
             <Text
               className="self-end text-[13px] font-semibold"
               style={[styles.contract, { color: ink.textPrimary }]}
             >
-              {`WE BOUGHT ${bought ?? 0}`}
+              {`Buy decisions · ${bought ?? 0} (before fills)`}
             </Text>
           ) : selectedOcc ? (
             <Text className="self-end text-[13px]" style={[styles.contract, { color: ink.mint }]}>
@@ -289,7 +310,7 @@ export function ContractFunnel({
 
 // ── Symbol scan funnel ────────────────────────────────────────────────
 
-// Not a closed set: an unmapped reason renders as its raw string.
+// Future reasons also get readable labels.
 const CAPPED_REASON_LABEL: Record<string, string> = {
   below_min_llm_score: 'Below the minimum LLM score',
   llm_symbol_cap_reached: 'Per-sweep LLM symbol cap reached',
@@ -352,7 +373,7 @@ export function ScanFunnel({ universe, sweep, loading = false }: ScanFunnelProps
       ) : sweep === null ? (
         <Note
           title="No sweep has completed yet."
-          body="Nothing has scored a watchlist here yet. Wait for the next scheduled sweep, or confirm COUNCIL_SCHEDULER_ENABLED is set."
+          body="Nothing has scored a watchlist here yet. Check the next sweep in System status."
         />
       ) : (
         <>
@@ -381,7 +402,7 @@ export function ScanFunnel({ universe, sweep, loading = false }: ScanFunnelProps
               {capped.map(([reason, count]) => (
                 <View key={reason} className="flex-row justify-between gap-3">
                   <Text className="flex-1 text-[14px]" style={{ color: ink.textPrimary }}>
-                    {CAPPED_REASON_LABEL[reason] ?? reason}
+                    {CAPPED_REASON_LABEL[reason] ?? humanize(reason)}
                   </Text>
                   <Text
                     className="text-[14px]"

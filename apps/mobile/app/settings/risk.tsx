@@ -11,11 +11,16 @@ import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
 import { detailFromError } from '@/components/settings/errors';
 import { Page } from '@/components/settings/Page';
 
+import { usePendingApprovals, useDecideApproval } from '@/hooks/useApprovals';
+import { confirmAction } from '@/lib/dialog';
+import { MotionReveal } from '@/components/MotionReveal';
+
 export default function Screen() {
   return (
     <Page title="Trading controls">
       <TradingModeCard />
       <AutoApprovePill permissions />
+      <EntryControls />
     </Page>
   );
 }
@@ -188,5 +193,68 @@ export function TradingModeCard() {
         </Text>
       ) : null}
     </Card>
+  );
+}
+
+
+function EntryControls() {
+  const router = useRouter();
+  const pending = usePendingApprovals();
+  const decide = useDecideApproval();
+  const demo = useIsDemoSession();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const proposals = pending.data ?? [];
+
+  async function declinePending() {
+    if (busy || demo || !proposals.length) return;
+    setBusy(true);
+    try {
+      if (!(await confirmAction({
+        title: 'Decline ' + proposals.length + ' pending proposals?',
+        message: proposals.map(p => p.symbol).join(', ') +
+          '. This cannot be undone. New proposals, submitted orders and open positions are unaffected.',
+        confirmLabel: 'Decline all listed',
+        destructive: true,
+      }))) return;
+      let declined = 0;
+      for (const proposal of proposals) {
+        try {
+          const result = await decide.mutateAsync({ proposalId: proposal.id, outcome: 'declined' });
+          if (result.outcome === 'declined') declined++;
+        } catch {
+          // A proposal may expire or fill between confirmation and submission.
+          break;
+        }
+      }
+      setNotice('Declined ' + declined + ' of ' + proposals.length +
+        (declined === proposals.length ? '.' : '. Check the Ledger for the remaining proposals.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <MotionReveal vertical={5}>
+      <Card className="gap-3">
+        <Text className="font-serif text-[24px] text-text-primary dark:text-text-primary-dark">Order controls</Text>
+        <Text className="text-[14px] text-text-secondary dark:text-text-secondary-dark">
+          Turn off automatic entries above to prevent new approvals. Declining proposals keeps existing positions open.
+        </Text>
+        {pending.isError ? (
+          <Button variant="secondary" label="Reload proposals" onPress={() => void pending.refetch()} />
+        ) : (
+          <Button variant="destructive" disabled={busy || demo || !proposals.length}
+            label={busy ? 'Checking proposals…' : pending.isPending ? 'Loading proposals…' : proposals.length ? 'Decline pending (' + proposals.length + ')' : 'No proposals to decline'}
+            onPress={() => void declinePending()} />
+        )}
+        {!!notice && <Text accessibilityLiveRegion="polite" className="text-text-primary dark:text-text-primary-dark">{notice}</Text>}
+        <Text className="text-[14px] text-text-secondary dark:text-text-secondary-dark">
+          In Positions, review working orders and open trades before confirming a cancellation, individual close or close-all request.
+        </Text>
+        <Button variant="secondary" label="Review positions and exits" onPress={() => router.push('/positions')} />
+        <Button variant="secondary" label="Manage broker permissions" onPress={() => router.push('/settings/brokers')} />
+      </Card>
+    </MotionReveal>
   );
 }

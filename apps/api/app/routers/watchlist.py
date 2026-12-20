@@ -13,6 +13,7 @@ preference, not a bypass of that gate.
 from __future__ import annotations
 
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -34,13 +35,14 @@ def _to_dto(item) -> WatchlistItemDto:
         symbol=item.symbol,
         asset_class=item.asset_class,
         active=item.active,
+        source=item.source,
         created_at=item.created_at,
     )
 
 
 @router.get("", response_model=list[WatchlistItemDto], response_model_by_alias=True)
 async def list_watchlist(
-    user: AuthedUser = Depends(get_current_user),
+    user: Annotated[AuthedUser, Depends(get_current_user)],
 ) -> list[WatchlistItemDto]:
     items = await get_watchlist_store().list_items(user.id)
     return [_to_dto(i) for i in items]
@@ -54,7 +56,7 @@ async def list_watchlist(
 )
 async def add_symbol(
     body: AddWatchlistRequest,
-    user: AuthedUser = Depends(require_real_auth),
+    user: Annotated[AuthedUser, Depends(require_real_auth)],
 ) -> WatchlistItemDto:
     """``require_real_auth``, not the plain ``get_current_user`` the GET
     above uses: this changes what the agent trades, so a read-only demo
@@ -78,12 +80,13 @@ async def add_symbol(
 
     store = get_watchlist_store()
     existing = await store.list_items(user.id)
-    if len(existing) >= MAX_WATCHLIST_SIZE and symbol not in {i.symbol for i in existing}:
+    manual = {i.symbol for i in existing if i.source == "manual"}
+    if len(manual) >= MAX_WATCHLIST_SIZE and symbol not in manual:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                f"Watchlist is capped at {MAX_WATCHLIST_SIZE} symbols — every name "
-                "costs a daily council run. Remove one first."
+                f"You can track {MAX_WATCHLIST_SIZE} manually added symbols. "
+                "Remove a manual symbol to add another."
             ),
         )
 
@@ -92,10 +95,22 @@ async def add_symbol(
     return _to_dto(item)
 
 
+@router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_watchlist(user: Annotated[AuthedUser, Depends(require_real_auth)]) -> None:
+    await get_watchlist_store().replace(user.id, ())
+
+
+@router.post("/defaults", status_code=status.HTTP_204_NO_CONTENT)
+async def reset_watchlist(user: Annotated[AuthedUser, Depends(require_real_auth)]) -> None:
+    from trading_agents.jobs.daily_cron import DEFAULT_WATCHLIST
+
+    await get_watchlist_store().replace(user.id, DEFAULT_WATCHLIST)
+
+
 @router.delete("/{symbol}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_symbol(
     symbol: str,
-    user: AuthedUser = Depends(require_real_auth),
+    user: Annotated[AuthedUser, Depends(require_real_auth)],
 ) -> None:
     """Same ``require_real_auth`` reasoning as ``add_symbol`` above."""
     removed = await get_watchlist_store().remove(user.id, symbol.strip().upper())

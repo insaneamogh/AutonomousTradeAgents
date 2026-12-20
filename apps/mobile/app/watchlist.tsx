@@ -26,12 +26,7 @@ import type { WatchlistAssetClass } from '@app/shared-types';
 import { ErrorState, Skeleton } from '@app/ui';
 
 import { HeroHeadline } from '@/components/bento';
-import {
-  CompanyLogo,
-  IconSquircle,
-  Paper,
-  PressScale,
-} from '@/components/daybook';
+import { CompanyLogo, IconSquircle, PressScale } from '@/components/daybook';
 import { instrument } from '@/components/daybook/companies';
 import { useInk } from '@/components/daybook/style';
 import { MotionReveal } from '@/components/MotionReveal';
@@ -40,6 +35,7 @@ import { useSymbolSearch } from '@/hooks/useSymbolSearch';
 import {
   useAddWatchlistSymbol,
   useRemoveWatchlistSymbol,
+  useReplaceWatchlist,
   useWatchlist,
 } from '@/hooks/useWatchlist';
 import { ApiError } from '@/lib/api';
@@ -79,15 +75,15 @@ export default function WatchlistScreen() {
   const [savedId, setSavedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
-  const [resetting, setResetting] = useState(false);
+  const [confirmReset, setConfirmReset] = useState<'clear' | 'defaults' | null>(null);
+  const replaceList = useReplaceWatchlist();
+  const resetting = replaceList.isPending;
+  const busy = resetting || addSymbol.isPending || removeSymbol.isPending;
 
   const search = useSymbolSearch(draft, { limit: 6 });
   const hits = search.data ?? [];
 
-  const alpacaConn = connections?.find(
-    (c) => c.broker === 'alpaca' && c.status === 'active',
-  );
+  const alpacaConn = connections?.find((c) => c.broker === 'alpaca' && c.status === 'active');
   const subtitle = alpacaConn
     ? alpacaConn.isPaper
       ? 'Alpaca paper account · US stocks & ETFs'
@@ -116,11 +112,7 @@ export default function WatchlistScreen() {
       setError(`"${symbol}" isn't a valid US stock or ETF ticker.`);
       return;
     }
-    if (
-      items?.some(
-        (item) => item.symbol === symbol && item.assetClass === assetClass,
-      )
-    ) {
+    if (items?.some((item) => item.symbol === symbol && item.assetClass === assetClass)) {
       setError(`${symbol} is already on your ${assetClass} watchlist.`);
       return;
     }
@@ -137,8 +129,7 @@ export default function WatchlistScreen() {
         },
         onError: (err) => {
           const detail =
-            err instanceof ApiError &&
-            typeof (err.body as { detail?: string })?.detail === 'string'
+            err instanceof ApiError && typeof (err.body as { detail?: string })?.detail === 'string'
               ? (err.body as { detail: string }).detail
               : "Couldn't add that symbol. Verify it's tradable on Alpaca and try again.";
           setError(detail);
@@ -154,8 +145,7 @@ export default function WatchlistScreen() {
     removeSymbol.mutate(symbol, {
       onError: (err) => {
         const detail =
-          err instanceof ApiError &&
-          typeof (err.body as { detail?: string })?.detail === 'string'
+          err instanceof ApiError && typeof (err.body as { detail?: string })?.detail === 'string'
             ? (err.body as { detail: string }).detail
             : `Couldn't remove ${symbol}. Try again.`;
         setRemoveError(detail);
@@ -164,31 +154,22 @@ export default function WatchlistScreen() {
   };
 
   const handleResetDefaults = async () => {
-    if (isDemo || resetting || !list.length) return;
-    setResetting(true);
+    if (isDemo || busy || !confirmReset) return;
     setRemoveError(null);
     setError(null);
     setSavedSymbol(null);
     try {
-      for (const item of list) {
-        await removeSymbol.mutateAsync(item.symbol);
-      }
-      setConfirmReset(false);
+      await replaceList.mutateAsync(confirmReset);
+      setConfirmReset(null);
     } catch {
-      setRemoveError("Couldn't reset every symbol. Please retry.");
-    } finally {
-      setResetting(false);
+      setRemoveError("Couldn't update the watchlist. Please retry.");
     }
   };
 
-  const canSubmit =
-    !isDemo && !addSymbol.isPending && !resetting && draft.trim().length > 0;
+  const canSubmit = !isDemo && !addSymbol.isPending && !resetting && draft.trim().length > 0;
 
   return (
-    <SafeAreaView
-      edges={['top']}
-      style={[styles.canvas, { backgroundColor: ink.bgCanvas }]}
-    >
+    <SafeAreaView edges={['top']} style={[styles.canvas, { backgroundColor: ink.bgCanvas }]}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -208,15 +189,10 @@ export default function WatchlistScreen() {
             accessibilityRole="button"
             accessibilityLabel="Back"
             containerStyle={styles.backContainer}
-            style={[
-              styles.back,
-              { backgroundColor: ink.bgTile, borderColor: ink.hairline },
-            ]}
+            style={[styles.back, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
           >
             <ArrowLeft size={17} color={ink.textSecondary} />
-            <Text style={[styles.backLabel, { color: ink.textSecondary }]}>
-              Back
-            </Text>
+            <Text style={[styles.backLabel, { color: ink.textSecondary }]}>Back</Text>
           </PressScale>
 
           {/* Header + Luminous Daybook Hero Banner */}
@@ -225,15 +201,13 @@ export default function WatchlistScreen() {
               <HeroHeadline>Watchlist</HeroHeadline>
 
               <View
-                style={[styles.heroCard, { borderColor: ink.hairline }]}
+                style={[
+                  styles.heroCard,
+                  { backgroundColor: ink.gainSubtle, borderColor: ink.mintSubtle },
+                ]}
               >
-                <Paper />
                 <View pointerEvents="none" style={styles.heroWatermark}>
-                  <Sparkles
-                    size={92}
-                    color={ink.textPrimary}
-                    strokeWidth={1.25}
-                  />
+                  <Sparkles size={92} color={ink.mint} strokeWidth={1.25} />
                 </View>
 
                 <View style={styles.heroTopRow}>
@@ -242,53 +216,33 @@ export default function WatchlistScreen() {
                       style={[
                         styles.heroBadge,
                         {
-                          backgroundColor: ink.bgTileInset,
+                          backgroundColor: ink.mintSubtle,
                           borderColor: ink.hairline,
                         },
                       ]}
                     >
-                      <ListFilter
-                        size={17}
-                        color={ink.textPrimary}
-                        strokeWidth={2}
-                      />
+                      <ListFilter size={17} color={ink.mint} strokeWidth={2} />
                     </View>
-                    <Text
-                      style={[
-                        styles.heroEyebrow,
-                        { color: ink.textPrimary },
-                      ]}
-                    >
-                      Alpaca watchlist
-                    </Text>
+                    <Text style={[styles.heroEyebrow, { color: ink.mint }]}>Alpaca watchlist</Text>
                   </View>
 
                   <View
                     style={[
                       styles.countPill,
                       {
-                        backgroundColor: ink.bgTileInset,
+                        backgroundColor: ink.mintSubtle,
                         borderColor: ink.hairline,
                       },
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.countText,
-                        { color: ink.textPrimary },
-                      ]}
-                    >
-                      {list.length} / {MAX_SYMBOLS}
+                    <Text style={[styles.countText, { color: ink.mint }]}>
+                      {list.filter((i) => i.source !== 'auto').length}/{MAX_SYMBOLS} manual
                     </Text>
                   </View>
                 </View>
 
-                <Text style={[styles.heroTitle, { color: ink.textPrimary }]}>
-                  {list.length === 0 ? 'Default universe' : 'Your universe'}
-                </Text>
-                <Text style={[styles.heroSub, { color: ink.textSecondary }]}>
-                  {subtitle}
-                </Text>
+                <Text style={[styles.heroTitle, { color: ink.textPrimary }]}>Your universe</Text>
+                <Text style={[styles.heroSub, { color: ink.textSecondary }]}>{subtitle}</Text>
               </View>
             </View>
           </MotionReveal>
@@ -296,10 +250,7 @@ export default function WatchlistScreen() {
           {/* Always-accessible Add Symbol card (no overflow clipping for suggestions) */}
           <MotionReveal delay={50}>
             <View
-              style={[
-                styles.addCard,
-                { backgroundColor: ink.bgTile, borderColor: ink.hairline },
-              ]}
+              style={[styles.addCard, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
             >
               <View style={styles.addHeader}>
                 <View style={styles.addHeaderLeft}>
@@ -312,9 +263,7 @@ export default function WatchlistScreen() {
                     iconSize={17}
                     radius={11}
                   />
-                  <Text style={[styles.cardTitle, { color: ink.textPrimary }]}>
-                    Add symbol
-                  </Text>
+                  <Text style={[styles.cardTitle, { color: ink.textPrimary }]}>Add symbol</Text>
                 </View>
                 <View
                   style={[
@@ -325,14 +274,7 @@ export default function WatchlistScreen() {
                     },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.cardBadge,
-                      { color: ink.textPrimary },
-                    ]}
-                  >
-                    Alpaca
-                  </Text>
+                  <Text style={[styles.cardBadge, { color: ink.textPrimary }]}>Alpaca</Text>
                 </View>
               </View>
 
@@ -373,9 +315,7 @@ export default function WatchlistScreen() {
                       <Text
                         style={[
                           styles.segmentLabel,
-                          active
-                            ? styles.segmentLabelActive
-                            : styles.segmentLabelIdle,
+                          active ? styles.segmentLabelActive : styles.segmentLabelIdle,
                           {
                             color: active ? ink.textPrimary : ink.textSecondary,
                           },
@@ -401,6 +341,7 @@ export default function WatchlistScreen() {
                 >
                   <Search size={17} color={ink.textTertiary} />
                   <TextInput
+                    nativeID="watchlist-symbol-search"
                     value={draft}
                     editable={!isDemo && !addSymbol.isPending && !resetting}
                     onFocus={() => {
@@ -455,18 +396,12 @@ export default function WatchlistScreen() {
                   disabled={!canSubmit}
                   onPress={() => commitSymbol(draft)}
                   containerStyle={styles.shrink0}
-                  style={[
-                    styles.addBtn,
-                    !canSubmit && styles.op40,
-                    { backgroundColor: ink.cta },
-                  ]}
+                  style={[styles.addBtn, !canSubmit && styles.op40, { backgroundColor: ink.cta }]}
                 >
                   {addSymbol.isPending ? (
                     <ActivityIndicator size="small" color={ink.ctaLabel} />
                   ) : (
-                    <Text style={[styles.addBtnLabel, { color: ink.ctaLabel }]}>
-                      Add
-                    </Text>
+                    <Text style={[styles.addBtnLabel, { color: ink.ctaLabel }]}>Add</Text>
                   )}
                 </PressScale>
               </View>
@@ -484,31 +419,21 @@ export default function WatchlistScreen() {
                 >
                   {search.isLoading ? (
                     <View style={styles.suggestionStatus}>
-                      <ActivityIndicator
-                        size="small"
-                        color={ink.textTertiary}
-                      />
-                      <Text
-                        style={[styles.caption, { color: ink.textSecondary }]}
-                      >
+                      <ActivityIndicator size="small" color={ink.textTertiary} />
+                      <Text style={[styles.caption, { color: ink.textSecondary }]}>
                         Searching Alpaca symbols…
                       </Text>
                     </View>
                   ) : hits.length > 0 ? (
                     hits.map((hit, i) => {
                       const alreadyAdded = items?.some(
-                        (item) =>
-                          item.symbol === hit.symbol &&
-                          item.assetClass === assetClass,
+                        (item) => item.symbol === hit.symbol && item.assetClass === assetClass,
                       );
                       return (
                         <Fragment key={hit.symbol}>
                           {i > 0 ? (
                             <View
-                              style={[
-                                styles.suggestionDivider,
-                                { backgroundColor: ink.hairline },
-                              ]}
+                              style={[styles.suggestionDivider, { backgroundColor: ink.hairline }]}
                             />
                           ) : null}
                           <PressScale
@@ -522,27 +447,16 @@ export default function WatchlistScreen() {
                             }
                             disabled={alreadyAdded || addSymbol.isPending}
                             onPress={() => commitSymbol(hit.symbol)}
-                            style={[
-                              styles.suggestionRow,
-                              alreadyAdded && styles.op55,
-                            ]}
+                            style={[styles.suggestionRow, alreadyAdded && styles.op55]}
                           >
                             <CompanyLogo size={32} symbol={hit.symbol} />
                             <View style={styles.flex}>
-                              <Text
-                                style={[
-                                  styles.symbolText,
-                                  { color: ink.textPrimary },
-                                ]}
-                              >
+                              <Text style={[styles.symbolText, { color: ink.textPrimary }]}>
                                 {hit.symbol}
                               </Text>
                               <Text
                                 numberOfLines={1}
-                                style={[
-                                  styles.caption,
-                                  { color: ink.textSecondary },
-                                ]}
+                                style={[styles.caption, { color: ink.textSecondary }]}
                               >
                                 {hit.name}
                               </Text>
@@ -558,11 +472,8 @@ export default function WatchlistScreen() {
                     })
                   ) : (
                     <View style={styles.suggestionStatus}>
-                      <Text
-                        style={[styles.caption, { color: ink.textSecondary }]}
-                      >
-                        No matches — tap Add to try “
-                        {draft.trim().toUpperCase()}” directly.
+                      <Text style={[styles.caption, { color: ink.textSecondary }]}>
+                        No matches. Tap Add to try “{draft.trim().toUpperCase()}” directly.
                       </Text>
                     </View>
                   )}
@@ -571,12 +482,7 @@ export default function WatchlistScreen() {
 
               {/* Demo / Error / Success feedback */}
               {isDemo ? (
-                <View
-                  style={[
-                    styles.banner,
-                    { backgroundColor: ink.warningSubtle },
-                  ]}
-                >
+                <View style={[styles.banner, { backgroundColor: ink.warningSubtle }]}>
                   <Text style={[styles.bannerText, { color: ink.warning }]}>
                     {DEMO_DISABLED_REASON}
                   </Text>
@@ -588,9 +494,7 @@ export default function WatchlistScreen() {
                   accessibilityLiveRegion="polite"
                   style={[styles.banner, { backgroundColor: ink.roseSubtle }]}
                 >
-                  <Text style={[styles.bannerText, { color: ink.rose }]}>
-                    {error}
-                  </Text>
+                  <Text style={[styles.bannerText, { color: ink.rose }]}>{error}</Text>
                 </View>
               ) : null}
 
@@ -598,11 +502,7 @@ export default function WatchlistScreen() {
                 <MotionReveal key={savedId ?? savedSymbol}>
                   <View
                     accessibilityLiveRegion="polite"
-                    style={[
-                      styles.banner,
-                      styles.bannerRow,
-                      { backgroundColor: ink.mintSubtle },
-                    ]}
+                    style={[styles.banner, styles.bannerRow, { backgroundColor: ink.mintSubtle }]}
                   >
                     <Check size={15} color={ink.mint} />
                     <Text style={[styles.bannerText, { color: ink.mint }]}>
@@ -620,6 +520,114 @@ export default function WatchlistScreen() {
             </View>
           </MotionReveal>
 
+          {!isLoading && !isError ? (
+            <View style={styles.listSection}>
+              <View style={styles.listHeaderRow}>
+                <Text style={[styles.sectionLabel, { color: ink.textTertiary }]}>
+                  Tracking ({list.length})
+                </Text>
+                {!isDemo && !confirmReset && list.length > 0 ? (
+                  <PressScale
+                    accessibilityRole="button"
+                    haptic="selection"
+                    disabled={busy}
+                    onPress={() => setConfirmReset('clear')}
+                    style={styles.resetLink}
+                  >
+                    <Text style={[styles.resetLinkText, { color: ink.rose }]}>Remove all</Text>
+                  </PressScale>
+                ) : null}
+                {!isDemo && !confirmReset ? (
+                  <PressScale
+                    haptic="selection"
+                    scaleTo={0.96}
+                    accessibilityRole="button"
+                    disabled={busy}
+                    accessibilityLabel="Reset to Alpaca default symbols"
+                    onPress={() => setConfirmReset('defaults')}
+                    style={styles.resetLink}
+                  >
+                    <RotateCcw size={13} color={ink.textSecondary} />
+                    <Text style={[styles.resetLinkText, { color: ink.textSecondary }]}>
+                      Restore defaults
+                    </Text>
+                  </PressScale>
+                ) : null}
+              </View>
+
+              {confirmReset ? (
+                <View
+                  style={[
+                    styles.confirmCard,
+                    {
+                      backgroundColor: ink.bgTile,
+                      borderColor: ink.hairline,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.caption, { color: ink.textSecondary }]}>
+                    {confirmReset === 'clear'
+                      ? `Remove all ${list.length} symbols and turn off automatic discovery? This does not close positions or cancel orders. Restore defaults to restart discovery.`
+                      : 'Replace this list with the 10 default stocks and ETFs and allow automatic discovery again?'}
+                  </Text>
+                  <View style={styles.confirmActions}>
+                    <PressScale
+                      haptic="selection"
+                      scaleTo={0.97}
+                      accessibilityRole="button"
+                      disabled={busy}
+                      onPress={() => setConfirmReset(null)}
+                      containerStyle={styles.flex}
+                      style={[
+                        styles.confirmBtn,
+                        {
+                          backgroundColor: ink.bgTileInset,
+                          borderColor: ink.hairline,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.confirmBtnLabel, { color: ink.textPrimary }]}>
+                        Cancel
+                      </Text>
+                    </PressScale>
+                    <PressScale
+                      haptic="medium"
+                      scaleTo={0.97}
+                      accessibilityRole="button"
+                      disabled={busy}
+                      onPress={() => void handleResetDefaults()}
+                      containerStyle={styles.flex}
+                      style={[
+                        styles.confirmBtn,
+                        resetting && styles.op60,
+                        {
+                          backgroundColor: ink.roseSubtle,
+                          borderColor: ink.rose,
+                        },
+                      ]}
+                    >
+                      {resetting ? (
+                        <ActivityIndicator size="small" color={ink.rose} />
+                      ) : (
+                        <Text style={[styles.confirmBtnLabel, { color: ink.rose }]}>
+                          {confirmReset === 'clear' ? 'Remove all' : 'Restore'}
+                        </Text>
+                      )}
+                    </PressScale>
+                  </View>
+                </View>
+              ) : null}
+
+              {removeError ? (
+                <View
+                  accessibilityLiveRegion="polite"
+                  style={[styles.banner, { backgroundColor: ink.roseSubtle }]}
+                >
+                  <Text style={[styles.bannerText, { color: ink.rose }]}>{removeError}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
           {/* Watched list */}
           {isLoading ? (
             <View
@@ -656,13 +664,9 @@ export default function WatchlistScreen() {
                   { backgroundColor: ink.bgTile, borderColor: ink.hairline },
                 ]}
               >
-                <Text style={[styles.cardTitle, { color: ink.textPrimary }]}>
-                  Using Alpaca defaults
-                </Text>
+                <Text style={[styles.cardTitle, { color: ink.textPrimary }]}>No saved symbols</Text>
                 <Text style={[styles.subtitle, { color: ink.textSecondary }]}>
-                  Your custom list is empty, so the agent currently watches
-                  these 10 US stocks &amp; ETFs. Tap any symbol below to
-                  customize your list.
+                  Add a symbol below or restore the default list to enable automatic discovery.
                 </Text>
                 <View style={styles.chipWrap}>
                   {ALPACA_DEFAULTS.map((sym) => (
@@ -684,12 +688,7 @@ export default function WatchlistScreen() {
                       ]}
                     >
                       <Plus size={14} color={ink.textPrimary} />
-                      <Text
-                        style={[
-                          styles.defaultChipLabel,
-                          { color: ink.textPrimary },
-                        ]}
-                      >
+                      <Text style={[styles.defaultChipLabel, { color: ink.textPrimary }]}>
                         {sym}
                       </Text>
                     </PressScale>
@@ -700,121 +699,6 @@ export default function WatchlistScreen() {
           ) : (
             <MotionReveal delay={100}>
               <View style={styles.listSection}>
-                <View style={styles.listHeaderRow}>
-                  <Text
-                    style={[styles.sectionLabel, { color: ink.textTertiary }]}
-                  >
-                    Tracking ({list.length})
-                  </Text>
-                  {!isDemo && !confirmReset ? (
-                    <PressScale
-                      haptic="selection"
-                      scaleTo={0.96}
-                      accessibilityRole="button"
-                      accessibilityLabel="Reset to Alpaca default symbols"
-                      onPress={() => setConfirmReset(true)}
-                      style={styles.resetLink}
-                    >
-                      <RotateCcw size={13} color={ink.textSecondary} />
-                      <Text
-                        style={[
-                          styles.resetLinkText,
-                          { color: ink.textSecondary },
-                        ]}
-                      >
-                        Reset to Alpaca defaults
-                      </Text>
-                    </PressScale>
-                  ) : null}
-                </View>
-
-                {confirmReset ? (
-                  <View
-                    style={[
-                      styles.confirmCard,
-                      {
-                        backgroundColor: ink.bgTile,
-                        borderColor: ink.hairline,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[styles.caption, { color: ink.textSecondary }]}
-                    >
-                      Remove your {list.length} custom{' '}
-                      {list.length === 1 ? 'symbol' : 'symbols'} and return to
-                      Alpaca’s 10 defaults ({ALPACA_DEFAULTS.slice(0, 4).join(', ')}
-                      …)?
-                    </Text>
-                    <View style={styles.confirmActions}>
-                      <PressScale
-                        haptic="selection"
-                        scaleTo={0.97}
-                        accessibilityRole="button"
-                        disabled={resetting}
-                        onPress={() => setConfirmReset(false)}
-                        containerStyle={styles.flex}
-                        style={[
-                          styles.confirmBtn,
-                          {
-                            backgroundColor: ink.bgTileInset,
-                            borderColor: ink.hairline,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.confirmBtnLabel,
-                            { color: ink.textPrimary },
-                          ]}
-                        >
-                          Cancel
-                        </Text>
-                      </PressScale>
-                      <PressScale
-                        haptic="medium"
-                        scaleTo={0.97}
-                        accessibilityRole="button"
-                        disabled={resetting}
-                        onPress={() => void handleResetDefaults()}
-                        containerStyle={styles.flex}
-                        style={[
-                          styles.confirmBtn,
-                          resetting && styles.op60,
-                          {
-                            backgroundColor: ink.roseSubtle,
-                            borderColor: ink.rose,
-                          },
-                        ]}
-                      >
-                        {resetting ? (
-                          <ActivityIndicator size="small" color={ink.rose} />
-                        ) : (
-                          <Text
-                            style={[
-                              styles.confirmBtnLabel,
-                              { color: ink.rose },
-                            ]}
-                          >
-                            Reset list
-                          </Text>
-                        )}
-                      </PressScale>
-                    </View>
-                  </View>
-                ) : null}
-
-                {removeError ? (
-                  <View
-                    accessibilityLiveRegion="polite"
-                    style={[styles.banner, { backgroundColor: ink.roseSubtle }]}
-                  >
-                    <Text style={[styles.bannerText, { color: ink.rose }]}>
-                      {removeError}
-                    </Text>
-                  </View>
-                ) : null}
-
                 <View
                   style={[
                     styles.groupCard,
@@ -824,29 +708,18 @@ export default function WatchlistScreen() {
                   {list.map((item, i) => {
                     const companyName = instrument(item.symbol).company?.name;
                     const removing =
-                      removeSymbol.isPending &&
-                      removeSymbol.variables === item.symbol;
+                      removeSymbol.isPending && removeSymbol.variables === item.symbol;
                     return (
                       <Fragment key={item.id}>
                         {i > 0 ? (
-                          <View
-                            style={[
-                              styles.rowDivider,
-                              { backgroundColor: ink.hairline },
-                            ]}
-                          />
+                          <View style={[styles.rowDivider, { backgroundColor: ink.hairline }]} />
                         ) : null}
                         <MotionReveal animate={item.id === savedId}>
                           <View style={styles.symbolRow}>
                             <CompanyLogo symbol={item.symbol} size={40} />
                             <View style={styles.flex}>
                               <View style={styles.symbolTop}>
-                                <Text
-                                  style={[
-                                    styles.symbolText,
-                                    { color: ink.textPrimary },
-                                  ]}
-                                >
+                                <Text style={[styles.symbolText, { color: ink.textPrimary }]}>
                                   {item.symbol}
                                 </Text>
                                 <View
@@ -858,25 +731,16 @@ export default function WatchlistScreen() {
                                     },
                                   ]}
                                 >
-                                  <Text
-                                    style={[
-                                      styles.classPillText,
-                                      { color: ink.textPrimary },
-                                    ]}
-                                  >
-                                    {item.assetClass === 'option'
-                                      ? 'Option'
-                                      : 'Equity'}
+                                  <Text style={[styles.classPillText, { color: ink.textPrimary }]}>
+                                    {item.assetClass === 'option' ? 'Option' : 'Equity'}
                                   </Text>
                                 </View>
                               </View>
                               <Text
                                 numberOfLines={1}
-                                style={[
-                                  styles.caption,
-                                  { color: ink.textSecondary },
-                                ]}
+                                style={[styles.caption, { color: ink.textSecondary }]}
                               >
+                                {item.source === 'auto' ? 'Discovered' : 'Manual'} ·{' '}
                                 {companyName ?? 'Alpaca US symbol'}
                               </Text>
                             </View>
@@ -973,6 +837,7 @@ const styles = StyleSheet.create({
     opacity: 0.08,
   },
   heroTopRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1182,6 +1047,7 @@ const styles = StyleSheet.create({
   },
   listSection: { gap: 10 },
   listHeaderRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1196,7 +1062,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   resetLink: {
-    minHeight: 36,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,

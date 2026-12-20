@@ -36,3 +36,9 @@ it('shows the market date and model review without revealing broker identifiers'
     reviewVerdict: 'HOLD', reviewCached: true})).toBe('Model analysis · News coverage burst · HOLD · Cached review');
   expect(decisionEvidence({})).toBe('');
 });
+
+it('names recorded risk rules in headings and within council prose', () => {
+  expect(strategyLabel('short_gross_exposure_cap')).toBe('Total short exposure cap');
+  expect(decisionText('Veto: event_check_failed')).toBe('Veto: Event review unavailable');
+  expect(decisionText('min_council_confidence')).toBe('Council confidence too low');
+});

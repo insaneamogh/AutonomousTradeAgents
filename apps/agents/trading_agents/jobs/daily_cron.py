@@ -1022,9 +1022,12 @@ async def _run_cli(
     if env_flag("USE_POSTGRES"):
         try:
             curated = await _load_user_watchlist(user_id)
-        except Exception:  # fall back to the CLI/default list
-            log.exception("user watchlist load failed — using default list")
-            curated = []
+        except Exception:
+            log.exception("user watchlist unavailable, skipping scan")
+            return 1
+        if curated == []:
+            log.info("manual watchlist empty, skipping scan")
+            return 0
         if curated:
             symbols = [sym for sym, _ in curated]
             instrument_by_symbol = {sym: ac for sym, ac in curated}
@@ -1044,9 +1047,8 @@ async def _run_cli(
     )
 
 
-async def _load_user_watchlist(user_id: str) -> list[tuple[str, str]]:
-    """Active ``(symbol, asset_class)`` pairs, alphabetical. Empty when
-    uncurated.
+async def _load_user_watchlist(user_id: str) -> list[tuple[str, str]] | None:
+    """Active pairs, alphabetical. None allows defaults, [] suppresses them.
 
     ``asset_class`` was persisted and surfaced in the UI from the start but
     never read back here, so a watchlist row marked 'option' still produced
@@ -1057,7 +1059,7 @@ async def _load_user_watchlist(user_id: str) -> list[tuple[str, str]]:
 
     from sqlalchemy import select
 
-    from engine.db.models import UserWatchlistItem
+    from engine.db.models import User, UserWatchlistItem
     from engine.db.session import async_session_factory
 
     factory = async_session_factory()
@@ -1069,6 +1071,10 @@ async def _load_user_watchlist(user_id: str) -> list[tuple[str, str]]:
             .order_by(UserWatchlistItem.symbol)
         )
         rows = (await session.execute(stmt)).all()
+        if not rows and not await session.scalar(
+            select(User.watchlist_manual_only).where(User.id == _uuid.UUID(user_id))
+        ):
+            return None
     return [(str(sym).upper(), str(ac or "equity")) for sym, ac in rows]
 
 

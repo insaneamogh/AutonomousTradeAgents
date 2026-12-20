@@ -85,12 +85,13 @@ export default function LedgerScreen() {
     limit: 15,
   });
   useEffect(() => {
+    if (query.trim() === q) return;
     const timer = setTimeout(() => {
       setOffset(0);
       setQ(query.trim());
     }, 250);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, q]);
   const pending = (approvals.data ?? []).filter((p) =>
     [p.symbol, p.rationale, decisionText(p.rationale), p.side, p.occSymbol].some((x) =>
       x?.toLowerCase().includes(q.toLowerCase()),
@@ -101,6 +102,8 @@ export default function LedgerScreen() {
       x.toLowerCase().includes(q.toLowerCase()),
     ),
   );
+  // A cached empty response can be refetching, and search is debounced.
+  const searching = query.trim() !== q;
   const showHistory = filter !== 'Pending' && filter !== 'Activity';
   const showPending = filter === 'Pending' || ((filter === 'All' || filter === 'Filled') && !offset);
   const page = (next: number) => {
@@ -189,7 +192,7 @@ export default function LedgerScreen() {
         </ScrollView>
 
         {showPending &&
-          (approvals.isLoading ? (
+          (searching || approvals.isPending || (approvals.isFetching && !pending.length) ? (
             <Skeleton className="h-20 w-full rounded-[22px]" />
           ) : approvals.isError ? (
             <ErrorState
@@ -216,7 +219,7 @@ export default function LedgerScreen() {
           ) : null)}
 
         {showHistory ? (
-          history.isLoading ? (
+          searching || history.isPending || (history.isFetching && !history.data?.decisions.length) ? (
             <Skeleton className="h-32 w-full rounded-[22px]" />
           ) : history.isError ? (
             <ErrorState
@@ -277,7 +280,7 @@ export default function LedgerScreen() {
           )
         ) : (
           filter !== 'Pending' &&
-          (activity.isLoading ? (
+          (searching || activity.isPending || (activity.isFetching && !events.length) ? (
             <Skeleton className="h-20 w-full rounded-[22px]" />
           ) : activity.isError ? (
             <ErrorState

@@ -6,7 +6,8 @@ import { strategyLabel } from '@/lib/decisionText';
 import { signedMoney, money } from '@/lib/format';
 import { useAuthStore } from '@/stores/authStore';
 import { Tile, TileLabel, BentoQuiet } from '@/components/bento';
-import { useReveal } from './style';
+import { AnimatedBar } from './MotionPrimitives';
+import { useInk, useReveal } from './style';
 
 const title = 'font-sans text-[16px] font-semibold text-text-primary dark:text-text-primary-dark';
 const detail =
@@ -89,12 +90,12 @@ function Switch({
           onPress={() => choose(i)}
           className={
             i === selected
-              ? 'rounded-full px-3 min-h-[44px] justify-center bg-[#6050BC]'
+              ? 'rounded-full px-3 min-h-[44px] justify-center bg-[#a495ee]'
               : 'rounded-full px-3 min-h-[44px] justify-center bg-bg-tile-inset dark:bg-bg-tile-inset-dark'
           }
         >
           <Text
-            className={i === selected ? 'font-sans text-[14px] font-semibold text-white' : detail}
+            className={i === selected ? 'font-sans text-[14px] font-semibold text-black' : detail}
           >
             {label}
           </Text>
@@ -105,18 +106,14 @@ function Switch({
 }
 
 function Stats({ group: g, label }: { group: Group; label?: string }) {
+  const ink = useInk();
   return (
     <View className="gap-1">
       <View className="flex-row flex-wrap justify-between gap-1">
         <Text className={title}>{label ?? strategyLabel(g.label)}</Text>
         <Text className={title}>{pnl(g.pnl)}</Text>
       </View>
-      <View className="h-1.5 rounded-full overflow-hidden bg-bg-tile-inset dark:bg-bg-tile-inset-dark">
-        <View
-          className="h-full rounded-full bg-[#8976E5]"
-          style={{ width: `${g.winRate * 100}%` }}
-        />
-      </View>
+      <AnimatedBar height={6} pct={g.winRate * 100} color="#33c2f3" trackColor={ink.bgTileInset} />
       <Text className={detail}>
         {g.wins}/{g.trades} wins ({(g.winRate * 100).toFixed(1)}%) · {pnl(g.expectancy)} per trade
       </Text>
@@ -189,8 +186,8 @@ function Results({ data }: { data: PerformanceData }) {
             )}
             {tab === 2 && (
               <Text className={detail}>
-                Giveback estimates the drop from positive peak profit to realized P&amp;L.
-                Periodic samples can miss price moves.
+                Giveback estimates the drop from positive peak profit to realized P&amp;L. Periodic
+                samples can miss price moves.
               </Text>
             )}
             {!groups?.length && (
