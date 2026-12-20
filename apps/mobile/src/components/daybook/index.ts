@@ -7,7 +7,7 @@ export { Paper } from './Paper';
 export { GrossResult } from './GrossResult';
 export {
   AnimatedBar,
-  GradientAccordionCard,
+  AccordionCard,
   IconSquircle,
   PressScale,
   SlidingSegmentedControl,

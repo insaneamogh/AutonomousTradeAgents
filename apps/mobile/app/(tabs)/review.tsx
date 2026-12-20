@@ -6,11 +6,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card, EmptyState, ErrorState, SkeletonCardStack } from '@app/ui';
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
 import { BentoQuiet, HeroHeadline, Tile, TileLabel } from '@/components/bento';
-import { Paper } from '@/components/daybook/Paper';
 import { Feedback, blank, feedback } from '@/components/daybook/Learning';
 import { GradeButtons, Progress, Receipt, TradeSummary } from '@/components/daybook/TradeReview';
-import { paperTones } from '@app/ui/tokens';
-import { type, useInk, useIsDark, useReveal } from '@/components/daybook/style';
+import { type, useInk, useReveal } from '@/components/daybook/style';
 import { useGradeDecision, useReviewQueue, type Grade } from '@/hooks/useReview';
 
 const WINDOW_DAYS = 30;
@@ -46,8 +44,6 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
   const grade = useGradeDecision(WINDOW_DAYS);
   const router = useRouter();
   const ink = useInk();
-  const dark = useIsDark();
-  const cyan = paperTones[dark ? 'dark' : 'light'].cyan;
   const { decisionId } = useLocalSearchParams<{ decisionId?: string }>();
   const isDemo = useIsDemoSession();
   const [saved, setSaved] = useState<{ id: string; symbol: string } | null>(null);
@@ -101,8 +97,9 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
         <>
           {refreshNotice}
           {handOff}
-          <View style={[styles.emptyCard, { borderColor: cyan.border }]}>
-            <Paper tone="cyan" variant="waveC" />
+          <View
+            style={[styles.emptyCard, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
+          >
             <EmptyState
               title="Nothing to review yet"
               description={`Closed trades from the last ${WINDOW_DAYS} days show up here. Grade a decision once the trade closes.`}
@@ -116,8 +113,9 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
         {refreshNotice}
         {handOff}
         {savedNotice}
-        <View style={[styles.emptyCard, { borderColor: cyan.border }]}>
-          <Paper tone="cyan" variant="waveC" />
+        <View
+          style={[styles.emptyCard, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
+        >
           <EmptyState
             title="All caught up"
             description={`You've graded all ${graded} closed trades in the last ${WINDOW_DAYS} days. Come back tomorrow.`}
@@ -173,15 +171,10 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
         </View>
         <View style={wide ? styles.feedback : styles.stack}>
           <View
-            style={[
-              styles.verdictCard,
-              { backgroundColor: ink.bgTile, borderColor: ink.hairline },
-            ]}
+            style={[styles.verdictCard, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
           >
             <View style={styles.verdictHeader}>
-              <Text style={[styles.verdictTitle, { color: ink.textPrimary }]}>
-                Your verdict
-              </Text>
+              <Text style={[styles.verdictTitle, { color: ink.textPrimary }]}>Your verdict</Text>
               <Text style={[styles.verdictPrompt, { color: ink.textSecondary }]}>
                 Given what the agent knew at entry, was this a good decision?
               </Text>
@@ -200,7 +193,7 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
               style={[
                 styles.verdictStatus,
                 {
-                  color: grade.isError ? ink.rose : ink.textTertiary,
+                  color: grade.isError ? ink.rose : ink.textSecondary,
                 },
               ]}
             >
@@ -225,7 +218,7 @@ const styles = StyleSheet.create({
   phone: { paddingHorizontal: 16, paddingTop: 14 },
   page: { width: '100%', maxWidth: 1140, alignSelf: 'center', paddingBottom: 120, gap: 20 },
   emptyCard: {
-    borderRadius: 24,
+    borderRadius: 22,
     borderWidth: 1,
     paddingVertical: 48,
     paddingHorizontal: 20,

@@ -18,9 +18,9 @@ The proposal deck supports keyboard browsing on web. Opening a decision reveals 
 
 ## Morrow on the Home Screen
 
-The Journal sunrise and app icon share the same two ridgelines. The illustration is decorative. Keep the 24-hour realized result separate from the list of recent paper exits. Each exit expands to show the entry signal and a link to the decision. Open Settings → Notifications in the installed app to enable paper exit alerts for that device.
+The Journal and app icon share a rising sun. The illustration is decorative. Keep the 24-hour realized result separate from the list of recent paper exits. Each exit expands to show the entry signal and a link to the decision. Open Settings → Notifications in the installed app to enable paper exit alerts for that device.
 
-On web, resolve the saved appearance before drawing the page. Keep the canvas, dock, browser chrome and text in the same mode on launch, resume and system changes. The appearance switch fades over 180 ms where supported. The dock moves the active indicator over 210 ms. Both changes apply immediately with reduced motion.
+On web, resolve the saved appearance before drawing the page. Keep the canvas, dock, browser chrome and text in the same mode on launch, resume and system changes. The appearance switch fades over 180 ms where supported. The dock slides a neutral highlight under the selected tab. Both changes apply immediately with reduced motion.
 
 ## Screen map
 
@@ -53,7 +53,7 @@ On web, resolve the saved appearance before drawing the page. Keep the canvas, d
 - At 900 CSS pixels and above, use a persistent left rail and a two-column workspace. Give the decision the wider column and put evidence beside it. Constrain the workspace on large displays.
 - Below 900 CSS pixels, stack the decision above the feedback controls. Keep Journal, Ledger, Agents, Review and Settings in the dock. Its five 54 px touch targets sit above the home indicator. Apply the bottom inset once, outside the rounded bar.
 - Target 16 px body copy, 14 px secondary text, 33–42 px phone titles, 42–62 px desktop titles and 44 px minimum touch areas. Give the phone 21 px side margins, reducing to 14 px on compact screens. Allow wrapping and test at enlarged text settings.
-- Light theme uses white paper, #19191B ink, #64636B secondary text and #294BBD actions. Dark uses #151517 paper, #222225 raised surfaces, #F4F1ED ink, #B5B4BC secondary text and #ABBFFF actions. Use subtle texture only on the lead card. Leave tables and charts quiet.
+- Use warm paper (#FAF9F5) and white cards in light mode. Use pure black (#000000) and charcoal cards (#1C1C1E) in dark mode. Use gold for selections, chart lines and the Journal sun. Reserve green and red for meaningful outcomes, risk and safety. Keep navigation icons aligned and section backgrounds neutral.
 - Use the card stack for sequential decisions. Use rows for comparison and a time-ordered trace for causality. Avoid putting every number inside a separate box.
 - Animate a card leaving for about 340 ms, the next lifting for 410 ms, an overlay entering for 250 ms and chart reveals for 440–575 ms. Animate dots in reading order with 8 ms stagger and 310 ms duration. No ambient loops. Honor reduced motion and never require a swipe to complete an action.
 - Pair color with text, count, sign and time window. Provide keyboard alternatives, readable focus, a textual chart summary and screen-reader labels for outcome groups. Test both themes on physical devices before release.

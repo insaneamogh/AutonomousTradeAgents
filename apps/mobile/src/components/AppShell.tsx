@@ -136,7 +136,7 @@ function Rail({ pathname }: { pathname: string }) {
                   {
                     minHeight: layout.minTarget,
                     backgroundColor: current
-                      ? ink.accentPrimary + '20'
+                      ? ink.bgTileInset
                       : hovered === item.label
                         ? ink.bgSurfaceMuted
                         : 'transparent',

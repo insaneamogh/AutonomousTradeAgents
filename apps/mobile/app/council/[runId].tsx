@@ -92,7 +92,7 @@ export default function CouncilTheaterScreen() {
         </Pressable>
 
         <Tile className="gap-2 overflow-hidden">
-          <Paper tone="lilac" />
+          <Paper />
           <View className="flex-row items-center gap-3">
             {symbol && <CompanyLogo symbol={symbol} size={42} />}
             <HeroHeadline>{symbol ?? 'Council'}</HeroHeadline>

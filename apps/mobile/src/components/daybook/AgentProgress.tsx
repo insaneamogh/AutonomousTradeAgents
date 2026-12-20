@@ -76,7 +76,7 @@ function Sweep({ sweep: s }: { sweep: ScanFunnelSweepDto }) {
   ] as const;
   return (
     <View style={styles.paper}>
-      <Paper tone="lilac" />
+      <Paper />
       <View style={type.row}>
         <View style={styles.summary}>
           <Text style={[type.title, { color: ink.textPrimary }]}>Market scan</Text>

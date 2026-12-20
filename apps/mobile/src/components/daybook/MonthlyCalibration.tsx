@@ -61,7 +61,7 @@ export function MonthlyCalibration({ months }: { months: ScorecardMonth[] }) {
   return (
     <View className="gap-3">
       <Tile className="gap-4 overflow-hidden">
-        <Paper tone="cyan" />
+        <Paper />
         <View className="absolute inset-0 bg-[#153844]/90" pointerEvents="none" />
         <View className="flex-row justify-between gap-3">
           <Text className="font-sans text-[14px] font-medium text-white">Monthly agreement</Text>

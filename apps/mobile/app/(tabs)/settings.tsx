@@ -1,7 +1,6 @@
 import {
   Bell,
   ChevronRight,
-  Compass,
   Landmark,
   Layers,
   ListFilter,
@@ -14,76 +13,37 @@ import {
   Sun,
 } from 'lucide-react-native';
 import { useState, type ComponentType } from 'react';
-import {
-  ActivityIndicator,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
 import { Toggle } from '@app/ui';
-import { paperTones, type PaperTone } from '@app/ui/tokens';
 
 import { HeroHeadline } from '@/components/bento';
-import {
-  IconSquircle,
-  Paper,
-  PressScale,
-  SlidingSegmentedControl,
-} from '@/components/daybook';
-import { useInk, useIsDark } from '@/components/daybook/style';
+import { IconSquircle, PressScale, SlidingSegmentedControl } from '@/components/daybook';
+import { useInk } from '@/components/daybook/style';
 import { MotionReveal } from '@/components/MotionReveal';
 import { useAuthStore } from '@/stores/authStore';
 import { useBiometricStore } from '@/stores/biometricStore';
 import type { ThemePreference } from '@/stores/themeStore';
 import { useThemeStore } from '@/stores/themeStore';
 
+const ROW_PAD_H = 16;
+const ICON_BOX = 36;
+const ICON_SIZE = 18;
+const ICON_RADIUS = 10;
+const ROW_GAP = 14;
+const DIVIDER_INSET = ROW_PAD_H + ICON_BOX + ROW_GAP;
+
 export default function SettingsScreen() {
   const router = useRouter();
   const ink = useInk();
-  const dark = useIsDark();
-  const blueTone = paperTones[dark ? 'dark' : 'light'].blue;
 
   return (
     <SafeAreaView edges={['top']} style={[styles.canvas, { backgroundColor: ink.bgCanvas }]}>
-      <ScrollView
-        contentContainerStyle={styles.page}
-        showsVerticalScrollIndicator={false}
-      >
+      <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
         <MotionReveal delay={0}>
-          <View style={styles.heroWrap}>
-            <HeroHeadline>Settings</HeroHeadline>
-
-            {/* Luminous Daybook desk hero banner */}
-            <View style={[styles.heroCard, { borderColor: blueTone.border }]}>
-              <Paper tone="blue" variant="banner" />
-              <View pointerEvents="none" style={styles.heroWatermark}>
-                <Compass size={96} color={blueTone.ink} strokeWidth={1.25} />
-              </View>
-              <View style={styles.heroHeaderRow}>
-                <View
-                  style={[
-                    styles.heroBadge,
-                    { backgroundColor: blueTone.badgeBg, borderColor: blueTone.border },
-                  ]}
-                >
-                  <Compass size={18} color={blueTone.badgeInk} strokeWidth={2} />
-                </View>
-                <Text style={[styles.heroEyebrow, { color: blueTone.badgeInk }]}>
-                  Preferences
-                </Text>
-              </View>
-              <Text style={[styles.heroTitle, { color: blueTone.ink }]}>
-                Your trading desk
-              </Text>
-              <Text style={[styles.heroSub, { color: blueTone.muted }]}>
-                Manage broker access, safety controls, appearance, and account security.
-              </Text>
-            </View>
-          </View>
+          <HeroHeadline>Settings</HeroHeadline>
         </MotionReveal>
 
         {/* Desk group */}
@@ -91,14 +51,10 @@ export default function SettingsScreen() {
           <View style={styles.section}>
             <SectionLabel>Desk</SectionLabel>
             <View
-              style={[
-                styles.group,
-                { backgroundColor: ink.bgTile, borderColor: ink.hairline },
-              ]}
+              style={[styles.group, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
             >
               <GroupRow
                 icon={Landmark}
-                tone="blue"
                 title="Broker connections"
                 hint="Link accounts and verify access"
                 onPress={() => router.push('/settings/brokers')}
@@ -106,7 +62,6 @@ export default function SettingsScreen() {
               <GroupDivider />
               <GroupRow
                 icon={ShieldCheck}
-                tone="mint"
                 title="Trading controls"
                 hint="Paper & live mode, approvals, and operations"
                 onPress={() => router.push('/settings/risk')}
@@ -114,7 +69,6 @@ export default function SettingsScreen() {
               <GroupDivider />
               <GroupRow
                 icon={Bell}
-                tone="gold"
                 title="Notifications"
                 hint="Proposal alerts and device permissions"
                 onPress={() => router.push('/settings/notifications')}
@@ -136,14 +90,10 @@ export default function SettingsScreen() {
           <View style={styles.section}>
             <SectionLabel>Agent</SectionLabel>
             <View
-              style={[
-                styles.group,
-                { backgroundColor: ink.bgTile, borderColor: ink.hairline },
-              ]}
+              style={[styles.group, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
             >
               <GroupRow
                 icon={ListFilter}
-                tone="lavender"
                 title="Watchlist"
                 hint="US stocks & ETFs evaluated on Alpaca"
                 trailing="Manage"
@@ -154,7 +104,6 @@ export default function SettingsScreen() {
               <GroupDivider />
               <GroupRow
                 icon={Layers}
-                tone="cyan"
                 title="Positions"
                 hint="Open holdings, exit plans, and manual closes"
                 trailing="View"
@@ -183,25 +132,16 @@ export default function SettingsScreen() {
 
 function SectionLabel({ children }: { children: string }) {
   const ink = useInk();
-  return (
-    <Text style={[styles.sectionLabel, { color: ink.textTertiary }]}>
-      {children}
-    </Text>
-  );
+  return <Text style={[styles.sectionLabel, { color: ink.textSecondary }]}>{children}</Text>;
 }
 
-function GroupDivider({ inset = 70 }: { inset?: number }) {
+function GroupDivider({ inset = DIVIDER_INSET }: { inset?: number }) {
   const ink = useInk();
-  return (
-    <View
-      style={[styles.divider, { backgroundColor: ink.hairline, marginLeft: inset }]}
-    />
-  );
+  return <View style={[styles.divider, { backgroundColor: ink.hairline, marginLeft: inset }]} />;
 }
 
 function GroupRow({
   icon: Icon,
-  tone,
   title,
   hint,
   trailing,
@@ -210,7 +150,6 @@ function GroupRow({
   testID,
 }: {
   icon: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
-  tone: PaperTone;
   title: string;
   hint: string;
   trailing?: string;
@@ -219,8 +158,6 @@ function GroupRow({
   testID?: string;
 }) {
   const ink = useInk();
-  const dark = useIsDark();
-  const p = paperTones[dark ? 'dark' : 'light'][tone];
 
   return (
     <PressScale
@@ -234,12 +171,12 @@ function GroupRow({
     >
       <IconSquircle
         icon={Icon}
-        color={p.badgeInk}
-        bg={p.start}
-        borderColor={p.border}
-        size={40}
-        iconSize={19}
-        radius={13}
+        color={ink.textPrimary}
+        bg={ink.bgTileInset}
+        borderColor={ink.hairline}
+        size={ICON_BOX}
+        iconSize={ICON_SIZE}
+        radius={ICON_RADIUS}
       />
       <View style={styles.rowText}>
         <Text style={[styles.rowTitle, { color: ink.textPrimary }]}>{title}</Text>
@@ -247,11 +184,9 @@ function GroupRow({
       </View>
       <View style={styles.rowTrailing}>
         {trailing ? (
-          <Text style={[styles.trailingText, { color: ink.textTertiary }]}>
-            {trailing}
-          </Text>
+          <Text style={[styles.trailingText, { color: ink.textSecondary }]}>{trailing}</Text>
         ) : null}
-        <ChevronRight size={18} color={ink.textTertiary} />
+        <ChevronRight size={16} strokeWidth={1.8} color={ink.textTertiary} />
       </View>
     </PressScale>
   );
@@ -273,8 +208,6 @@ const THEME_OPTIONS: {
 
 function AppearanceCard() {
   const ink = useInk();
-  const dark = useIsDark();
-  const p = paperTones[dark ? 'dark' : 'light'].pink;
   const preference = useThemeStore((s) => s.preference);
   const setPreference = useThemeStore((s) => s.setPreference);
 
@@ -289,12 +222,12 @@ function AppearanceCard() {
       <View style={styles.cardHeader}>
         <IconSquircle
           icon={Palette}
-          color={p.badgeInk}
-          bg={p.start}
-          borderColor={p.border}
-          size={40}
-          iconSize={19}
-          radius={13}
+          color={ink.textPrimary}
+          bg={ink.bgTileInset}
+          borderColor={ink.hairline}
+          size={ICON_BOX}
+          iconSize={ICON_SIZE}
+          radius={ICON_RADIUS}
         />
         <View style={styles.rowText}>
           <Text style={[styles.rowTitle, { color: ink.textPrimary }]}>Theme</Text>
@@ -320,8 +253,6 @@ function AppearanceCard() {
 
 function SecurityCard() {
   const ink = useInk();
-  const dark = useIsDark();
-  const p = paperTones[dark ? 'dark' : 'light'].mint;
   const requireOnLaunch = useBiometricStore((s) => s.requireOnLaunch);
   const setRequireOnLaunch = useBiometricStore((s) => s.setRequireOnLaunch);
   const [confirmingOff, setConfirmingOff] = useState(false);
@@ -351,12 +282,12 @@ function SecurityCard() {
       <View style={styles.cardHeader}>
         <IconSquircle
           icon={Lock}
-          color={p.badgeInk}
-          bg={p.start}
-          borderColor={p.border}
-          size={40}
-          iconSize={19}
-          radius={13}
+          color={ink.textPrimary}
+          bg={ink.bgTileInset}
+          borderColor={ink.hairline}
+          size={ICON_BOX}
+          iconSize={ICON_SIZE}
+          radius={ICON_RADIUS}
         />
         <View style={styles.rowText}>
           <Text style={[styles.rowTitle, { color: ink.textPrimary }]}>
@@ -378,15 +309,15 @@ function SecurityCard() {
         <View
           style={[
             styles.confirmBox,
-            { backgroundColor: ink.warningSubtle, borderColor: ink.warning },
+            { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
           ]}
         >
-          <Text style={[styles.confirmTitle, { color: ink.warning }]}>
+          <Text style={[styles.confirmTitle, { color: ink.textPrimary }]}>
             Disable biometric lock?
           </Text>
           <Text style={[styles.rowHint, { color: ink.textSecondary }]}>
-            Anyone who can unlock your phone can view open positions and approve
-            trades. Your refresh token remains encrypted at rest.
+            Anyone who can unlock your phone can view open positions and approve trades. Your
+            refresh token remains encrypted at rest.
           </Text>
           <View style={styles.confirmActions}>
             <PressScale
@@ -401,9 +332,7 @@ function SecurityCard() {
                 { backgroundColor: ink.bgTile, borderColor: ink.borderStrong },
               ]}
             >
-              <Text style={[styles.confirmBtnLabel, { color: ink.textPrimary }]}>
-                Keep enabled
-              </Text>
+              <Text style={[styles.confirmBtnLabel, { color: ink.textPrimary }]}>Keep enabled</Text>
             </PressScale>
             <PressScale
               haptic="medium"
@@ -415,12 +344,10 @@ function SecurityCard() {
               containerStyle={styles.flex}
               style={[
                 styles.confirmBtn,
-                { backgroundColor: ink.roseSubtle, borderColor: ink.rose },
+                { backgroundColor: ink.bgTile, borderColor: ink.hairline },
               ]}
             >
-              <Text style={[styles.confirmBtnLabel, { color: ink.rose }]}>
-                Disable
-              </Text>
+              <Text style={[styles.confirmBtnLabel, { color: ink.rose }]}>Disable</Text>
             </PressScale>
           </View>
         </View>
@@ -435,8 +362,6 @@ function SecurityCard() {
 
 function AccountSection() {
   const ink = useInk();
-  const dark = useIsDark();
-  const blueTone = paperTones[dark ? 'dark' : 'light'].blue;
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
   const [signingOut, setSigningOut] = useState(false);
@@ -449,22 +374,15 @@ function AccountSection() {
     <MotionReveal delay={250}>
       <View style={styles.section}>
         <SectionLabel>Account</SectionLabel>
-        <View
-          style={[
-            styles.group,
-            { backgroundColor: ink.bgTile, borderColor: ink.hairline },
-          ]}
-        >
+        <View style={[styles.group, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}>
           <View style={styles.profileRow}>
             <View
               style={[
                 styles.avatar,
-                { backgroundColor: blueTone.start, borderColor: blueTone.border },
+                { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
               ]}
             >
-              <Text style={[styles.avatarInitial, { color: blueTone.badgeInk }]}>
-                {initial}
-              </Text>
+              <Text style={[styles.avatarInitial, { color: ink.textPrimary }]}>{initial}</Text>
             </View>
             <View style={styles.rowText}>
               <Text
@@ -474,13 +392,11 @@ function AccountSection() {
               >
                 {user.email}
               </Text>
-              <Text style={[styles.rowHint, { color: ink.textTertiary }]}>
-                Signed in session
-              </Text>
+              <Text style={[styles.rowHint, { color: ink.textSecondary }]}>Signed in session</Text>
             </View>
           </View>
 
-          <GroupDivider inset={76} />
+          <GroupDivider />
 
           <View style={styles.signOutWrap}>
             <PressScale
@@ -502,15 +418,15 @@ function AccountSection() {
                 styles.signOutBtn,
                 signingOut && styles.signOutBusy,
                 {
-                  backgroundColor: ink.roseSubtle,
-                  borderColor: ink.rose,
+                  backgroundColor: ink.bgTileInset,
+                  borderColor: ink.hairline,
                 },
               ]}
             >
               {signingOut ? (
                 <ActivityIndicator size="small" color={ink.rose} />
               ) : (
-                <LogOut size={16} color={ink.rose} />
+                <LogOut size={16} strokeWidth={1.75} color={ink.rose} />
               )}
               <Text style={[styles.signOutLabel, { color: ink.rose }]}>
                 {signingOut ? 'Signing out…' : 'Sign out'}
@@ -535,86 +451,38 @@ const styles = StyleSheet.create({
     paddingBottom: 120,
     gap: 20,
   },
-  heroWrap: {
-    gap: 16,
-  },
-  heroCard: {
-    overflow: 'hidden',
-    position: 'relative',
-    borderRadius: 24,
-    borderWidth: 1,
-    padding: 22,
-    gap: 8,
-  },
-  heroWatermark: {
-    position: 'absolute',
-    right: -14,
-    bottom: -20,
-    opacity: 0.08,
-  },
-  heroHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 2,
-  },
-  heroBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroEyebrow: {
+  section: { gap: 8 },
+  sectionLabel: {
+    paddingHorizontal: ROW_PAD_H,
     fontFamily: 'Figtree',
     fontSize: 12,
     fontWeight: '600',
     letterSpacing: 0.6,
-    textTransform: 'uppercase',
-  },
-  heroTitle: {
-    fontFamily: 'Newsreader',
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.6,
-  },
-  heroSub: {
-    fontFamily: 'Figtree',
-    fontSize: 14,
-    lineHeight: 20,
-    maxWidth: '88%',
-  },
-  section: { gap: 8 },
-  sectionLabel: {
-    paddingHorizontal: 6,
-    fontFamily: 'Figtree',
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 0.7,
+    lineHeight: 16,
     textTransform: 'uppercase',
   },
   group: {
-    borderRadius: 22,
+    borderRadius: 20,
     borderWidth: 1,
     overflow: 'hidden',
   },
   cardPad: {
-    padding: 16,
-    gap: 16,
+    paddingHorizontal: ROW_PAD_H,
+    paddingVertical: 14,
+    gap: 14,
   },
   row: {
-    minHeight: 68,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    minHeight: 62,
+    paddingHorizontal: ROW_PAD_H,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: ROW_GAP,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: ROW_GAP,
   },
   rowText: {
     flex: 1,
@@ -642,27 +510,31 @@ const styles = StyleSheet.create({
     fontFamily: 'Figtree',
     fontSize: 13,
     fontWeight: '500',
+    lineHeight: 18,
+    includeFontPadding: false,
   },
   divider: {
     height: StyleSheet.hairlineWidth,
   },
   confirmBox: {
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
     padding: 14,
-    gap: 12,
+    gap: 10,
   },
   confirmTitle: {
     fontFamily: 'Figtree',
     fontSize: 14,
     fontWeight: '600',
+    lineHeight: 19,
   },
   confirmActions: {
     flexDirection: 'row',
     gap: 10,
+    marginTop: 2,
   },
   confirmBtn: {
-    minHeight: 44,
+    minHeight: 42,
     borderRadius: 999,
     borderWidth: 1,
     alignItems: 'center',
@@ -673,18 +545,19 @@ const styles = StyleSheet.create({
     fontFamily: 'Figtree',
     fontSize: 14,
     fontWeight: '600',
+    lineHeight: 18,
   },
   profileRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 16,
+    gap: ROW_GAP,
+    paddingHorizontal: ROW_PAD_H,
     paddingVertical: 14,
   },
   avatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: ICON_BOX,
+    height: ICON_BOX,
+    borderRadius: ICON_BOX / 2,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -692,8 +565,10 @@ const styles = StyleSheet.create({
   },
   avatarInitial: {
     fontFamily: 'Newsreader',
-    fontSize: 21,
+    fontSize: 17,
     fontWeight: '600',
+    lineHeight: 20,
+    textAlign: 'center',
   },
   profileEmail: {
     fontFamily: 'Figtree',
@@ -702,12 +577,12 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   signOutWrap: {
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingHorizontal: ROW_PAD_H,
+    paddingVertical: 12,
   },
   signOutBtn: {
     width: '100%',
-    minHeight: 48,
+    minHeight: 46,
     borderRadius: 999,
     borderWidth: 1,
     flexDirection: 'row',
@@ -721,5 +596,6 @@ const styles = StyleSheet.create({
     fontFamily: 'Figtree',
     fontSize: 15,
     fontWeight: '600',
+    lineHeight: 20,
   },
 });

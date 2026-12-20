@@ -40,7 +40,7 @@ export function BrokerSync({ connection, reconnectStartedAt }: {
   return (
     <View className="gap-2">
       <View className="gap-3 overflow-hidden rounded-[22px] p-4">
-        <Paper tone={expired ? 'peach' : 'blue'} />
+        <Paper />
         <View className="flex-row flex-wrap items-center gap-2">
           <View className="rounded-xl bg-[#ffdb52] p-2">
             <Landmark color="#24221b" size={20} accessibilityElementsHidden />

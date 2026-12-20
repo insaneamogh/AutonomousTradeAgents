@@ -1,3 +1,13 @@
+import type * as Native from 'react-native';
+
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: { View: jest.requireActual<typeof Native>('react-native').View },
+  useSharedValue: (value: number) => ({ value }),
+  useAnimatedStyle: (style: () => object) => style(),
+  withSpring: (value: number) => value,
+  withTiming: (value: number) => value,
+}));
 /** Home tiles + decision screen states. Hooks mocked; component logic under test. */
 import type * as ButtonModule from '../../../../packages/ui/src/Button';
 import type * as CardModule from '../../../../packages/ui/src/Card';

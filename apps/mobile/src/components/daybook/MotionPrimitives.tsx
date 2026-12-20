@@ -19,9 +19,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { paperTones, type PaperTone } from '@app/ui/tokens';
-import { Paper } from './Paper';
-import { useInk, useIsDark, useReduced } from './style';
+import { useInk, useReduced } from './style';
 
 export const SPRING_SNAPPY = { damping: 20, stiffness: 360, mass: 0.75 };
 export const SPRING_FLUID = { damping: 22, stiffness: 250, mass: 0.85 };
@@ -235,10 +233,7 @@ export function SlidingSegmentedControl<T extends string>({
           setTrackWidth(w);
         }
       }}
-      style={[
-        styles.segTrack,
-        { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
-      ]}
+      style={[styles.segTrack, { backgroundColor: ink.bgTileInset, borderColor: ink.hairline }]}
     >
       {segWidth > 0 ? (
         <Animated.View
@@ -290,14 +285,7 @@ export function SlidingSegmentedControl<T extends string>({
   );
 }
 
-/**
- * GradientAccordionCard — Daybook luminous wave-gradient banner header
- * with large frosted icon badge + etched background watermark icon +
- * smooth spring expand/collapse. Ideal for Strategies & Agents sections.
- */
-export function GradientAccordionCard({
-  tone,
-  variant = 'waveA',
+export function AccordionCard({
   icon: Icon,
   title,
   summary,
@@ -305,8 +293,6 @@ export function GradientAccordionCard({
   defaultOpen = false,
   children,
 }: {
-  tone: PaperTone;
-  variant?: 'waveA' | 'waveB' | 'waveC' | 'banner';
   icon: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
   title: string;
   summary: string;
@@ -314,10 +300,8 @@ export function GradientAccordionCard({
   defaultOpen?: boolean;
   children: ReactNode;
 }) {
-  const dark = useIsDark();
   const ink = useInk();
   const reduced = useReduced();
-  const p = paperTones[dark ? 'dark' : 'light'][tone];
   const [open, setOpen] = useState(defaultOpen);
   const rotation = useSharedValue(defaultOpen ? 180 : 0);
 
@@ -335,7 +319,7 @@ export function GradientAccordionCard({
   }));
 
   return (
-    <View style={[styles.gradCard, { borderColor: p.border, backgroundColor: ink.bgTile }]}>
+    <View style={[styles.gradCard, { borderColor: ink.hairline, backgroundColor: ink.bgTile }]}>
       <PressScale
         haptic="selection"
         scaleTo={0.985}
@@ -345,41 +329,39 @@ export function GradientAccordionCard({
         onPress={() => setOpen((v) => !v)}
         style={styles.gradHeader}
       >
-        <Paper tone={tone} variant={variant} />
-        {/* Large etched background watermark icon */}
-        <View pointerEvents="none" style={styles.watermark}>
-          <Icon size={86} color={p.ink} strokeWidth={1.3} />
-        </View>
-        <View style={[styles.gradIconBadge, { backgroundColor: p.badgeBg, borderColor: p.border }]}>
-          <Icon size={24} color={p.badgeInk} strokeWidth={2} />
+        <View
+          style={[
+            styles.gradIconBadge,
+            { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
+          ]}
+        >
+          <Icon size={18} color={ink.textPrimary} strokeWidth={2} />
         </View>
         <View style={styles.gradTextCol}>
-          <Text style={[styles.gradTitle, { color: p.ink }]}>{title}</Text>
-          <Text numberOfLines={2} style={[styles.gradSummary, { color: p.muted }]}>
+          <Text style={[styles.gradTitle, { color: ink.textPrimary }]}>{title}</Text>
+          <Text numberOfLines={2} style={[styles.gradSummary, { color: ink.textSecondary }]}>
             {summary}
           </Text>
         </View>
         <View style={styles.gradRight}>
           {badge ? (
-            <View style={[styles.gradBadge, { backgroundColor: p.badgeBg }]}>
-              <Text style={[styles.gradBadgeText, { color: p.badgeInk }]}>{badge}</Text>
+            <View style={[styles.gradBadge, { backgroundColor: ink.bgTileInset }]}>
+              <Text style={[styles.gradBadgeText, { color: ink.textPrimary }]}>{badge}</Text>
             </View>
           ) : null}
           <Animated.View
-            style={[
-              styles.gradChevron,
-              { backgroundColor: p.badgeBg },
-              chevronStyle,
-            ]}
+            style={[styles.gradChevron, { backgroundColor: ink.bgTileInset }, chevronStyle]}
           >
-            <ChevronDown size={18} color={p.ink} />
+            <ChevronDown size={18} color={ink.textPrimary} />
           </Animated.View>
         </View>
       </PressScale>
 
       {open ? (
         <Animated.View
-          entering={reduced === false ? FadeInDown.duration(220).springify().damping(22) : undefined}
+          entering={
+            reduced === false ? FadeInDown.duration(220).springify().damping(22) : undefined
+          }
           style={[styles.gradBody, { borderTopColor: ink.hairline, backgroundColor: ink.bgTile }]}
         >
           {children}
@@ -458,24 +440,18 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   gradHeader: {
-    minHeight: 96,
-    paddingHorizontal: 18,
-    paddingVertical: 18,
+    minHeight: 80,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 10,
     overflow: 'hidden',
     position: 'relative',
   },
-  watermark: {
-    position: 'absolute',
-    right: -14,
-    bottom: -18,
-    opacity: 0.08,
-  },
   gradIconBadge: {
-    width: 50,
-    height: 50,
+    width: 36,
+    height: 36,
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
@@ -489,7 +465,7 @@ const styles = StyleSheet.create({
   },
   gradTitle: {
     fontFamily: 'Newsreader',
-    fontSize: 22,
+    fontSize: 20,
     lineHeight: 26,
     letterSpacing: -0.4,
   },

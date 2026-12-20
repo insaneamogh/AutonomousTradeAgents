@@ -208,7 +208,7 @@ export default function PickDetailScreen() {
         )}
         <MotionReveal>
           <Tile className="gap-3 overflow-hidden">
-            <Paper tone={riskBlocked || window.closed ? "peach" : "gold"} />
+            <Paper />
             <View className="flex-row flex-wrap items-center gap-2">
               <CompanyLogo symbol={p.symbol} size={46} />
               <HeroHeadline>{p.symbol}</HeroHeadline>

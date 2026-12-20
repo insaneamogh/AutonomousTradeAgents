@@ -592,7 +592,7 @@ function ClosedTradeReview({ position }: { position: ClosedPositionDto }) {
     <MotionReveal>
       <View className="gap-3">
         <Tile className="gap-2 overflow-hidden">
-          <Paper tone="blue" />
+          <Paper />
           <View className="flex-row items-center gap-2">
             <CompanyLogo symbol={position.symbol} size={36} />
             <TileLabel>{position.symbol} · Closed</TileLabel>

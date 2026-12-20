@@ -9,12 +9,12 @@
  */
 :root {
   --canvas: #FAF9F5;
-  --focus: #294BBD;
+  --focus: #876010;
   color-scheme: light;
 }
 .dark {
-  --canvas: #151517;
-  --focus: #ABBFFF;
+  --canvas: #000000;
+  --focus: #FFD164;
   color-scheme: dark;
 }
 html,

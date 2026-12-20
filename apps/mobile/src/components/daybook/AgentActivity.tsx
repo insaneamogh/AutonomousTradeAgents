@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Activity, ArrowUpRight, Cpu, History, TrendingUp } from 'lucide-react-native';
 
-import { paperTones } from '@app/ui/tokens';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { request } from '@/lib/api';
@@ -10,13 +9,8 @@ import { strategyLabel } from '@/lib/decisionText';
 import { currencyOf, signedMoney } from '@/lib/format';
 import { useAuthStore } from '@/stores/authStore';
 import { CompanyLogo } from './CompanyLogo';
-import {
-  AnimatedBar,
-  GradientAccordionCard,
-  IconSquircle,
-  PressScale,
-} from './MotionPrimitives';
-import { useInk, useIsDark } from './style';
+import { AnimatedBar, AccordionCard, IconSquircle, PressScale } from './MotionPrimitives';
+import { useInk } from './style';
 
 interface Grade {
   id: string;
@@ -76,8 +70,6 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
   const user = useAuthStore((s) => (s.status === 'authenticated' ? s.user?.userId : null));
   const router = useRouter();
   const ink = useInk();
-  const dark = useIsDark();
-  const tones = paperTones[dark ? 'dark' : 'light'];
 
   const { data, isError, refetch } = useQuery({
     queryKey: ['agent-activity', user],
@@ -94,10 +86,7 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
           haptic="light"
           accessibilityRole="button"
           onPress={() => void refetch()}
-          style={[
-            styles.retryCard,
-            { backgroundColor: ink.bgTile, borderColor: ink.hairline },
-          ]}
+          style={[styles.retryCard, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
         >
           <Text style={[styles.bodyStrong, { color: ink.textPrimary }]}>
             Agent activity unavailable
@@ -120,15 +109,14 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
   }
 
   if (reviews) {
-    const historyTone = tones.lavender;
     return (
       <View style={[styles.card, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}>
         <View style={styles.overviewHeader}>
           <IconSquircle
             icon={History}
-            color={historyTone.badgeInk}
-            bg={dark ? historyTone.mid : historyTone.start}
-            borderColor={historyTone.border}
+            color={ink.textPrimary}
+            bg={ink.bgTileInset}
+            borderColor={ink.hairline}
             size={40}
             iconSize={19}
             radius={12}
@@ -192,12 +180,7 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
                       style={[
                         styles.tabularStrong,
                         {
-                          color:
-                            g.pnl == null
-                              ? ink.textTertiary
-                              : g.pnl < 0
-                                ? ink.rose
-                                : ink.mint,
+                          color: g.pnl == null ? ink.textTertiary : g.pnl < 0 ? ink.rose : ink.mint,
                         },
                       ]}
                     >
@@ -215,28 +198,25 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
   }
 
   const maxCount = Math.max(data.scanned, data.blocked + data.cleared, data.filled, 1);
-  const blueTone = tones.blue;
-  const peachTone = tones.peach;
-  const mintTone = tones.mint;
 
   const stages = [
     {
       role: 'Strategy scanner',
       count: data.scanned,
       detail: 'Evaluated against market rules',
-      color: blueTone.badgeInk,
+      color: ink.textPrimary,
     },
     {
       role: 'Risk checks',
       count: data.blocked,
       detail: `${data.blocked} blocked · ${data.cleared} cleared`,
-      color: peachTone.badgeInk,
+      color: ink.textPrimary,
     },
     {
       role: 'Execution',
       count: data.filled,
       detail: 'Decisions with at least one fill',
-      color: mintTone.badgeInk,
+      color: ink.textPrimary,
     },
   ];
 
@@ -254,9 +234,9 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
         <View style={styles.overviewHeader}>
           <IconSquircle
             icon={Activity}
-            color={blueTone.badgeInk}
-            bg={dark ? blueTone.mid : blueTone.start}
-            borderColor={blueTone.border}
+            color={ink.textPrimary}
+            bg={ink.bgTileInset}
+            borderColor={ink.hairline}
             size={42}
             iconSize={20}
             radius={13}
@@ -316,21 +296,19 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
             style={[
               styles.inlineAction,
               {
-                backgroundColor: dark ? blueTone.mid : blueTone.start,
-                borderColor: blueTone.border,
+                backgroundColor: ink.bgTileInset,
+                borderColor: ink.hairline,
               },
             ]}
           >
-            <Text style={[styles.inlineActionText, { color: blueTone.badgeInk }]}>Ledger</Text>
-            <ArrowUpRight size={14} color={blueTone.badgeInk} />
+            <Text style={[styles.inlineActionText, { color: ink.textPrimary }]}>Ledger</Text>
+            <ArrowUpRight size={14} color={ink.textPrimary} />
           </PressScale>
         </View>
       </View>
 
       {/* Collapsible: Alpaca paper exits */}
-      <GradientAccordionCard
-        tone={totalExitTrades > 0 && totalExitPnl < 0 ? 'peach' : 'gold'}
-        variant="waveB"
+      <AccordionCard
         icon={TrendingUp}
         title="Alpaca paper exits"
         summary={
@@ -365,12 +343,7 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
                     {x.wins} of {x.trades} profitable
                   </Text>
                 </View>
-                <Text
-                  style={[
-                    styles.tabularStrong,
-                    { color: x.pnl < 0 ? ink.rose : ink.mint },
-                  ]}
-                >
+                <Text style={[styles.tabularStrong, { color: x.pnl < 0 ? ink.rose : ink.mint }]}>
                   {signedMoney(x.pnl, 'USD', 2)}
                 </Text>
               </View>
@@ -387,12 +360,10 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
           <Text style={[styles.bodyStrong, { color: ink.accentText }]}>See portfolio</Text>
           <ArrowUpRight size={16} color={ink.accentText} />
         </PressScale>
-      </GradientAccordionCard>
+      </AccordionCard>
 
       {/* Collapsible: Model usage & spend */}
-      <GradientAccordionCard
-        tone="lavender"
-        variant="waveC"
+      <AccordionCard
         icon={Cpu}
         title="Model usage & spend"
         summary={
@@ -442,12 +413,10 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
           Estimates use logged tokens. Free allowances, credits, and other apps can change your
           provider bill.
         </Text>
-      </GradientAccordionCard>
+      </AccordionCard>
 
       {/* Collapsible: Recent model checks */}
-      <GradientAccordionCard
-        tone="cyan"
-        variant="waveA"
+      <AccordionCard
         icon={History}
         title="Recent model checks"
         summary={
@@ -508,7 +477,7 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
             {unlinkedCount} of the latest {data.calls.length} calls have no linked decision.
           </Text>
         )}
-      </GradientAccordionCard>
+      </AccordionCard>
     </View>
   );
 }

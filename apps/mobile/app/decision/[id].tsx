@@ -5,7 +5,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { TimelineEventDto } from '@app/shared-types';
 import { EmptyState, ErrorState, Skeleton } from '@app/ui';
-import { paperTones, type PaperTone } from '@app/ui/tokens';
 
 import { Columns } from '@/components/Columns';
 import { MotionReveal } from '@/components/MotionReveal';
@@ -21,7 +20,7 @@ import { InputCoverage } from '@/components/daybook/InputCoverage';
 import { PressScale } from '@/components/daybook/MotionPrimitives';
 import { Paper } from '@/components/daybook/Paper';
 import { instrument } from '@/components/daybook/companies';
-import { useInk, useIsDark } from '@/components/daybook/style';
+import { useInk } from '@/components/daybook/style';
 import { useDecisionTimeline } from '@/hooks/useDecisionTimeline';
 import { useFunnel } from '@/hooks/useFunnel';
 import { riskVerdict } from '@/lib/decisionMotion';
@@ -86,22 +85,6 @@ function formatEventDate(at: string): string {
   }
 }
 
-function resolveHeroTone({
-  statusKey,
-  hasVeto,
-  hasFill,
-}: {
-  statusKey: string;
-  hasVeto: boolean;
-  hasFill: boolean;
-}): PaperTone {
-  if (hasVeto || statusKey === 'vetoed') return 'peach';
-  if (statusKey === 'closed' || statusKey === 'filled' || hasFill) return 'gold';
-  if (statusKey === 'approved') return 'blue';
-  if (statusKey === 'hold') return 'cyan';
-  return 'lavender';
-}
-
 function resolveHeroHeadline({
   statusKey,
   hasVeto,
@@ -125,7 +108,6 @@ export default function DecisionBiographyScreen() {
   const id = (Array.isArray(rawId) ? rawId[0] : rawId) ?? null;
   const router = useRouter();
   const ink = useInk();
-  const dark = useIsDark();
   const { data, isLoading, isError, error, refetch } = useDecisionTimeline(id);
   // request() throws with a status; a 404 means the decision is gone, anything else is a failure.
   const status = (error as { status?: number } | null)?.status;
@@ -140,8 +122,6 @@ export default function DecisionBiographyScreen() {
   const veto = data ? riskVerdict(events) : undefined;
   const hasVeto = Boolean(veto) || statusKey === 'vetoed';
   const hasFill = events.some((e) => e.kind === 'filled');
-  const heroTone = resolveHeroTone({ statusKey, hasVeto, hasFill });
-  const p = paperTones[dark ? 'dark' : 'light'][heroTone];
   const heroHeadline = resolveHeroHeadline({ statusKey, hasVeto, hasFill });
   const statusLabel =
     hasVeto && statusKey !== 'vetoed'
@@ -163,46 +143,46 @@ export default function DecisionBiographyScreen() {
 
   const heroCard = data ? (
     <MotionReveal duration={240} vertical={6}>
-      <View style={[styles.heroCard, { borderColor: p.border }]}>
-        <Paper tone={heroTone} variant="waveA" />
+      <View style={[styles.heroCard, { borderColor: ink.hairline }]}>
+        <Paper />
         <View style={styles.heroTopRow}>
           <CompanyLogo symbol={symbol} size={44} />
           <View style={styles.heroIdentity}>
-            <Text numberOfLines={1} style={[styles.heroName, { color: p.ink }]}>
+            <Text numberOfLines={1} style={[styles.heroName, { color: ink.textPrimary }]}>
               {company?.name ?? symbol}
             </Text>
-            <Text numberOfLines={1} style={[styles.heroMeta, { color: p.muted }]}>
+            <Text numberOfLines={1} style={[styles.heroMeta, { color: ink.textSecondary }]}>
               {[company ? symbol : null, heroDate || null].filter(Boolean).join(' · ')}
             </Text>
           </View>
           <View
             style={[
               styles.statusPill,
-              { backgroundColor: p.badgeBg, borderColor: p.border },
+              { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
             ]}
           >
-            {hasVeto ? <ShieldAlert size={13} color={p.badgeInk} strokeWidth={2.2} /> : null}
-            <Text style={[styles.statusPillText, { color: p.badgeInk }]}>{statusLabel}</Text>
+            {hasVeto ? <ShieldAlert size={13} color={ink.textPrimary} strokeWidth={2.2} /> : null}
+            <Text style={[styles.statusPillText, { color: ink.textPrimary }]}>{statusLabel}</Text>
           </View>
         </View>
 
-        <Text style={[styles.heroHeadline, { color: p.ink }]}>{heroHeadline}</Text>
+        <Text style={[styles.heroHeadline, { color: ink.textPrimary }]}>{heroHeadline}</Text>
 
         {hasVeto ? (
           <View style={styles.vetoBlock}>
             {vetoRule ? (
-              <View style={[styles.ruleChip, { backgroundColor: p.badgeBg }]}>
-                <Text style={[styles.ruleChipText, { color: p.badgeInk }]}>{vetoRule}</Text>
+              <View style={[styles.ruleChip, { backgroundColor: ink.bgTileInset }]}>
+                <Text style={[styles.ruleChipText, { color: ink.textPrimary }]}>{vetoRule}</Text>
               </View>
             ) : null}
             {veto?.detail ? (
-              <Text style={[styles.heroBody, { color: p.muted }]}>
+              <Text style={[styles.heroBody, { color: ink.textSecondary }]}>
                 {decisionText(veto.detail)}
               </Text>
             ) : null}
           </View>
         ) : (
-          <Text style={[styles.heroBody, { color: p.muted }]}>
+          <Text style={[styles.heroBody, { color: ink.textSecondary }]}>
             {events.length > 0
               ? `Decision history · ${events.length} recorded step${events.length === 1 ? '' : 's'}`
               : 'Decision history'}

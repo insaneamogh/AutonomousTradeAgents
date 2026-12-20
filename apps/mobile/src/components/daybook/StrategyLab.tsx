@@ -6,7 +6,7 @@ import { usePendingApprovals } from '@/hooks/useApprovals';
 import { formatMoney } from '../home/format';
 import { SizingStrip } from './AgentProgress';
 import { instrument } from './companies';
-import { GradientAccordionCard, PressScale } from './MotionPrimitives';
+import { AccordionCard, PressScale } from './MotionPrimitives';
 import { parseSize } from './progress';
 import { type, useInk } from './style';
 
@@ -27,9 +27,7 @@ export function StrategyLab() {
     : 'Local sizing sandbox · no orders';
 
   return (
-    <GradientAccordionCard
-      tone="lavender"
-      variant="banner"
+    <AccordionCard
       icon={SlidersHorizontal}
       title="Strategy lab"
       summary={summary}
@@ -132,7 +130,7 @@ export function StrategyLab() {
           </Text>
         </View>
       ) : null}
-    </GradientAccordionCard>
+    </AccordionCard>
   );
 }
 

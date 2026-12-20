@@ -112,7 +112,7 @@ export default function LoginScreen() {
         >
           <MotionReveal>
             <View className="gap-3 overflow-hidden rounded-[26px] p-6">
-              <Paper tone="blue" />
+              <Paper />
               {challenge ? <EmailLinkFlight /> : null}
               <Text className="font-serif text-[46px] leading-[54px] text-text-primary dark:text-text-primary-dark">
                 Morrow

@@ -1,8 +1,16 @@
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import type { Tabs } from 'expo-router';
-import { useEffect, useId, useRef, useState, type ComponentProps } from 'react';
-import { Keyboard, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -11,7 +19,6 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { glass } from '@app/ui/tokens';
 import { useIsWide } from '@/lib/layout';
 import { useIsDark, useReduced } from './daybook/style';
@@ -28,7 +35,6 @@ export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: 
   const [width, measure] = useState(0);
   const [typing, setTyping] = useState(false);
   const hasPlaced = useRef(false);
-  const svgId = useId().replace(/[^a-z0-9]/gi, '');
 
   const offset = useSharedValue(0);
   const stretchX = useSharedValue(1);
@@ -61,11 +67,11 @@ export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: 
     // Apple Fitness Liquid Glass slide + elastic surface-tension stretch
     offset.value = withSpring(targetOffset, LIQUID_SPRING);
     stretchX.value = withSequence(
-      withTiming(1.11, { duration: 110, easing: Easing.out(Easing.quad) }),
+      withTiming(1.04, { duration: 110, easing: Easing.out(Easing.quad) }),
       withSpring(1, { damping: 14, stiffness: 280, mass: 0.7 }),
     );
     stretchY.value = withSequence(
-      withTiming(0.94, { duration: 110, easing: Easing.out(Easing.quad) }),
+      withTiming(0.98, { duration: 110, easing: Easing.out(Easing.quad) }),
       withSpring(1, { damping: 15, stiffness: 300, mass: 0.7 }),
     );
   }, [offset, reduced, slot, stretchX, stretchY, targetOffset]);
@@ -86,10 +92,13 @@ export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: 
     : 0;
   const leftInset = Number.isFinite(insets?.left) ? Math.max(0, insets.left) : 0;
   const rightInset = Number.isFinite(insets?.right) ? Math.max(0, insets.right) : 0;
-  const lensWidth = slot > 0 ? slot + 10 : 0;
+  const lensWidth = slot > 0 ? slot : 0;
   const webBackdrop =
     Platform.OS === 'web'
-      ? ({ backdropFilter: 'blur(26px) saturate(190%)', WebkitBackdropFilter: 'blur(26px) saturate(190%)' } as unknown as ViewStyle)
+      ? ({
+          backdropFilter: 'blur(26px) saturate(0%)',
+          WebkitBackdropFilter: 'blur(26px) saturate(0%)',
+        } as unknown as ViewStyle)
       : undefined;
 
   return (
@@ -98,7 +107,7 @@ export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: 
       style={[
         styles.dockHost,
         {
-          paddingBottom: Math.max(8, bottomInset > 0 ? bottomInset - 6 : 10),
+          paddingBottom: Math.max(8, bottomInset > 0 ? bottomInset - 12 : 10),
           paddingLeft: Math.max(leftInset, 14),
           paddingRight: Math.max(rightInset, 14),
         },
@@ -131,26 +140,8 @@ export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: 
               style={StyleSheet.absoluteFill}
             />
           ) : null}
-          <Svg
-            aria-hidden={true}
-            width="100%"
-            height="100%"
-            style={StyleSheet.absoluteFill}
-            preserveAspectRatio="none"
-          >
-            <Defs>
-              <LinearGradient id={`barSheen${svgId}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                <Stop offset="0%" stopColor={g.prismWhite} stopOpacity={dark ? 0.16 : 0.65} />
-                <Stop offset="28%" stopColor={g.prismWhite} stopOpacity={0} />
-                <Stop offset="88%" stopColor={g.barOuterBorder} stopOpacity={0.04} />
-                <Stop offset="100%" stopColor={g.prismWhite} stopOpacity={dark ? 0.12 : 0.36} />
-              </LinearGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill={`url(#barSheen${svgId})`} />
-          </Svg>
         </View>
 
-        {/* Tabs + slightly taller overlapping Liquid Glass active lens */}
         <View
           accessibilityRole="tablist"
           onLayout={(e) => {
@@ -168,72 +159,11 @@ export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: 
                 styles.lens,
                 {
                   width: lensWidth,
-                  shadowColor: g.lensShadow,
+                  backgroundColor: g.lensBg,
                 },
                 lensAnimated,
               ]}
-            >
-              <View style={[styles.lensClip, webBackdrop]}>
-                {Platform.OS !== 'web' ? (
-                  <BlurView
-                    intensity={dark ? 32 : 42}
-                    tint={dark ? 'systemUltraThinMaterialDark' : 'systemUltraThinMaterialLight'}
-                    style={StyleSheet.absoluteFill}
-                  />
-                ) : null}
-                {/* Inner glass body + specular prismatic chromatic rim */}
-                <Svg
-                  aria-hidden={true}
-                  width="100%"
-                  height="100%"
-                  style={StyleSheet.absoluteFill}
-                  viewBox="0 0 120 74"
-                  preserveAspectRatio="none"
-                >
-                  <Defs>
-                    <LinearGradient id={`lensFill${svgId}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                      <Stop offset="0%" stopColor={g.lensInnerTop} stopOpacity={dark ? 0.28 : 0.92} />
-                      <Stop offset="45%" stopColor={g.lensBg} stopOpacity={dark ? 0.16 : 0.55} />
-                      <Stop offset="100%" stopColor={g.lensInnerBottom} stopOpacity={dark ? 0.24 : 0.72} />
-                    </LinearGradient>
-                    <RadialGradient id={`lensHighlight${svgId}`} cx="50%" cy="6%" r="60%">
-                      <Stop offset="0%" stopColor={g.prismWhite} stopOpacity={dark ? 0.34 : 0.85} />
-                      <Stop offset="100%" stopColor={g.prismWhite} stopOpacity={0} />
-                    </RadialGradient>
-                    <LinearGradient id={`prismTop${svgId}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                      <Stop offset="0%" stopColor={g.prismA} stopOpacity={dark ? 0.72 : 0.65} />
-                      <Stop offset="26%" stopColor={g.prismWhite} stopOpacity={dark ? 0.75 : 0.95} />
-                      <Stop offset="52%" stopColor={g.prismB} stopOpacity={dark ? 0.72 : 0.58} />
-                      <Stop offset="78%" stopColor={g.prismC} stopOpacity={dark ? 0.58 : 0.50} />
-                      <Stop offset="100%" stopColor={g.prismD} stopOpacity={dark ? 0.68 : 0.62} />
-                    </LinearGradient>
-                  </Defs>
-                  <Rect width="120" height="74" rx="37" fill={`url(#lensFill${svgId})`} />
-                  <Rect width="120" height="74" rx="37" fill={`url(#lensHighlight${svgId})`} />
-                  <Rect
-                    x="1.2"
-                    y="1.2"
-                    width="117.6"
-                    height="71.6"
-                    rx="35.8"
-                    fill="none"
-                    stroke={`url(#prismTop${svgId})`}
-                    strokeWidth={dark ? 2.2 : 2.0}
-                  />
-                  <Rect
-                    x="3"
-                    y="3"
-                    width="114"
-                    height="68"
-                    rx="34"
-                    fill="none"
-                    stroke={g.prismWhite}
-                    strokeOpacity={dark ? 0.18 : 0.7}
-                    strokeWidth={0.8}
-                  />
-                </Svg>
-              </View>
-            </Animated.View>
+            />
           ) : null}
 
           {state.routes.map((route, index) => {
@@ -262,7 +192,7 @@ export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: 
                   style={styles.tab}
                 >
                   <View style={styles.tabInner}>
-                    {options.tabBarIcon?.({ focused, color, size: focused ? 22 : 20 })}
+                    {options.tabBarIcon?.({ focused, color, size: 22 })}
                     <Text
                       allowFontScaling={false}
                       numberOfLines={1}
@@ -328,26 +258,10 @@ const styles = StyleSheet.create({
   },
   lens: {
     position: 'absolute',
-    left: -5,
-    top: -6,
-    bottom: -6,
+    left: 0,
+    top: 0,
+    bottom: 0,
     borderRadius: 999,
-    ...Platform.select({
-      ios: {
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.32,
-        shadowRadius: 12,
-      },
-      web: {
-        boxShadow: '0 6px 20px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.55)',
-      },
-      default: { elevation: 6 },
-    }),
-  },
-  lensClip: {
-    flex: 1,
-    borderRadius: 999,
-    overflow: 'hidden',
   },
   item: {
     flex: 1,

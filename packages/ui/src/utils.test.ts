@@ -21,10 +21,10 @@ describe('cn', () => {
 
 describe('color', () => {
   it('resolves a palette token for the given theme', () => {
-    expect(color('light', 'accentPrimary')).toBe('#294BBD');
-    expect(color('dark', 'accentPrimary')).toBe('#ABBFFF');
-    expect(color('light', 'accentText')).toBe('#2443AB');
-    expect(color('dark', 'accentText')).toBe('#BACBFF');
+    expect(color('light', 'accentPrimary')).toBe('#876010');
+    expect(color('dark', 'accentPrimary')).toBe('#FFD164');
+    expect(color('light', 'accentText')).toBe('#715008');
+    expect(color('dark', 'accentText')).toBe('#FFDA82');
   });
 });
 

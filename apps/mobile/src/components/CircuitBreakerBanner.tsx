@@ -44,7 +44,7 @@ export function CircuitBreakerBanner({ onReviewPositions }: { onReviewPositions?
       accessibilityLiveRegion="assertive"
       className="gap-2 overflow-hidden rounded-[22px] bg-[#542c23] p-4"
     >
-      <View pointerEvents="none" className="absolute inset-0 opacity-20"><Paper tone="peach" /></View>
+      <View pointerEvents="none" className="absolute inset-0 opacity-20"><Paper /></View>
       <Text className="text-[13px] font-semibold uppercase tracking-[1px] text-white">
         Trading halted — drawdown circuit breaker
       </Text>

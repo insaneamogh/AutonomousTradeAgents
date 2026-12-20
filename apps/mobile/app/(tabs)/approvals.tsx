@@ -15,7 +15,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { ActivityEntryDto, ApprovalProposalDto, DecisionSummaryDto } from '@app/shared-types';
 import { EmptyState, ErrorState, Skeleton, formatRelative } from '@app/ui';
-import { paperTones } from '@app/ui/tokens';
 
 import { CircuitBreakerBanner } from '@/components/CircuitBreakerBanner';
 import { MotionReveal } from '@/components/MotionReveal';
@@ -35,7 +34,7 @@ import { RiskExplanation } from '@/components/daybook/DecisionMotion';
 import { PressScale } from '@/components/daybook/MotionPrimitives';
 import { Paper } from '@/components/daybook/Paper';
 import { instrument } from '@/components/daybook/companies';
-import { useInk, useIsDark } from '@/components/daybook/style';
+import { useInk } from '@/components/daybook/style';
 import { useActivity } from '@/hooks/useActivity';
 import { useApprovalWindow } from '@/hooks/useApprovalWindow';
 import { usePendingApprovals } from '@/hooks/useApprovals';
@@ -409,8 +408,7 @@ function FilterChip({
 }
 
 function PendingTile({ p, onPress }: { p: ApprovalProposalDto; onPress: () => void }) {
-  const dark = useIsDark();
-  const gold = paperTones[dark ? 'dark' : 'light'].gold;
+  const ink = useInk();
   const window = useApprovalWindow(p.expiresAt);
   const company = instrument(p.symbol).company;
   const badgeText = `${p.isOption ? p.side + ' ' + (p.contractType ?? 'option').toUpperCase() : p.opensShort ? 'SHORT' : p.side} · ${levelLabel(p.convictionLevel)}`;
@@ -422,32 +420,32 @@ function PendingTile({ p, onPress }: { p: ApprovalProposalDto; onPress: () => vo
       scaleTo={0.985}
       accessibilityRole="button"
       accessibilityLabel={`Open ${p.symbol} pick detail`}
-      style={[styles.pendingCard, { borderColor: gold.border }]}
+      style={[styles.pendingCard, { borderColor: ink.hairline }]}
     >
-      <Paper tone="gold" variant="waveA" />
+      <Paper />
       <View style={styles.pendingHeader}>
         <CompanyLogo symbol={p.symbol} size={38} />
         <View style={styles.pendingIdentity}>
-          <Text numberOfLines={1} style={[styles.pendingName, { color: gold.ink }]}>
+          <Text numberOfLines={1} style={[styles.pendingName, { color: ink.textPrimary }]}>
             {company?.name ?? p.symbol}
           </Text>
-          <Text numberOfLines={1} style={[styles.pendingTicker, { color: gold.muted }]}>
+          <Text numberOfLines={1} style={[styles.pendingTicker, { color: ink.textSecondary }]}>
             {company ? p.symbol : 'Pending approval'}
           </Text>
         </View>
         <View
           style={[
             styles.pendingBadge,
-            { backgroundColor: gold.badgeBg, borderColor: gold.border },
+            { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
           ]}
         >
-          <Text style={[styles.pendingBadgeText, { color: gold.badgeInk }]}>{badgeText}</Text>
+          <Text style={[styles.pendingBadgeText, { color: ink.textPrimary }]}>{badgeText}</Text>
         </View>
       </View>
-      <Text style={[styles.pendingCopy, { color: gold.muted }]} numberOfLines={2}>
+      <Text style={[styles.pendingCopy, { color: ink.textSecondary }]} numberOfLines={2}>
         {decisionText(p.rationale)}
       </Text>
-      <Text style={[styles.pendingMeta, { color: gold.muted }]}>
+      <Text style={[styles.pendingMeta, { color: ink.textSecondary }]}>
         {p.qty} {p.isOption ? 'contracts' : 'shares'} · ~$
         {Math.round(p.estimatedNotional).toLocaleString('en-US')} · {formatRelative(p.proposedAt)}
         {window.label ? (window.closed ? ' · Window closed' : ` · ${window.label} left`) : ''}

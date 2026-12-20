@@ -11,7 +11,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import type { ApprovalProposalDto, DecisionSummaryDto } from '@app/shared-types';
-import { paperTones } from '@app/ui/tokens';
 
 import { usePendingApprovals } from '@/hooks/useApprovals';
 import { useDecisions } from '@/hooks/useDecisions';
@@ -19,9 +18,9 @@ import { decisionText, fitReasons, isBlocked, strategyLabel } from '@/lib/decisi
 import { formatMoney } from '../home/format';
 import { CompanyLogo } from './CompanyLogo';
 import { PressScale } from './MotionPrimitives';
-import { Paper, type PaperTone } from './Paper';
+import { Paper } from './Paper';
 import { instrument } from './companies';
-import { driver, ease, type, useInk, useIsDark, useReduced } from './style';
+import { driver, ease, type, useInk, useReduced } from './style';
 
 interface Card {
   id: string;
@@ -32,7 +31,6 @@ interface Card {
   value: string;
   caption: string;
   review: boolean;
-  tone: PaperTone;
 }
 
 function proposal(p: ApprovalProposalDto): Card {
@@ -56,7 +54,6 @@ function proposal(p: ApprovalProposalDto): Card {
     caption: 'Est. notional',
     value: formatMoney(p.estimatedNotional, instrument(p.symbol).currency, 2),
     review: true,
-    tone: p.side === 'SELL' ? 'peach' : 'blue',
   };
 }
 
@@ -110,7 +107,6 @@ function decision(d: DecisionSummaryDto): Card {
     caption: 'Recorded',
     value: safeTimeLabel(d.triggeredAt),
     review: false,
-    tone: blocked ? 'peach' : d.fillQty ? 'gold' : held ? 'lavender' : 'cyan',
   };
 }
 
@@ -146,10 +142,6 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
   );
   const card = cards[index];
   const ink = useInk();
-  const dark = useIsDark();
-  const mode = dark ? 'dark' : 'light';
-  const activeTone: PaperTone = card?.tone ?? 'blue';
-  const p = paperTones[mode][activeTone];
   const reduced = useReduced();
   const x = useRef(new Animated.Value(0)).current;
   const lift = useRef(new Animated.Value(1)).current;
@@ -261,16 +253,12 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
 
   const { company } = instrument(card?.symbol ?? '');
   const length = cards.length;
-  const backTone2: PaperTone = 'lavender';
-  const backTone1: PaperTone = activeTone === 'peach' ? 'cyan' : 'peach';
 
   return (
     <View>
       <View style={[styles.stack, length > 1 ? styles.stackStacked : styles.stackSingle]}>
         {[2, 1].map((offset) => {
           if (length <= offset) return null;
-          const bTone = offset === 2 ? backTone2 : backTone1;
-          const bp = paperTones[mode][bTone];
           return (
             <View
               key={offset}
@@ -281,11 +269,11 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
                   top: 22 - offset * 10,
                   left: offset * 16,
                   right: offset * 16,
-                  borderColor: bp.border,
+                  borderColor: ink.hairline,
                 },
               ]}
             >
-              <Paper tone={bTone} variant={offset === 2 ? 'waveC' : 'waveB'} intensity="soft" />
+              <Paper inset />
             </View>
           );
         })}
@@ -296,7 +284,7 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
             styles.card,
             large ? styles.cardLarge : styles.cardSmall,
             {
-              borderColor: p.border,
+              borderColor: ink.hairline,
               opacity: lift,
               transform: [
                 { translateX: x },
@@ -312,31 +300,31 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
             },
           ]}
         >
-          <Paper tone={activeTone} variant="waveA" />
+          <Paper />
 
           {card ? (
             <View style={type.row}>
               <CompanyLogo symbol={card.symbol} size={large ? 46 : 42} />
               <View style={styles.identity}>
-                <Text numberOfLines={1} style={[styles.symbol, { color: p.ink }]}>
+                <Text numberOfLines={1} style={[styles.symbol, { color: ink.textPrimary }]}>
                   {company?.name ?? card.symbol}
                 </Text>
-                <Text numberOfLines={1} style={[styles.subSymbol, { color: p.muted }]}>
+                <Text numberOfLines={1} style={[styles.subSymbol, { color: ink.textSecondary }]}>
                   {company ? card.symbol : card.review ? 'Proposal' : 'Decision'}
                 </Text>
               </View>
               <View
                 style={[
                   styles.chip,
-                  { backgroundColor: p.badgeBg, borderColor: p.border },
+                  { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
                 ]}
               >
-                {card.review ? <Clock3 size={13} color={p.badgeInk} /> : null}
-                <Text style={[styles.status, { color: p.badgeInk }]}>{card.status}</Text>
+                {card.review ? <Clock3 size={13} color={ink.textPrimary} /> : null}
+                <Text style={[styles.status, { color: ink.textPrimary }]}>{card.status}</Text>
               </View>
             </View>
           ) : (
-            <Text style={[styles.emptyEyebrow, { color: p.muted }]}>Agent journal</Text>
+            <Text style={[styles.emptyEyebrow, { color: ink.textSecondary }]}>Agent journal</Text>
           )}
 
           <View style={styles.copy}>
@@ -344,7 +332,7 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
               style={[
                 styles.headline,
                 large ? styles.headlineLarge : styles.headlineSmall,
-                { color: p.ink },
+                { color: ink.textPrimary },
               ]}
             >
               {card?.title ??
@@ -354,7 +342,7 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
                     ? 'Journal unavailable'
                     : 'Your first decision')}
             </Text>
-            <Text numberOfLines={3} style={[styles.description, { color: p.muted }]}>
+            <Text numberOfLines={3} style={[styles.description, { color: ink.textSecondary }]}>
               {card?.copy ??
                 (loading
                   ? 'Loading recent activity.'
@@ -367,11 +355,11 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
           <View style={[type.row, styles.actions]}>
             {card ? (
               <View style={styles.metaCol}>
-                <Text style={[styles.metaLabel, { color: p.muted }]}>{card.caption}</Text>
+                <Text style={[styles.metaLabel, { color: ink.textSecondary }]}>{card.caption}</Text>
                 <Text
                   style={[
                     card.review ? styles.amountReview : styles.amountStandard,
-                    { color: p.ink },
+                    { color: ink.textPrimary },
                   ]}
                 >
                   {card.value}

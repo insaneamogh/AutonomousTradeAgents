@@ -51,10 +51,10 @@ describe('tokens.ts <-> tailwind.config.js', () => {
     expect(palette.light.onAccent).toBe('#FFFFFF');
   });
 
-  it('uses warm paper in light and the quiet dark in dark', () => {
+  it('uses warm paper in light and pure black in dark', () => {
     expect(palette.light.bgCanvas).toBe('#FAF9F5');
     expect(palette.light.bgBase).toBe('#FAF9F5');
-    expect(palette.dark.bgCanvas).toBe('#151517');
+    expect(palette.dark.bgCanvas).toBe('#000000');
   });
 });
 

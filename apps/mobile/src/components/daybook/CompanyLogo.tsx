@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
+import { useInk } from './style';
 import { instrument } from './companies';
 
 // White-only marks need their own contrasting field in both themes.
@@ -21,13 +22,12 @@ const mark = {
   white: '#FFFFFF',
   dark: '#1B1B1F',
   red: '#D92735',
-  tint: '#E7EBFF',
-  border: '#14143912',
-  text: '#294BBD',
 };
 export function CompanyLogo({ symbol, size = 40 }: { symbol: string; size?: number }) {
   const { ticker, company } = instrument(symbol);
   const [failed, setFailed] = useState('');
+  const ink = useInk();
+  const available = !!company && failed !== ticker;
   const field = ticker === 'TSLA' ? mark.red : reversed.has(ticker) ? mark.dark : mark.white;
   const initials = ticker.split(':').pop()?.slice(0, 2);
   return (
@@ -39,11 +39,12 @@ export function CompanyLogo({ symbol, size = 40 }: { symbol: string; size?: numb
           height: size,
           width: size,
           borderRadius: size * 0.36,
-          backgroundColor: company ? field : mark.tint,
+          backgroundColor: available ? field : ink.bgTileInset,
+          borderColor: ink.hairline,
         },
       ]}
     >
-      {company && failed !== ticker ? (
+      {available && company ? (
         <Image
           accessible={false}
           source={company.source as number}
@@ -54,7 +55,12 @@ export function CompanyLogo({ symbol, size = 40 }: { symbol: string; size?: numb
           onError={() => setFailed(ticker)}
         />
       ) : (
-        <Text style={[styles.initials, { fontSize: size * 0.36, color: mark.text }]}>
+        <Text
+          style={[
+            styles.initials,
+            { fontSize: size * 0.36, color: ink.textPrimary, lineHeight: Math.round(size * 0.48) },
+          ]}
+        >
           {initials}
         </Text>
       )}
@@ -68,7 +74,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: mark.border,
+    flexShrink: 0,
   },
   initials: { fontFamily: 'Figtree' },
 });

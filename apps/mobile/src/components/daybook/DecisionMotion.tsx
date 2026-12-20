@@ -2,14 +2,13 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ShieldAlert, TrendingDown, TrendingUp } from 'lucide-react-native';
 import type { TimelineEventDto } from '@app/shared-types';
-import { paperTones } from '@app/ui/tokens';
 
 import { MotionReveal } from '@/components/MotionReveal';
 import { CompanyLogo } from '@/components/daybook/CompanyLogo';
 import { instrument } from '@/components/daybook/companies';
 import { AnimatedBar, SlidingSegmentedControl } from '@/components/daybook/MotionPrimitives';
 import { Paper } from '@/components/daybook/Paper';
-import { useInk, useIsDark } from '@/components/daybook/style';
+import { useInk } from '@/components/daybook/style';
 import { recordedExecution } from '@/lib/decisionMotion';
 import { decisionText, strategyLabel } from '@/lib/decisionText';
 
@@ -71,8 +70,6 @@ export function LimitComparisonCard({
   title?: string;
 }) {
   const ink = useInk();
-  const dark = useIsDark();
-  const p = paperTones[dark ? 'dark' : 'light'].peach;
   const barColor = comparison.breached ? ink.rose : ink.accentPrimary;
 
   return (
@@ -87,7 +84,7 @@ export function LimitComparisonCard({
         <View
           style={[
             styles.limitPill,
-            { backgroundColor: comparison.breached ? p.badgeBg : ink.bgTileInset },
+            { backgroundColor: ink.bgTileInset },
           ]}
         >
           <Text
@@ -155,8 +152,7 @@ export function RiskExplanation({
   symbol: string;
   verdict: TimelineEventDto;
 }) {
-  const dark = useIsDark();
-  const p = paperTones[dark ? 'dark' : 'light'].peach;
+  const ink = useInk();
   const company = instrument(symbol).company;
   const rule =
     typeof verdict?.data?.vetoRule === 'string' ? strategyLabel(verdict.data.vetoRule) : null;
@@ -165,39 +161,39 @@ export function RiskExplanation({
   return (
     <MotionReveal>
       <View style={styles.stackGap}>
-        <View style={[styles.heroCard, { borderColor: p.border }]}>
-          <Paper tone="peach" variant="waveA" />
+        <View style={[styles.heroCard, { borderColor: ink.hairline }]}>
+          <Paper />
           <View style={styles.heroTopRow}>
             <CompanyLogo symbol={symbol} size={44} />
             <View style={styles.heroIdentity}>
-              <Text numberOfLines={1} style={[styles.heroName, { color: p.ink }]}>
+              <Text numberOfLines={1} style={[styles.heroName, { color: ink.textPrimary }]}>
                 {company?.name ?? symbol}
               </Text>
-              <Text numberOfLines={1} style={[styles.heroTicker, { color: p.muted }]}>
+              <Text numberOfLines={1} style={[styles.heroTicker, { color: ink.textSecondary }]}>
                 {company ? symbol : 'Risk verdict'}
               </Text>
             </View>
             <View
               style={[
                 styles.statusBadge,
-                { backgroundColor: p.badgeBg, borderColor: p.border },
+                { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
               ]}
             >
-              <ShieldAlert size={13} color={p.badgeInk} strokeWidth={2.2} />
-              <Text style={[styles.statusBadgeText, { color: p.badgeInk }]}>Blocked</Text>
+              <ShieldAlert size={13} color={ink.textPrimary} strokeWidth={2.2} />
+              <Text style={[styles.statusBadgeText, { color: ink.textPrimary }]}>Blocked</Text>
             </View>
           </View>
 
-          <Text style={[styles.heroHeadline, { color: p.ink }]}>Why the agent stopped</Text>
+          <Text style={[styles.heroHeadline, { color: ink.textPrimary }]}>Why the agent stopped</Text>
 
           {rule ? (
-            <View style={[styles.ruleChip, { backgroundColor: p.badgeBg }]}>
-              <Text style={[styles.ruleChipText, { color: p.badgeInk }]}>{rule}</Text>
+            <View style={[styles.ruleChip, { backgroundColor: ink.bgTileInset }]}>
+              <Text style={[styles.ruleChipText, { color: ink.textPrimary }]}>{rule}</Text>
             </View>
           ) : null}
 
           {verdict.detail ? (
-            <Text style={[styles.heroDetail, { color: p.muted }]}>
+            <Text style={[styles.heroDetail, { color: ink.textSecondary }]}>
               {decisionText(verdict.detail)}
             </Text>
           ) : null}
@@ -210,8 +206,7 @@ export function RiskExplanation({
 }
 
 export function ExecutionProgress({ events }: { events: TimelineEventDto[] }) {
-  const dark = useIsDark();
-  const p = paperTones[dark ? 'dark' : 'light'].blue;
+  const ink = useInk();
   const safeEvents = Array.isArray(events)
     ? events
         .filter((e): e is TimelineEventDto => e != null && typeof e === 'object')
@@ -222,24 +217,24 @@ export function ExecutionProgress({ events }: { events: TimelineEventDto[] }) {
   const { confirmed, requested, remaining, fills, unit } = execution;
 
   return (
-    <View style={[styles.execCard, { borderColor: p.border }]}>
-      <Paper tone="blue" variant="waveB" />
+    <View style={[styles.execCard, { borderColor: ink.hairline }]}>
+      <Paper />
       <View style={styles.execHeader}>
-        <Text style={[styles.execLabel, { color: p.muted }]}>Order status</Text>
+        <Text style={[styles.execLabel, { color: ink.textSecondary }]}>Order status</Text>
         {execution.orderStatus ? (
           <View
             style={[
               styles.statusBadge,
-              { backgroundColor: p.badgeBg, borderColor: p.border },
+              { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
             ]}
           >
-            <Text style={[styles.statusBadgeText, styles.capitalize, { color: p.badgeInk }]}>
+            <Text style={[styles.statusBadgeText, styles.capitalize, { color: ink.textPrimary }]}>
               {execution.orderStatus}
             </Text>
           </View>
         ) : null}
       </View>
-      <Text accessibilityLiveRegion="polite" style={[styles.execFigure, { color: p.ink }]}>
+      <Text accessibilityLiveRegion="polite" style={[styles.execFigure, { color: ink.textPrimary }]}>
         {requested === null
           ? `${confirmed} ${unit} filled`
           : `${confirmed} of ${requested} ${unit} filled`}
@@ -250,15 +245,15 @@ export function ExecutionProgress({ events }: { events: TimelineEventDto[] }) {
             key={fill.key}
             style={[
               styles.execSegment,
-              { flex: fill.qty, backgroundColor: p.badgeBg },
+              { flex: fill.qty, backgroundColor: ink.bgTileInset },
             ]}
           >
             {fill.broker ? (
               <MotionReveal bar delay={Math.min(i, 6) * 90}>
-                <View style={[styles.execFill, { backgroundColor: p.badgeInk }]} />
+                <View style={[styles.execFill, { backgroundColor: ink.textPrimary }]} />
               </MotionReveal>
             ) : (
-              <View style={[styles.execFill, { backgroundColor: p.badgeInk }]} />
+              <View style={[styles.execFill, { backgroundColor: ink.textPrimary }]} />
             )}
           </View>
         ))}
@@ -266,7 +261,7 @@ export function ExecutionProgress({ events }: { events: TimelineEventDto[] }) {
           <View
             style={[
               styles.execSegment,
-              { flex: remaining, backgroundColor: p.badgeBg },
+              { flex: remaining, backgroundColor: ink.bgTileInset },
             ]}
           />
         ) : null}

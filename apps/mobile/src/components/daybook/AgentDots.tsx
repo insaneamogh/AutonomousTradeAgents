@@ -15,16 +15,16 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
   const c = data?.decisionCounts;
   const groups: [string, number, string][] = c
     ? [
-        ['Filled', c.executed, '#5479F4'],
-        ['Loss avoided', c.lossAvoided, '#21A688'],
-        ['Gain missed', c.gainMissed, '#EE8053'],
-        ['Flat', c.flat, '#B9A5E6'],
-        ['Unpriced', c.unpriced, '#927ACC'],
-        ['Held', c.held, '#DCA12D'],
-        ['Pending', c.pending, '#9698A4'],
-        ['Declined', c.declined, '#D26793'],
-        ['Expired', c.expired, '#8C7865'],
-        ['Other', c.other, '#75A8B8'],
+        ['Filled', c.executed, ink.accentPrimary],
+        ['Loss avoided', c.lossAvoided, ink.mint],
+        ['Gain missed', c.gainMissed, ink.rose],
+        ['Flat', c.flat, ink.textSecondary],
+        ['Unpriced', c.unpriced, ink.borderStrong],
+        ['Held', c.held, ink.textTertiary],
+        ['Pending', c.pending, ink.textPrimary],
+        ['Declined', c.declined, ink.textSecondary],
+        ['Expired', c.expired, ink.borderStrong],
+        ['Other', c.other, ink.textTertiary],
       ]
     : [];
   const total = c?.total ?? 0;

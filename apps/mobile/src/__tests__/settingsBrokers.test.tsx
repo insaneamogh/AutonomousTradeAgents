@@ -1,3 +1,13 @@
+import type * as Native from 'react-native';
+
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: { View: jest.requireActual<typeof Native>('react-native').View },
+  useSharedValue: (value: number) => ({ value }),
+  useAnimatedStyle: (style: () => object) => style(),
+  withSpring: (value: number) => value,
+  withTiming: (value: number) => value,
+}));
 /**
  * Phone Settings: broker connect/verify flows and the trading-mode card.
  * Hooks are mocked; the screen's own state logic is what is under test.

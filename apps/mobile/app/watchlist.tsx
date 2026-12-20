@@ -24,7 +24,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { WatchlistAssetClass } from '@app/shared-types';
 import { ErrorState, Skeleton } from '@app/ui';
-import { paperTones } from '@app/ui/tokens';
 
 import { HeroHeadline } from '@/components/bento';
 import {
@@ -34,7 +33,7 @@ import {
   PressScale,
 } from '@/components/daybook';
 import { instrument } from '@/components/daybook/companies';
-import { useInk, useIsDark } from '@/components/daybook/style';
+import { useInk } from '@/components/daybook/style';
 import { MotionReveal } from '@/components/MotionReveal';
 import { useBrokerConnections } from '@/hooks/useBrokerConnections';
 import { useSymbolSearch } from '@/hooks/useSymbolSearch';
@@ -65,8 +64,6 @@ const ALPACA_DEFAULTS = [
 export default function WatchlistScreen() {
   const router = useRouter();
   const ink = useInk();
-  const dark = useIsDark();
-  const tones = paperTones[dark ? 'dark' : 'light'];
   const isDemo = useIsDemoSession();
 
   const { data: items, isLoading, isError, refetch } = useWatchlist();
@@ -228,13 +225,13 @@ export default function WatchlistScreen() {
               <HeroHeadline>Watchlist</HeroHeadline>
 
               <View
-                style={[styles.heroCard, { borderColor: tones.blue.border }]}
+                style={[styles.heroCard, { borderColor: ink.hairline }]}
               >
-                <Paper tone="blue" variant="waveA" />
+                <Paper />
                 <View pointerEvents="none" style={styles.heroWatermark}>
                   <Sparkles
                     size={92}
-                    color={tones.blue.ink}
+                    color={ink.textPrimary}
                     strokeWidth={1.25}
                   />
                 </View>
@@ -245,21 +242,21 @@ export default function WatchlistScreen() {
                       style={[
                         styles.heroBadge,
                         {
-                          backgroundColor: tones.blue.badgeBg,
-                          borderColor: tones.blue.border,
+                          backgroundColor: ink.bgTileInset,
+                          borderColor: ink.hairline,
                         },
                       ]}
                     >
                       <ListFilter
                         size={17}
-                        color={tones.blue.badgeInk}
+                        color={ink.textPrimary}
                         strokeWidth={2}
                       />
                     </View>
                     <Text
                       style={[
                         styles.heroEyebrow,
-                        { color: tones.blue.badgeInk },
+                        { color: ink.textPrimary },
                       ]}
                     >
                       Alpaca watchlist
@@ -270,15 +267,15 @@ export default function WatchlistScreen() {
                     style={[
                       styles.countPill,
                       {
-                        backgroundColor: tones.blue.badgeBg,
-                        borderColor: tones.blue.border,
+                        backgroundColor: ink.bgTileInset,
+                        borderColor: ink.hairline,
                       },
                     ]}
                   >
                     <Text
                       style={[
                         styles.countText,
-                        { color: tones.blue.badgeInk },
+                        { color: ink.textPrimary },
                       ]}
                     >
                       {list.length} / {MAX_SYMBOLS}
@@ -286,10 +283,10 @@ export default function WatchlistScreen() {
                   </View>
                 </View>
 
-                <Text style={[styles.heroTitle, { color: tones.blue.ink }]}>
+                <Text style={[styles.heroTitle, { color: ink.textPrimary }]}>
                   {list.length === 0 ? 'Default universe' : 'Your universe'}
                 </Text>
-                <Text style={[styles.heroSub, { color: tones.blue.muted }]}>
+                <Text style={[styles.heroSub, { color: ink.textSecondary }]}>
                   {subtitle}
                 </Text>
               </View>
@@ -308,9 +305,9 @@ export default function WatchlistScreen() {
                 <View style={styles.addHeaderLeft}>
                   <IconSquircle
                     icon={Search}
-                    color={tones.lavender.badgeInk}
-                    bg={tones.lavender.start}
-                    borderColor={tones.lavender.border}
+                    color={ink.textPrimary}
+                    bg={ink.bgTileInset}
+                    borderColor={ink.hairline}
                     size={36}
                     iconSize={17}
                     radius={11}
@@ -323,15 +320,15 @@ export default function WatchlistScreen() {
                   style={[
                     styles.cardBadgePill,
                     {
-                      backgroundColor: tones.blue.start,
-                      borderColor: tones.blue.border,
+                      backgroundColor: ink.bgTileInset,
+                      borderColor: ink.hairline,
                     },
                   ]}
                 >
                   <Text
                     style={[
                       styles.cardBadge,
-                      { color: tones.blue.badgeInk },
+                      { color: ink.textPrimary },
                     ]}
                   >
                     Alpaca
@@ -681,16 +678,16 @@ export default function WatchlistScreen() {
                         styles.defaultChip,
                         (isDemo || addSymbol.isPending) && styles.op50,
                         {
-                          backgroundColor: tones.blue.start,
-                          borderColor: tones.blue.border,
+                          backgroundColor: ink.bgTileInset,
+                          borderColor: ink.hairline,
                         },
                       ]}
                     >
-                      <Plus size={14} color={tones.blue.badgeInk} />
+                      <Plus size={14} color={ink.textPrimary} />
                       <Text
                         style={[
                           styles.defaultChipLabel,
-                          { color: tones.blue.ink },
+                          { color: ink.textPrimary },
                         ]}
                       >
                         {sym}
@@ -829,10 +826,6 @@ export default function WatchlistScreen() {
                     const removing =
                       removeSymbol.isPending &&
                       removeSymbol.variables === item.symbol;
-                    const badgeTone =
-                      item.assetClass === 'option'
-                        ? tones.lavender
-                        : tones.blue;
                     return (
                       <Fragment key={item.id}>
                         {i > 0 ? (
@@ -860,15 +853,15 @@ export default function WatchlistScreen() {
                                   style={[
                                     styles.classPill,
                                     {
-                                      backgroundColor: badgeTone.start,
-                                      borderColor: badgeTone.border,
+                                      backgroundColor: ink.bgTileInset,
+                                      borderColor: ink.hairline,
                                     },
                                   ]}
                                 >
                                   <Text
                                     style={[
                                       styles.classPillText,
-                                      { color: badgeTone.badgeInk },
+                                      { color: ink.textPrimary },
                                     ]}
                                   >
                                     {item.assetClass === 'option'

@@ -273,7 +273,7 @@ function Exemplar({
     <MotionReveal key={data.decisionId}>
       <View className="gap-2">
         <Tile inset className="gap-3 overflow-hidden">
-          <Paper tone="lilac" />
+          <Paper />
           <View className="absolute inset-0 bg-[#34264d]/90" pointerEvents="none" />
           <View className="flex-row justify-between gap-2">
             <Text className="font-medium text-white">Hypothetical result</Text>
@@ -320,7 +320,7 @@ function GhostSummary({ currency, rules }: { currency: InsightsCurrency; rules: 
   const largest = Math.max(avoided, missed);
   return (
     <Tile className="gap-3 overflow-hidden p-5">
-      <Paper tone="peach" />
+      <Paper />
       <TileLabel>Hypothetical P&L so far</TileLabel>
       <HeroHeadline>{marked.length ? fmt(net, currency) : 'Awaiting prices'}</HeroHeadline>
       {complete &&

@@ -13,20 +13,15 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ConfidenceBar, ErrorState, Skeleton, formatRelative } from '@app/ui';
-import { paperTones, type PaperTone } from '@app/ui/tokens';
 
-import { DirectionPill, HeroHeadline, HeroSub } from '@/components/bento';
+import { DirectionPill, HeroHeadline } from '@/components/bento';
 import { AgentActivity } from '@/components/daybook/AgentActivity';
 import { MarketScan } from '@/components/daybook/AgentProgress';
-import {
-  GradientAccordionCard,
-  IconSquircle,
-  PressScale,
-} from '@/components/daybook/MotionPrimitives';
+import { AccordionCard, PressScale } from '@/components/daybook/MotionPrimitives';
 import { PaperComparison } from '@/components/daybook/PaperComparison';
 import { PaperPerformance } from '@/components/daybook/PaperPerformance';
 import { StrategyLab } from '@/components/daybook/StrategyLab';
-import { useInk, useIsDark } from '@/components/daybook/style';
+import { useInk } from '@/components/daybook/style';
 import type { StrategyPerformance } from '@/hooks/useStrategiesPerformance';
 import { useStrategiesPerformance } from '@/hooks/useStrategiesPerformance';
 
@@ -51,10 +46,6 @@ export default function StrategiesScreen() {
       <ScrollView contentContainerStyle={styles.page}>
         <View style={styles.header}>
           <HeroHeadline>Agents</HeroHeadline>
-          <HeroSub>
-            Rules screen every setup. Open a section below to inspect exits, spend, or strategy
-            results.
-          </HeroSub>
         </View>
 
         {/* Quick actions */}
@@ -62,35 +53,20 @@ export default function StrategiesScreen() {
           <QuickChip
             icon={ListFilter}
             label="Watchlist"
-            tone="blue"
             onPress={() => router.push('/watchlist')}
           />
-          <QuickChip
-            icon={ShieldAlert}
-            label="Ledger"
-            tone="peach"
-            onPress={() => router.push('/approvals')}
-          />
-          <QuickChip
-            icon={Scale}
-            label="Calibration"
-            tone="cyan"
-            onPress={() => router.push('/calibration')}
-          />
+          <QuickChip icon={ShieldAlert} label="Ledger" onPress={() => router.push('/approvals')} />
+          <QuickChip icon={Scale} label="Calibration" onPress={() => router.push('/calibration')} />
         </View>
 
         {/* Primary overview + collapsible activity sections */}
         <AgentActivity />
 
-        <Text style={[styles.groupLabel, { color: ink.textTertiary }]}>
-          Strategies & research
-        </Text>
+        <Text style={[styles.groupLabel, { color: ink.textTertiary }]}>Strategies & research</Text>
 
         <View style={styles.accordionGroup}>
           {/* Active strategies */}
-          <GradientAccordionCard
-            tone="blue"
-            variant="waveA"
+          <AccordionCard
             icon={Layers}
             title="Active strategies"
             summary={strategySummary}
@@ -115,43 +91,37 @@ export default function StrategiesScreen() {
                 ))}
               </View>
             )}
-          </GradientAccordionCard>
+          </AccordionCard>
 
           {/* Strategy lab */}
           <StrategyLab />
 
           {/* Paper performance */}
-          <GradientAccordionCard
-            tone="mint"
-            variant="waveB"
+          <AccordionCard
             icon={BarChart3}
             title="Paper performance"
             summary="Alpaca strategies, entries, exits & Gemini pairs"
           >
             <PaperPerformance />
-          </GradientAccordionCard>
+          </AccordionCard>
 
           {/* Market scan */}
-          <GradientAccordionCard
-            tone="cyan"
-            variant="waveC"
+          <AccordionCard
             icon={Radar}
             title="Market scan"
             summary="Latest screening funnel across the watchlist"
           >
             <MarketScan />
-          </GradientAccordionCard>
+          </AccordionCard>
 
           {/* Paper comparison */}
-          <GradientAccordionCard
-            tone="pink"
-            variant="banner"
+          <AccordionCard
             icon={GitCompare}
             title="Paper comparison"
             summary="Compare Quant, Hybrid & SPY on a single ticker"
           >
             <PaperComparison />
-          </GradientAccordionCard>
+          </AccordionCard>
         </View>
 
         <Text style={[styles.footnote, { color: ink.textTertiary }]}>
@@ -165,18 +135,16 @@ export default function StrategiesScreen() {
 function QuickChip({
   icon: Icon,
   label,
-  tone,
   onPress,
 }: {
   icon: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
   label: string;
-  tone: PaperTone;
   onPress: () => void;
 }) {
-  const dark = useIsDark();
-  const p = paperTones[dark ? 'dark' : 'light'][tone];
+  const ink = useInk();
   return (
     <PressScale
+      containerStyle={styles.flex}
       haptic="selection"
       scaleTo={0.96}
       accessibilityRole="button"
@@ -185,21 +153,13 @@ function QuickChip({
       style={[
         styles.quickChip,
         {
-          backgroundColor: p.start,
-          borderColor: p.border,
+          backgroundColor: ink.bgTile,
+          borderColor: ink.hairline,
         },
       ]}
     >
-      <IconSquircle
-        icon={Icon}
-        color={p.badgeInk}
-        bg={p.badgeBg}
-        borderColor={p.border}
-        size={28}
-        iconSize={15}
-        radius={10}
-      />
-      <Text style={[styles.quickChipLabel, { color: p.ink }]}>{label}</Text>
+      <Icon size={19} color={ink.textPrimary} strokeWidth={1.8} />
+      <Text style={[styles.quickChipLabel, { color: ink.textPrimary }]}>{label}</Text>
     </PressScale>
   );
 }
@@ -253,8 +213,7 @@ function StrategyRow({ s, isFirst }: { s: StrategyPerformance; isFirst: boolean 
             style={[
               styles.statValue,
               {
-                color:
-                  winRate === null ? ink.textPrimary : winRate >= 50 ? ink.mint : ink.rose,
+                color: winRate === null ? ink.textPrimary : winRate >= 50 ? ink.mint : ink.rose,
               },
             ]}
           >
@@ -272,9 +231,7 @@ function StrategyRow({ s, isFirst }: { s: StrategyPerformance; isFirst: boolean 
         <View style={[styles.statDivider, { backgroundColor: ink.hairline }]} />
         <View style={styles.statCell}>
           <Text style={[styles.statLabel, { color: ink.textTertiary }]}>Decisions</Text>
-          <Text style={[styles.statValue, { color: ink.textPrimary }]}>
-            {s.decisionsInWindow}
-          </Text>
+          <Text style={[styles.statValue, { color: ink.textPrimary }]}>{s.decisionsInWindow}</Text>
         </View>
       </View>
 
@@ -338,19 +295,17 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   quickChip: {
-    minHeight: 44,
-    paddingLeft: 8,
-    paddingRight: 14,
-    paddingVertical: 6,
-    borderRadius: 999,
+    minHeight: 70,
+    paddingVertical: 10,
+    borderRadius: 18,
     borderWidth: 1,
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
+    gap: 6,
   },
   quickChipLabel: {
     fontFamily: 'Figtree',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     lineHeight: 18,
   },

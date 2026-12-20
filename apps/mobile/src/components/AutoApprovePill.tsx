@@ -125,7 +125,7 @@ export function AutoApprovePill({ compact = false, permissions = false }: { comp
     return (
       <View className="gap-2">
         <View className="gap-3 overflow-hidden rounded-[22px] p-5">
-          <Paper tone="lilac" />
+          <Paper />
           <View className="flex-row items-center justify-between gap-2">
             <Text className="font-serif text-[24px] text-text-primary dark:text-text-primary-dark">
               Entry permissions

@@ -8,12 +8,12 @@ import { request } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import { useBrokerConnections } from '@/hooks/useBrokerConnections';
 import { useAccount } from '@/hooks/useAccount';
-import { type, useInk, useIsDark, useReveal } from './style';
+import { type, useInk, useReveal } from './style';
 import { formatMoney } from '../home/format';
 
 export function EquityChart() {
   const ink = useInk();
-  const dark = useIsDark();
+
   const user = useAuthStore((s) => s.user?.userId);
   const connections = useBrokerConnections();
   const active = connections.data?.filter(
@@ -72,7 +72,7 @@ export function EquityChart() {
       undefined,
       days === 1 ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric' },
     );
-  const color = dark ? '#93AFFF' : '#385FF3';
+  const color = ink.accentPrimary;
   return (
     <View style={styles.block}>
       <View style={styles.tabs}>
