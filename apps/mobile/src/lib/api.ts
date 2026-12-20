@@ -213,6 +213,7 @@ export class TradingLockedError extends Error {
 function isTradingRequest(path: string, method: string): boolean {
   if (!TRADING_METHODS.has(method)) return false;
   const normalized = path.startsWith('/') ? path : `/${path}`;
+  if (/^\/api\/v1\/broker\/connections\/[^/]+\/(auto-approve-)?consent(?:[/?]|$)/.test(normalized)) return true;
   return TRADING_PATHS.some((p) => normalized.startsWith(p));
 }
 

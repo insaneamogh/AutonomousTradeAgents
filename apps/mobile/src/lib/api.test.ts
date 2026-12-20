@@ -49,6 +49,11 @@ describe('trading lock state', () => {
     setTradingUnlocked(false);
   });
 
+  it.each(['consent', 'auto-approve-consent'])('blocks broker %s changes while locked', async (setting) => {
+    setTradingUnlocked(false);
+    await expect(request('/api/v1/broker/connections/one/' + setting, { method: 'POST' })).rejects.toThrow(TradingLockedError);
+  });
+
   it('starts locked and reflects setTradingUnlocked', () => {
     expect(isTradingUnlocked()).toBe(false);
     setTradingUnlocked(true);

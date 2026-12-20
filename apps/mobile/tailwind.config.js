@@ -23,9 +23,9 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        'accent-text-dark': '#FFDA82',
+        'accent-text-dark': '#9EFF00',
         'on-accent-dark': '#000000',
-        'accent-text': '#715008',
+        'accent-text': '#365D00',
         'on-accent': '#FFFFFF',
         // ── Surfaces ──────────────────────────────────────────────
         'bg-base':                 '#FAF9F5',
@@ -49,13 +49,13 @@ module.exports = {
         'text-secondary':        '#51515B',
         'text-secondary-dark':   '#C6C6C8',
         'text-tertiary':         '#676773',
-        'text-tertiary-dark':    '#A1A1A6',
+        'text-tertiary-dark':    '#8E8E93',
 
         // ── Accent ────────────────────────────────────────────────
-        'accent-primary':              '#876010',
-        'accent-primary-dark':         '#FFD164',
-        'accent-primary-hover':        '#694504',
-        'accent-primary-hover-dark':   '#FFE2A0',
+        'accent-primary':              '#487400',
+        'accent-primary-dark':         '#9EFF00',
+        'accent-primary-hover':        '#2F5100',
+        'accent-primary-hover-dark':   '#BCFF52',
 
         // ── Bento (Design D) ──────────────────────────────────────
         // Editorial-bento skin: canvas behind everything, tiles for

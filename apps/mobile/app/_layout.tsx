@@ -196,6 +196,7 @@ export default function RootLayout() {
 function RootGate() {
   const status = useAuthStore((s) => s.status);
   const isAuthed = status === 'authenticated';
+  const gateUser = useAuthStore((s) => s.user?.userId);
 
   // Push registration lifecycle. Runs as a hook here so it sits inside the
   // QueryClientProvider + can read the auth store; the hook itself is a
@@ -218,7 +219,7 @@ function RootGate() {
       <DemoSessionHandler onSettled={() => setDemoPending(false)} />
       <DemoSessionBanner />
       <AuthRouteGuard demoPending={demoPending}>
-        <BiometricGate enabled={isAuthed}>
+        <BiometricGate enabled={isAuthed} userId={gateUser}>
           {/* Wide screens get a left rail around the same routes; narrow ones
               render `<Slot />` untouched (the tabs own the navigation). */}
           <AppShell>

@@ -1,201 +1,133 @@
+import { useId } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
-
-import { useAccount } from '@/hooks/useAccount';
-import { usePendingApprovals } from '@/hooks/useApprovals';
-import { useOpenPositions } from '@/hooks/usePositions';
-import { useIsDemoSession } from '@/lib/demoSession';
-
+import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import { MessageCircle } from 'lucide-react-native';
+import { PressScale } from './MotionPrimitives';
 import { GrossResult } from './GrossResult';
-import { useInk, useReveal } from './style';
+import { type, useInk, useIsDark, useReveal } from './style';
 
-export function JournalCover() {
-  const ink = useInk();
-  const isDemo = useIsDemoSession();
-  const sunrise = useReveal('journal', 540);
-
-  const account = useAccount();
-  const positions = useOpenPositions();
-  const approvals = usePendingApprovals();
-
-  const connected = account.data?.status === 'connected' ? account.data : null;
-  const openCount = positions.isError
-    ? undefined
-    : positions.data?.filter((p) => p.status === 'open').length;
-  const pendingCount = approvals.isError ? undefined : approvals.data?.length;
-
-  const isLive = connected ? !connected.isPaper : false;
-  const statusLabel = isDemo
-    ? 'Demo · Paper'
-    : connected
-      ? connected.isPaper
-        ? 'Paper'
-        : 'Live'
-      : account.isLoading
-        ? 'Checking broker…'
-        : 'No broker connected';
-
-  const summary = buildSummary({
-    isDemo,
-    isLive,
-    openCount,
-    pendingCount,
-    loadingPositions: positions.isLoading,
-    loadingApprovals: approvals.isLoading,
-  });
-
-  const pillBg = isLive ? ink.roseSubtle : ink.bgTileInset;
-  const pillText = isLive ? ink.rose : ink.textSecondary;
-
+// One moving sun and two cut-paper ridges, entirely decorative. No price data.
+export function JournalCover({ onChat }: { onChat: () => void }) {
+  const dark = useIsDark(),
+    ink = useInk();
+  const id = 'sky' + useId().replace(/[^a-z0-9]/gi, '');
+  const sunrise = useReveal('journal', 530);
+  const sky = dark ? '#302B48' : '#ECE7FF';
+  const chatFill = dark ? '#FFFFFF20' : '#FFFFFFB8';
+  const far = dark ? '#68588F' : '#B3A4ED';
+  const near = dark ? '#4B4475' : '#8A7BD1';
   return (
-    <View style={[styles.cover, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}>
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <View style={[styles.cover, { backgroundColor: sky }]}>
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Svg width="100%" height="100%" aria-hidden>
+          <Defs>
+            <LinearGradient id={id} x1="20%" x2="100%" y1="80%" y2="10%">
+              <Stop offset="0" stopColor={sky} />
+              <Stop offset="1" stopColor={dark ? '#74475F' : '#FFD7B0'} />
+            </LinearGradient>
+          </Defs>
+          <Rect height="100%" width="100%" fill={`url(#${id})`} />
+        </Svg>
         <Animated.View
           style={[
             styles.sun,
             {
-              opacity: sunrise.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }),
               transform: [
-                { translateY: sunrise.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) },
+                { translateY: sunrise.interpolate({ inputRange: [0, 1], outputRange: [32, 0] }) },
               ],
             },
           ]}
         >
-          <Svg width={60} height={60} viewBox="0 0 82 82" aria-hidden>
+          <Svg width={90} height={90} aria-hidden>
             <Circle
-              cx={41}
-              cy={41}
-              r={39}
-              stroke={ink.accentPrimary}
-              strokeOpacity={0.42}
-              strokeWidth={1}
+              cx={45}
+              cy={45}
+              r={44}
+              stroke={dark ? '#FFD690' : '#CE705D'}
+              opacity={0.45}
               fill="none"
             />
-            <Circle cx={41} cy={41} r={28} fill={ink.accentPrimary} fillOpacity={0.92} />
+            <Circle cx={45} cy={45} r={36} fill={dark ? '#FFC388' : '#F28366'} />
           </Svg>
         </Animated.View>
-      </View>
-
-      <View style={styles.content}>
-        <View style={styles.eyebrowRow}>
-          <Text style={[styles.eyebrow, { color: ink.textSecondary }]}>MORROW</Text>
-          <View
-            style={[
-              styles.statusPill,
-              {
-                backgroundColor: pillBg,
-                borderColor: ink.hairline,
-              },
-            ]}
+        <View style={styles.ridges}>
+          <Svg
+            width="100%"
+            height="100%"
+            viewBox="0 0 520 110"
+            preserveAspectRatio="none"
+            aria-hidden
           >
-            <View
-              style={[styles.statusDot, { backgroundColor: isLive ? ink.rose : ink.textTertiary }]}
-            />
-            <Text style={[styles.statusText, { color: pillText }]}>{statusLabel}</Text>
-          </View>
+            <Path d="M0 110 Q90 105 190 67 T345 55 Q395 82 457 34 T540 11V112H0Z" fill={far} />
+            <Path d="M45 110 Q110 78 213 89 T395 61 Q447 35 521 50V111H45Z" fill={near} />
+            {Array.from({ length: 11 }, (_, i) => (
+              <Path
+                key={i}
+                d={`M65 ${110 + i * 4} Q130 ${82 + i * 4} 220 ${93 + i * 4} T400 ${65 + i * 4} Q447 ${41 + i * 4} 521 ${56 + i * 4}`}
+                fill="none"
+                stroke="#FFFFFF"
+                strokeOpacity={0.22}
+                strokeWidth={0.8}
+              />
+            ))}
+          </Svg>
         </View>
-
-        <Text accessibilityRole="header" style={[styles.heading, { color: ink.textPrimary }]}>
+        <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} aria-hidden>
+          <Defs>
+            <LinearGradient id={id + 'fade'} x1="0%" x2="78%" y1="0%" y2="0%">
+              <Stop offset="0.42" stopColor={sky} />
+              <Stop offset="0.77" stopColor={sky} stopOpacity={0.87} />
+              <Stop offset="1" stopColor={sky} stopOpacity={0} />
+            </LinearGradient>
+          </Defs>
+          <Rect height="100%" width="100%" fill={`url(#${id}fade)`} />
+        </Svg>
+      </View>
+      <View style={styles.caption}>
+        <Text
+          accessibilityRole="header"
+          style={[type.title, styles.heading, { color: ink.textPrimary }]}
+        >
           Journal
         </Text>
-
         <GrossResult />
-
-        <Text style={[styles.summary, { color: ink.textSecondary }]} numberOfLines={2}>
-          {summary}
-        </Text>
+        <PressScale
+          onPress={onChat}
+          accessibilityRole="button"
+          accessibilityLabel="Ask Morrow"
+          containerStyle={styles.chatWrap}
+          style={[styles.chat, { backgroundColor: chatFill }]}
+        >
+          <MessageCircle size={17} color={ink.accentText} />
+          <Text style={[styles.chatText, { color: ink.textPrimary }]}>Ask Morrow</Text>
+        </PressScale>
       </View>
     </View>
   );
-}
-
-function buildSummary({
-  isDemo,
-  isLive,
-  openCount,
-  pendingCount,
-  loadingPositions,
-  loadingApprovals,
-}: {
-  isDemo: boolean;
-  isLive: boolean;
-  openCount: number | undefined;
-  pendingCount: number | undefined;
-  loadingPositions: boolean;
-  loadingApprovals: boolean;
-}): string {
-  const modeWord = isLive ? 'live' : 'paper';
-  if (loadingPositions && loadingApprovals) {
-    return `Checking your ${modeWord} desk and open positions…`;
-  }
-  const openPart =
-    openCount === undefined
-      ? 'Holdings unavailable'
-      : openCount === 0
-        ? `No open ${modeWord} positions`
-        : `Supervising ${openCount} open ${modeWord} position${openCount === 1 ? '' : 's'}`;
-  const pendingPart =
-    pendingCount === undefined
-      ? 'approvals unavailable'
-      : pendingCount === 0
-        ? '0 waiting for approval'
-        : `${pendingCount} waiting for approval`;
-  return isDemo ? `${openPart} · ${pendingPart} (read-only demo)` : `${openPart} · ${pendingPart}`;
 }
 
 const styles = StyleSheet.create({
   cover: {
     overflow: 'hidden',
     borderRadius: 24,
-    borderWidth: 1,
-    minHeight: 168,
-    paddingHorizontal: 22,
-    paddingVertical: 20,
+    minHeight: 146,
+    padding: 22,
     justifyContent: 'center',
+    gap: 7,
   },
-  sun: { position: 'absolute', right: 14, top: 10 },
-  content: { gap: 7, maxWidth: '100%' },
-  eyebrowRow: {
+  chatWrap: { alignSelf: 'flex-start' },
+  chatText: { fontFamily: 'Figtree', fontWeight: '600', fontSize: 15 },
+  chat: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
     gap: 8,
-    paddingRight: 54,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    marginTop: 6,
   },
-  eyebrow: {
-    fontFamily: 'Figtree',
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: '700',
-    letterSpacing: 1.4,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-  },
-  statusDot: { width: 6, height: 6, borderRadius: 3 },
-  statusText: {
-    fontFamily: 'Figtree',
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: '600',
-  },
-  heading: {
-    fontFamily: 'Newsreader',
-    fontSize: 40,
-    lineHeight: 44,
-    letterSpacing: -1.4,
-    paddingTop: 2,
-  },
-  summary: {
-    fontFamily: 'Figtree',
-    fontSize: 13,
-    lineHeight: 19,
-    marginTop: 1,
-  },
+  sun: { position: 'absolute', right: '11%', top: 16 },
+  ridges: { position: 'absolute', width: '65%', right: 0, bottom: 0, height: 110 },
+  caption: { width: '70%', gap: 6 },
+  heading: { fontSize: 40, letterSpacing: -1.6 },
 });

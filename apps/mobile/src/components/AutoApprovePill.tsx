@@ -174,7 +174,7 @@ export function AutoApprovePill({ compact = false, permissions = false }: { comp
             : 'text-text-secondary dark:text-text-secondary-dark',
         )}
       >
-        {busy ? (armed ? 'Turning off…' : 'Arming…') : armed ? 'AUTO' : 'ASK'}
+        {busy ? (armed ? 'Turning off…' : 'Arming…') : armed ? 'AUTO' : 'Manual'}
       </Text>
       {!compact && (
         <Text

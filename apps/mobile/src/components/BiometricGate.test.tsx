@@ -92,6 +92,29 @@ describe('BiometricGate — background/foreground relock is web/native-split', (
     addEventListenerSpy.mockRestore();
   });
 
+  it('can open for viewing without granting permission to trade', async () => {
+    (Platform as { OS: string }).OS = 'ios';
+    useBiometricStore.setState({ unlocked: false, requireOnLaunch: false });
+    const tree = renderGate();
+    await act(async () => { await Promise.resolve(); });
+    expect(useBiometricStore.getState().unlocked).toBe(true);
+    expect(mockHasHardwareAsync).not.toHaveBeenCalled();
+    expect(setTradingUnlocked).toHaveBeenCalledWith(false, expect.any(String));
+    expect(setTradingUnlocked).not.toHaveBeenCalledWith(true);
+    act(() => tree.unmount());
+  });
+
+  it('remembers the launch preference only for that account', () => {
+    const store = useBiometricStore.getState();
+    store.loadPreference('first');
+    store.setRequireOnLaunch(false);
+    store.loadPreference('second');
+    expect(useBiometricStore.getState().requireOnLaunch).toBe(true);
+    store.loadPreference('first');
+    expect(useBiometricStore.getState().requireOnLaunch).toBe(false);
+    store.setRequireOnLaunch(true);
+  });
+
   it('does NOT subscribe to AppState changes on web', async () => {
     (Platform as { OS: string }).OS = 'web';
 

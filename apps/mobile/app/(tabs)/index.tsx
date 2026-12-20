@@ -372,7 +372,7 @@ export default function HomeScreen() {
         <CircuitBreakerBanner onReviewPositions={() => router.push('/positions')} />
 
         <MotionReveal delay={0} duration={240} vertical={6}>
-          <JournalCover />
+          <JournalCover onChat={() => router.push('/chat')} />
         </MotionReveal>
 
         <Columns

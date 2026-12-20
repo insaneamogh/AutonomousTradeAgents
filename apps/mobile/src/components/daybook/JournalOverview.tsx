@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronRight } from 'lucide-react-native';
+import { ArrowUpRight, ChevronRight, Clock3, Layers3, ListChecks } from 'lucide-react-native';
 import { StyleSheet, Text, View } from 'react-native';
 import type { ActivityEntryDto } from '@app/shared-types';
 import { formatRelative } from '@app/ui';
@@ -30,162 +30,140 @@ type JournalOverviewProps = {
   onAgents: () => void;
 };
 
-/**
- * Compact, unboxed, hairline-divided 3-metric Desk strip.
- * Calm editorial rhythm with Fabric-safe spring pressables.
- */
 export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalOverviewProps) {
   const ink = useInk();
   const approvals = usePendingApprovals();
   const positions = useOpenPositions();
   const autonomy = useAutonomy();
-
   const held = positions.isError
     ? undefined
     : positions.data?.filter((position) => position.status === 'open');
   const pending = approvals.isError ? undefined : approvals.data;
   const agent = autonomy.isError ? undefined : autonomy.data;
-
   const nextSweep = agent?.nextSweepAt ? new Date(agent.nextSweepAt) : null;
-  const sweepShort =
+  const sweepText =
     nextSweep && Number.isFinite(nextSweep.getTime())
       ? new Intl.DateTimeFormat(undefined, {
           weekday: 'short',
           hour: 'numeric',
           minute: '2-digit',
+          timeZoneName: 'short',
         }).format(nextSweep)
       : autonomy.isLoading
-        ? 'Loading…'
+        ? 'Loading schedule…'
         : agent
-          ? 'No sweep'
-          : 'Unavailable';
-
-  const autonomyColor =
-    agent?.state === 'running'
-      ? ink.mint
-      : agent?.state === 'blocked'
-        ? ink.rose
-        : ink.textTertiary;
+          ? 'No sweep scheduled'
+          : 'Schedule unavailable';
 
   return (
-    <View
-      accessibilityRole="summary"
-      style={[
-        styles.strip,
-        {
-          borderTopColor: ink.hairline,
-          borderBottomColor: ink.hairline,
-        },
-      ]}
-    >
-      <PressScale
-        accessibilityRole="button"
-        accessibilityLabel={`View pending approvals, ${pending?.length ?? 'unavailable'}`}
-        onPress={onApprovals}
-        haptic="light"
-        containerStyle={styles.cellFlex}
-        style={styles.cell}
+    <View className="gap-3">
+      <Text
+        accessibilityRole="header"
+        className="font-serif text-[25px] text-text-primary dark:text-text-primary-dark"
       >
-        <View style={styles.labelRow}>
-          <Text style={[styles.eyebrow, { color: ink.textTertiary }]}>PENDING</Text>
-          <ArrowUpRight size={13} color={ink.textTertiary} />
-        </View>
-        <Text
-          style={[
-            styles.metric,
-            { color: pending?.length ? ink.accentPrimary : ink.textPrimary },
-          ]}
+        Desk overview
+      </Text>
+      <View style={styles.row}>
+        <PressScale
+          haptic="light"
+          accessibilityRole="button"
+          accessibilityLabel="View pending approvals"
+          onPress={onApprovals}
+          containerStyle={styles.flex}
+          style={[styles.metricTile, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
         >
-          {pending?.length ?? '—'}
-        </Text>
-        <Text style={[styles.hint, { color: ink.textSecondary }]} numberOfLines={1}>
-          {approvals.isLoading
-            ? 'Loading…'
-            : !pending
-              ? 'Unavailable'
-              : pending.length
-                ? pending
-                    .slice(0, 2)
-                    .map((pick) => pick.symbol)
-                    .join(' · ')
-                : '0 waiting'}
-        </Text>
-      </PressScale>
-
-      <View style={[styles.divider, { backgroundColor: ink.hairline }]} />
-
-      <PressScale
-        accessibilityRole="button"
-        accessibilityLabel={`View open positions, ${held?.length ?? 'unavailable'}`}
-        onPress={onPortfolio}
-        haptic="light"
-        containerStyle={styles.cellFlex}
-        style={styles.cell}
-      >
-        <View style={styles.labelRow}>
-          <Text style={[styles.eyebrow, { color: ink.textTertiary }]}>OPEN</Text>
-          <ArrowUpRight size={13} color={ink.textTertiary} />
-        </View>
-        <Text style={[styles.metric, { color: ink.textPrimary }]}>{held?.length ?? '—'}</Text>
-        <Text style={[styles.hint, { color: ink.textSecondary }]} numberOfLines={1}>
-          {positions.isLoading
-            ? 'Loading…'
-            : !held
-              ? 'Unavailable'
-              : held.length
-                ? held
-                    .slice(0, 2)
-                    .map((position) => position.symbol)
-                    .join(' · ')
-                : 'None open'}
-        </Text>
-      </PressScale>
-
-      <View style={[styles.divider, { backgroundColor: ink.hairline }]} />
-
-      <PressScale
-        accessibilityRole="button"
-        accessibilityLabel={`View agent autonomy and sweep schedule, ${agent ? stateLabel[agent.state] : 'unavailable'}`}
-        onPress={onAgents}
-        haptic="light"
-        containerStyle={styles.cellFlex}
-        style={styles.cell}
-      >
-        <View style={styles.labelRow}>
-          <Text style={[styles.eyebrow, { color: ink.textTertiary }]}>AUTONOMY</Text>
-          <ArrowUpRight size={13} color={ink.textTertiary} />
-        </View>
-        <View style={styles.statusRow}>
-          <View style={[styles.statusDot, { backgroundColor: autonomyColor }]} />
-          <Text
-            style={[
-              styles.stateText,
-              {
-                color:
-                  agent?.state === 'blocked'
-                    ? ink.rose
-                    : agent?.state === 'running'
-                      ? ink.mint
-                      : ink.textPrimary,
-              },
-            ]}
-            numberOfLines={1}
-          >
-            {agent ? stateLabel[agent.state] : '—'}
+          <View className="flex-row items-center justify-between gap-1">
+            <ListChecks size={19} color={ink.accentPrimary} />
+            <ArrowUpRight size={15} color={ink.accentPrimary} />
+          </View>
+          <Text className="text-[13px] font-semibold text-text-primary dark:text-text-primary-dark">
+            Pending approvals
           </Text>
-        </View>
-        <Text style={[styles.hint, { color: ink.textSecondary }]} numberOfLines={1}>
-          {sweepShort}
-        </Text>
-      </PressScale>
+          <Text className="font-mono text-[30px] font-semibold leading-[35px] text-text-primary dark:text-text-primary-dark">
+            {pending?.length ?? '—'}
+          </Text>
+          <Text
+            className="text-[12px] text-text-secondary dark:text-text-secondary-dark"
+            numberOfLines={2}
+          >
+            {approvals.isLoading
+              ? 'Loading approvals…'
+              : !pending
+                ? 'Approvals unavailable'
+                : pending.length
+                  ? pending
+                      .slice(0, 2)
+                      .map((pick) => `${pick.symbol} ${pick.side.toLowerCase()}`)
+                      .join(' · ')
+                  : 'No proposals waiting'}
+          </Text>
+        </PressScale>
+        <PressScale
+          haptic="light"
+          accessibilityRole="button"
+          accessibilityLabel="View open positions"
+          onPress={onPortfolio}
+          containerStyle={styles.flex}
+          style={[styles.metricTile, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
+        >
+          <View className="flex-row items-center justify-between gap-1">
+            <Layers3 size={19} color={ink.accentPrimary} />
+            <ArrowUpRight size={15} color={ink.accentPrimary} />
+          </View>
+          <Text className="text-[13px] font-semibold text-text-primary dark:text-text-primary-dark">
+            Open positions
+          </Text>
+          <Text className="font-mono text-[30px] font-semibold leading-[35px] text-text-primary dark:text-text-primary-dark">
+            {held?.length ?? '—'}
+          </Text>
+          <Text
+            className="text-[12px] text-text-secondary dark:text-text-secondary-dark"
+            numberOfLines={2}
+          >
+            {positions.isLoading
+              ? 'Loading holdings…'
+              : !held
+                ? 'Holdings unavailable'
+                : held.length
+                  ? held
+                      .slice(0, 3)
+                      .map((position) => position.symbol)
+                      .join(' · ')
+                  : 'No filled positions'}
+          </Text>
+        </PressScale>
+      </View>
+      <View className="rounded-[22px] border border-hairline bg-bg-tile px-4 dark:border-hairline-dark dark:bg-bg-tile-dark">
+        <PressScale
+          haptic="light"
+          accessibilityRole="button"
+          accessibilityLabel="View agent autonomy and sweep schedule"
+          onPress={onAgents}
+          style={styles.autonomy}
+        >
+          <Clock3 size={19} color={ink.accentPrimary} />
+          <View className="flex-1 gap-0.5">
+            <Text className="text-[14px] font-semibold text-text-primary dark:text-text-primary-dark">
+              {agent ? `Autonomy · ${stateLabel[agent.state]}` : 'Autonomy'}
+            </Text>
+            <Text
+              className="text-[12px] text-text-secondary dark:text-text-secondary-dark"
+              numberOfLines={2}
+            >
+              {agent?.headline ??
+                (autonomy.isLoading ? 'Loading autonomy…' : 'Autonomy unavailable')}
+            </Text>
+            <Text className="text-[12px] text-text-secondary dark:text-text-secondary-dark">
+              {nextSweep ? `Next sweep · ${sweepText}` : sweepText}
+            </Text>
+          </View>
+          <ArrowUpRight size={15} color={ink.accentPrimary} />
+        </PressScale>
+      </View>
     </View>
   );
 }
 
-/**
- * Unboxed hairline-divided list of recent agent activity.
- * Passes valid decision IDs to `/decision/[id]` or falls back to the ledger.
- */
 export function RecentActivity({
   onLedger,
   onDecision,
@@ -227,7 +205,10 @@ export function RecentActivity({
               }
               style={[
                 styles.activityRow,
-                idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ink.hairline },
+                idx > 0 && {
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: ink.hairline,
+                },
               ]}
             >
               <CompanyLogo symbol={entry.symbol} size={34} />
@@ -273,71 +254,16 @@ export function RecentActivity({
 }
 
 const styles = StyleSheet.create({
-  strip: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 14,
-  },
-  cellFlex: {
-    flex: 1,
-    minWidth: 0,
-  },
-  cell: {
-    minHeight: 58,
-    paddingHorizontal: 10,
-    justifyContent: 'center',
-    gap: 3,
-  },
-  divider: {
-    width: StyleSheet.hairlineWidth,
-    marginVertical: 4,
-  },
-  labelRow: {
+  row: { flexDirection: 'row', gap: 12 },
+  flex: { flex: 1 },
+  autonomy: {
+    minHeight: 70,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 4,
+    gap: 12,
+    paddingVertical: 12,
   },
-  eyebrow: {
-    fontFamily: 'Figtree',
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: '600',
-    letterSpacing: 0.6,
-  },
-  metric: {
-    fontFamily: 'Figtree',
-    fontSize: 26,
-    lineHeight: 30,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-    letterSpacing: -0.7,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 30,
-  },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  stateText: {
-    fontFamily: 'Figtree',
-    fontSize: 17,
-    lineHeight: 22,
-    fontWeight: '600',
-    letterSpacing: -0.3,
-  },
-  hint: {
-    fontFamily: 'Figtree',
-    fontSize: 12,
-    lineHeight: 16,
-  },
+  metricTile: { minHeight: 124, flex: 1, padding: 14, gap: 4, borderRadius: 22, borderWidth: 1 },
   activityWrap: { gap: 2 },
   emptyText: {
     fontFamily: 'Figtree',

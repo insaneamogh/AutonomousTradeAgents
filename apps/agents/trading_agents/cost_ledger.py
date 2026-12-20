@@ -348,6 +348,8 @@ def infer_role_from_system_prompt(system: str) -> str:
     role anchor so the slicing stays consistent.
     """
     line = system[:160].lower()
+    if line.startswith("you are morrow, a read-only trading journal assistant"):
+        return "chat"
     if "you are the router" in line:
         return "router"
     if "you are the technical analyst" in line:

@@ -38,6 +38,7 @@ interface Props {
   children: React.ReactNode;
   /** When false, the gate is a passthrough. Wire to "user is authenticated". */
   enabled: boolean;
+  userId?: string;
 }
 
 /** Consecutive failures before we stop auto-prompting. */
@@ -49,13 +50,29 @@ const NO_BIOMETRICS_REASON =
 
 const LOCKED_REASON = 'Unlock with Face ID / Touch ID to approve trades.';
 
-export function BiometricGate({ children, enabled }: Props) {
+export function BiometricGate({ children, enabled, userId }: Props) {
   const unlocked = useBiometricStore((s) => s.unlocked);
   const unlock = useBiometricStore((s) => s.unlock);
   const lock = useBiometricStore((s) => s.lock);
 
   const appState = useRef(AppState.currentState);
   const inFlight = useRef(false);
+  const generation = useRef(0);
+  const invalidatePrompt = useCallback(() => {
+    generation.current += 1;
+  }, []);
+  const firstLaunch = useRef(true);
+  const [preview, setPreview] = useState(false);
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    if (enabled && userId) useBiometricStore.getState().loadPreference(userId);
+    firstLaunch.current = true;
+    return () => {
+      invalidatePrompt();
+      setTradingUnlocked(false, LOCKED_REASON);
+      lock();
+    };
+  }, [enabled, userId, lock, invalidatePrompt]);
   // "Biometrics are unavailable on this device" — read-only mode, not a
   // lock screen. Distinct from "available but not yet passed".
   const [readOnly, setReadOnly] = useState(false);
@@ -65,6 +82,7 @@ export function BiometricGate({ children, enabled }: Props) {
   const prompt = useCallback(async () => {
     if (inFlight.current) return;
     inFlight.current = true;
+    const request = generation.current;
     try {
       // Web has no biometric API — expo-local-authentication reports "no
       // hardware" on every browser. Treating that as a failed enrolment
@@ -84,6 +102,7 @@ export function BiometricGate({ children, enabled }: Props) {
       const hasHardware = await LocalAuthentication.hasHardwareAsync();
       const enrolled = hasHardware ? await LocalAuthentication.isEnrolledAsync() : false;
 
+      if (request !== generation.current) return;
       if (!hasHardware || !enrolled) {
         // Fail CLOSED for anything that moves money; let the rest render so a
         // device with broken enrolment can still be used to watch positions.
@@ -94,14 +113,16 @@ export function BiometricGate({ children, enabled }: Props) {
         return;
       }
 
-      setReadOnly(false);
       const res = await LocalAuthentication.authenticateAsync({
         promptMessage: 'Unlock Morrow',
         cancelLabel: 'Cancel',
         disableDeviceFallback: false,
         requireConfirmation: false,
       });
+      if (request !== generation.current) return;
       if (res.success) {
+        setPreview(false);
+        setReadOnly(false);
         setAttempts(0);
         setLastError(null);
         setTradingUnlocked(true);
@@ -111,6 +132,8 @@ export function BiometricGate({ children, enabled }: Props) {
       // Count every non-success and wait for explicit retry (no auto-loop).
       setLastError(res.warning ?? res.error);
       setAttempts((n) => n + 1);
+    } catch {
+      setLastError('Unable to unlock. Try again.');
     } finally {
       inFlight.current = false;
     }
@@ -130,13 +153,26 @@ export function BiometricGate({ children, enabled }: Props) {
     let cancelled = false;
     void Promise.resolve().then(() => {
       if (!cancelled && (Platform.OS === 'web' || appState.current !== 'background')) {
+        if (
+          Platform.OS !== 'web' &&
+          firstLaunch.current &&
+          !useBiometricStore.getState().requireOnLaunch
+        ) {
+          firstLaunch.current = false;
+          setTradingUnlocked(false, LOCKED_REASON);
+          setReadOnly(false);
+          setPreview(true);
+          unlock();
+          return;
+        }
+        firstLaunch.current = false;
         void prompt();
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [enabled, unlocked, prompt]);
+  }, [enabled, unlocked, prompt, unlock, userId]);
 
   // Background → foreground → re-lock + re-prompt.
   //
@@ -156,17 +192,20 @@ export function BiometricGate({ children, enabled }: Props) {
   useEffect(() => {
     if (Platform.OS === 'web') return;
     function handle(next: AppStateStatus) {
-      const prev = appState.current;
+      const wasBackground = appState.current === 'background';
+      if (next === 'inactive') return;
       appState.current = next;
       if (!enabled) return;
       // Ignore `inactive` transitions triggered by iOS presenting the
       // Face ID / passcode dialog itself — only lock on true backgrounding.
-      if (prev === 'active' && next === 'background') {
+      if (next === 'background') {
+        invalidatePrompt();
+        setPreview(false);
         setTradingUnlocked(false, LOCKED_REASON);
         lock();
       }
       // background → active: re-prompt once, unless a prompt is already open.
-      if (prev === 'background' && next === 'active' && !inFlight.current) {
+      if (wasBackground && next === 'active' && !inFlight.current) {
         setAttempts(0);
         setLastError(null);
         void prompt();
@@ -174,7 +213,7 @@ export function BiometricGate({ children, enabled }: Props) {
     }
     const sub = AppState.addEventListener('change', handle);
     return () => sub.remove();
-  }, [enabled, prompt, lock]);
+  }, [enabled, prompt, lock, invalidatePrompt]);
 
   // The gate being disabled (signed out) must not leave trading unlocked.
   useEffect(() => {
@@ -188,13 +227,27 @@ export function BiometricGate({ children, enabled }: Props) {
   }
 
   if (unlocked) {
-    if (!readOnly) return <>{children}</>;
+    if (!readOnly && !preview) return <>{children}</>;
     // The read-only notice owns the top inset. Measure the remaining
     // navigator area again so screens don't apply it a second time.
     return (
       <View className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
         <SafeAreaView edges={['top']}>
-          <ReadOnlyBanner onRetry={retry} />
+          {preview && !readOnly ? (
+            <View className="flex-row items-center gap-3 bg-bg-tile dark:bg-bg-tile-dark px-4 py-2">
+              <Text className="flex-1 text-text-primary dark:text-text-primary-dark">
+                View only · Trading locked
+              </Text>
+              <Button
+                label="Unlock"
+                variant="secondary"
+                onPress={retry}
+                accessibilityLabel="Unlock trading"
+              />
+            </View>
+          ) : (
+            <ReadOnlyBanner onRetry={retry} />
+          )}
         </SafeAreaView>
         <SafeAreaProvider>{children}</SafeAreaProvider>
       </View>

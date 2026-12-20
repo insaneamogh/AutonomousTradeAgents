@@ -13,7 +13,7 @@ import {
   Sun,
 } from 'lucide-react-native';
 import { useState, type ComponentType } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
@@ -115,14 +115,14 @@ export default function SettingsScreen() {
           </View>
         </MotionReveal>
 
-        {/* Security group */}
-        <MotionReveal delay={200}>
-          <View style={styles.section}>
-            <SectionLabel>Security</SectionLabel>
-            <SecurityCard />
-          </View>
-        </MotionReveal>
-
+        {Platform.OS !== 'web' && (
+          <MotionReveal delay={200}>
+            <View style={styles.section}>
+              <SectionLabel>Security</SectionLabel>
+              <SecurityCard />
+            </View>
+          </MotionReveal>
+        )}
         {/* Account group */}
         <AccountSection />
       </ScrollView>
@@ -291,10 +291,10 @@ function SecurityCard() {
         />
         <View style={styles.rowText}>
           <Text style={[styles.rowTitle, { color: ink.textPrimary }]}>
-            Require Face ID on launch
+            {Platform.OS === 'ios' ? 'Require Face ID or Touch ID on launch' : 'Require biometrics on launch'}
           </Text>
           <Text style={[styles.rowHint, { color: ink.textSecondary }]}>
-            Re-locks when you background the app. Recommended with broker access.
+            When off, Morrow opens in view-only mode. Returning from the background still requires an unlock.
           </Text>
         </View>
         <Toggle
@@ -316,8 +316,7 @@ function SecurityCard() {
             Disable biometric lock?
           </Text>
           <Text style={[styles.rowHint, { color: ink.textSecondary }]}>
-            Anyone who can unlock your phone can view open positions and approve trades. Your
-            refresh token remains encrypted at rest.
+            Anyone using your phone can see your positions. Approving or placing orders still requires an unlock.
           </Text>
           <View style={styles.confirmActions}>
             <PressScale
