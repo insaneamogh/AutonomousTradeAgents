@@ -11,7 +11,7 @@ export function OperationsSpend({ d }: { d: Report }) {
           </StyledText>
           <StyledText strong>
             Model calls today: {s.calls}{' '}
-            {s.callLimit == null ? '(no cap in this mode)' : `of ${s.callLimit}`}
+            {s.callLimit == null ? '· spend limits apply' : `of ${s.callLimit}`}
           </StyledText>
           <StyledText>
             Fallback model calls {count(s.fallbackCalls)} · degraded decisions {s.degradedDecisions}

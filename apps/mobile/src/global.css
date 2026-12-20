@@ -14,7 +14,7 @@
 }
 .dark {
   --canvas: #000000;
-  --focus: #9EFF00;
+  --focus: #A4FF00;
   color-scheme: dark;
 }
 html,

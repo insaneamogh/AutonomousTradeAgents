@@ -417,8 +417,8 @@ function AccountSection() {
                 styles.signOutBtn,
                 signingOut && styles.signOutBusy,
                 {
-                  backgroundColor: ink.bgTileInset,
-                  borderColor: ink.hairline,
+                  backgroundColor: ink.roseSubtle,
+                  borderColor: ink.pulseRed,
                 },
               ]}
             >

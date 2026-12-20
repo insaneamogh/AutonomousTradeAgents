@@ -108,3 +108,13 @@ def test_approval_check_without_provider(client, monkeypatch):
     assert response.status_code == 200
     assert "BUY 3 ABC" in response.json()["answer"]
     pending.assert_awaited_once_with("alice")
+
+
+def test_model_cannot_create_preview(client, monkeypatch):
+    monkeypatch.setattr(chat, "_snapshot", AsyncMock(return_value={}))
+    complete = AsyncMock(
+        return_value=SimpleNamespace(text='{"answer":"test","preview":{"token":"untrusted"}}')
+    )
+    monkeypatch.setattr(chat, "LLM", lambda: SimpleNamespace(mock=False, complete=complete))
+    response = client.post("/chat", json={"question": "Tell me about my trades"})
+    assert response.json() == {"answer": "test"}

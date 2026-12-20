@@ -42,7 +42,8 @@ async def agent_activity(user_id: str) -> dict:
             GROUP BY model ORDER BY latest DESC
         """)
         calls = await rows("""
-            SELECT l.model, l.called_at AS at, d.id, d.symbol, d.final_action AS action,
+            SELECT l.model, l.role, l.cost_usd AS cost, l.input_tokens AS inputs,
+                   l.output_tokens AS outputs, l.called_at AS at, d.id, d.symbol, d.final_action AS action,
                    d.fill_qty AS qty, d.fill_avg_price AS price, d.risk_veto_rule AS rule,
                    d.closed_at AS closed, d.realized_pnl AS pnl
             FROM llm_calls l LEFT JOIN agent_decisions d

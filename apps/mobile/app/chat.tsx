@@ -15,7 +15,10 @@ import { ArrowLeft, ArrowUp, ArrowUpRight, MessageCircle, Plus } from 'lucide-re
 import { PressScale } from '@/components/daybook/MotionPrimitives';
 import { type, useInk } from '@/components/daybook/style';
 import { MotionReveal } from '@/components/MotionReveal';
-import { ApiError, request } from '@/lib/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { QK } from '@/lib/queryClient';
+import { invalidateDecisionFeeds } from '@/hooks/useDecisions';
+import { ApiError, request, TradingLockedError } from '@/lib/api';
 import { useIsDemoSession } from '@/lib/demoSession';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -31,7 +34,8 @@ const prompts = [
   'Explain my latest decision.',
   'Walk me through my recent exits.',
 ];
-type Reply = { answer: string; destination?: keyof typeof links | null };
+type Preview = { token: string; title: string; detail: string; expires_at: string };
+type Reply = { preview?: Preview; answer: string; destination?: keyof typeof links | null };
 type Turn = Reply & { question: string };
 
 export default function Chat() {
@@ -61,19 +65,91 @@ function Conversation() {
     };
   }, []);
   const [turns, setTurns] = useState<Turn[]>([]);
+  const cache = useQueryClient();
+  const [submitting, setSubmitting] = useState(false);
   const [draft, setDraft] = useState('');
   const [waiting, setWaiting] = useState('');
   const [error, setError] = useState('');
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const flight = useRef<AbortController | null>(null);
   useEffect(() => () => flight.current?.abort(), []);
+  const pending = turns[turns.length - 1]?.preview;
+  useEffect(() => {
+    if (!pending || submitting) return;
+    const timer = setTimeout(
+      () => {
+        setTurns((prev) =>
+          prev.map((t) =>
+            t.preview?.token === pending.token
+              ? {
+                  ...t,
+                  preview: undefined,
+                  answer: 'Preview expired. Request another preview to continue.',
+                }
+              : t,
+          ),
+        );
+      },
+      Math.max(0, Date.parse(pending.expires_at) - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [pending, submitting]);
   const primary = { color: ink.textPrimary };
   const secondary = { color: ink.textSecondary };
   const tile = { backgroundColor: ink.bgTile, borderColor: ink.hairline };
 
+  async function decide(preview: Preview, confirm: boolean) {
+    if (flight.current || demo || Date.now() >= Date.parse(preview.expires_at)) return;
+    const controller = new AbortController();
+    flight.current = controller;
+    setSubmitting(true);
+    setError('');
+    const timer = setTimeout(() => controller.abort(), 45000);
+    let result = '';
+    try {
+      const response = await request<Reply>('/api/v1/chat/confirm', {
+        method: 'POST',
+        body: { token: preview.token, confirm },
+        signal: controller.signal,
+      });
+      result = response.answer;
+    } catch (e) {
+      if (e instanceof TradingLockedError) {
+        setError('Unlock trading to confirm this action.');
+        return;
+      }
+      result =
+        e instanceof ApiError && e.status === 409
+          ? 'This action is unavailable or has changed. Check the ledger before requesting another preview.'
+          : confirm
+            ? 'Couldn’t verify the result. Check the ledger before trying again.'
+            : 'Cancellation unverified. The preview expires automatically.';
+    } finally {
+      clearTimeout(timer);
+      flight.current = null;
+      setSubmitting(false);
+      if (confirm) {
+        invalidateDecisionFeeds(cache);
+        for (const queryKey of [QK.account, QK.pendingApprovals, ['positions']])
+          void cache.invalidateQueries({ queryKey });
+      }
+    }
+    setTurns((prev) =>
+      prev.map((t) =>
+        t.preview?.token === preview.token
+          ? {
+              ...t,
+              preview: undefined,
+              answer: result,
+              destination: confirm ? 'approvals' : undefined,
+            }
+          : t,
+      ),
+    );
+  }
   async function send(input: string) {
     const question = input.trim();
-    if (!question || flight.current || demo) return;
+    if (!question || flight.current || demo || pending) return;
     setError('');
     setDraft('');
     const command = question
@@ -101,6 +177,7 @@ function Conversation() {
       });
       if (!reply.answer?.trim()) throw new Error('empty');
       setTurns((prev) => [...prev, { question, ...reply }]);
+      void cache.invalidateQueries({ queryKey: ['agent-activity'] });
     } catch (err) {
       setDraft(question);
       const status = err instanceof ApiError ? err.status : 0;
@@ -147,7 +224,7 @@ function Conversation() {
           <PressScale
             accessibilityRole="button"
             accessibilityLabel="New conversation"
-            disabled={!!waiting}
+            disabled={!!waiting || submitting || !!pending}
             style={s.icon}
             onPress={() => {
               setTurns([]);
@@ -173,7 +250,7 @@ function Conversation() {
                 <Text style={[type.body, secondary]}>
                   {demo
                     ? 'Sign in with your own account to use chat.'
-                    : 'Ask about your positions and decisions, or type “Open portfolio” to go there directly.'}
+                    : 'Ask about a trade, or type “Approve NVDA”, “Decline NVDA” or “Close NVDA”. You review each paper action before it runs.'}
                 </Text>
                 {!demo &&
                   prompts.map((q) => (
@@ -190,7 +267,7 @@ function Conversation() {
               </View>
             </MotionReveal>
           )}
-          {turns.map(({ question, answer, destination }, i) => (
+          {turns.map(({ question, answer, destination, preview }, i) => (
             <View key={i} style={s.turn}>
               {questionBubble(question)}
               <MotionReveal duration={180} vertical={4}>
@@ -199,6 +276,42 @@ function Conversation() {
                   <Text selectable accessibilityLiveRegion="polite" style={[type.body, primary]}>
                     {answer}
                   </Text>
+                  {preview && (
+                    <View
+                      style={[
+                        s.confirmCard,
+                        { backgroundColor: ink.gainSubtle, borderColor: ink.mintSubtle },
+                      ]}
+                    >
+                      <Text style={[type.label, { color: ink.gain }]}>Alpaca · Paper</Text>
+                      <Text style={[type.title, primary]}>{preview.title}</Text>
+                      <Text style={[type.body, primary]}>{preview.detail}</Text>
+                      <Text style={[type.label, secondary]}>
+                        Expires {new Date(preview.expires_at).toLocaleTimeString()}
+                      </Text>
+                      <PressScale
+                        accessibilityRole="button"
+                        accessibilityLabel={'Confirm paper action: ' + preview.title}
+                        disabled={submitting || !!waiting || demo}
+                        haptic="medium"
+                        onPress={() => void decide(preview, true)}
+                        style={[type.button, { backgroundColor: ink.volt }]}
+                      >
+                        <Text style={[type.body, s.author, { color: ink.onVolt }]}>
+                          {submitting ? 'Checking…' : 'Confirm paper action'}
+                        </Text>
+                      </PressScale>
+                      <PressScale
+                        accessibilityRole="button"
+                        accessibilityLabel="Cancel action"
+                        disabled={submitting || !!waiting}
+                        onPress={() => void decide(preview, false)}
+                        style={[type.button, { backgroundColor: ink.mintSubtle }]}
+                      >
+                        <Text style={[type.body, primary]}>Cancel</Text>
+                      </PressScale>
+                    </View>
+                  )}
                   {destination && Object.hasOwn(links, destination) && (
                     <PressScale
                       accessibilityRole="button"
@@ -234,14 +347,14 @@ function Conversation() {
           <View style={[s.composer, tile]}>
             <TextInput
               accessibilityLabel="Message Morrow"
-              placeholder="Ask Morrow…"
+              placeholder={pending ? 'Confirm or cancel above' : 'Ask Morrow…'}
               placeholderTextColor={ink.textTertiary}
               value={draft}
               onChangeText={setDraft}
               multiline
               numberOfLines={1}
               maxLength={800}
-              editable={!waiting && !demo}
+              editable={!waiting && !demo && !submitting && !pending}
               blurOnSubmit={Platform.OS === 'web'}
               submitBehavior="submit"
               onSubmitEditing={() => void send(draft)}
@@ -251,7 +364,7 @@ function Conversation() {
             <PressScale
               accessibilityRole="button"
               accessibilityLabel="Send message"
-              disabled={!draft.trim() || !!waiting || demo}
+              disabled={!draft.trim() || !!waiting || demo || submitting}
               onPress={() => void send(draft)}
               style={[
                 s.icon,
@@ -262,7 +375,7 @@ function Conversation() {
             </PressScale>
           </View>
           <Text style={[s.note, secondary]}>
-            Read only · AI replies use your model budget. Never share login codes.
+            Paper only · AI replies use your model budget. Never share login codes.
           </Text>
         </View>
       </KeyboardAvoidingView>
@@ -271,6 +384,7 @@ function Conversation() {
 }
 
 const s = StyleSheet.create({
+  confirmCard: { alignSelf: 'stretch', gap: 10, padding: 18, borderRadius: 24, borderWidth: 1 },
   fill: { flex: 1 },
   page: { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center' },
   header: {

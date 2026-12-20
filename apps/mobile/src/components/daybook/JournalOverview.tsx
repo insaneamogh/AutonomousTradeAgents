@@ -70,16 +70,21 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
           accessibilityLabel="View pending approvals"
           onPress={onApprovals}
           containerStyle={styles.flex}
-          style={[styles.metricTile, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
+          style={[
+            styles.metricTile,
+            { backgroundColor: ink.gainSubtle, borderColor: ink.mintSubtle },
+          ]}
         >
           <View className="flex-row items-center justify-between gap-1">
             <ListChecks size={19} color={ink.accentPrimary} />
-            <ArrowUpRight size={15} color={ink.accentPrimary} />
+            <View style={[styles.pill, { backgroundColor: ink.mintSubtle }]}>
+              <ArrowUpRight size={15} color={ink.accentPrimary} />
+            </View>
           </View>
           <Text className="text-[13px] font-semibold text-text-primary dark:text-text-primary-dark">
             Pending approvals
           </Text>
-          <Text className="font-mono text-[30px] font-semibold leading-[35px] text-text-primary dark:text-text-primary-dark">
+          <Text className="font-mono text-[30px] font-semibold leading-[35px] text-gain dark:text-gain-dark">
             {pending?.length ?? '—'}
           </Text>
           <Text
@@ -104,16 +109,21 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
           accessibilityLabel="View open positions"
           onPress={onPortfolio}
           containerStyle={styles.flex}
-          style={[styles.metricTile, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
+          style={[
+            styles.metricTile,
+            { backgroundColor: ink.gainSubtle, borderColor: ink.mintSubtle },
+          ]}
         >
           <View className="flex-row items-center justify-between gap-1">
             <Layers3 size={19} color={ink.accentPrimary} />
-            <ArrowUpRight size={15} color={ink.accentPrimary} />
+            <View style={[styles.pill, { backgroundColor: ink.mintSubtle }]}>
+              <ArrowUpRight size={15} color={ink.accentPrimary} />
+            </View>
           </View>
           <Text className="text-[13px] font-semibold text-text-primary dark:text-text-primary-dark">
             Open positions
           </Text>
-          <Text className="font-mono text-[30px] font-semibold leading-[35px] text-text-primary dark:text-text-primary-dark">
+          <Text className="font-mono text-[30px] font-semibold leading-[35px] text-gain dark:text-gain-dark">
             {held?.length ?? '—'}
           </Text>
           <Text
@@ -133,7 +143,7 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
           </Text>
         </PressScale>
       </View>
-      <View className="rounded-[22px] border border-hairline bg-bg-tile px-4 dark:border-hairline-dark dark:bg-bg-tile-dark">
+      <View className="rounded-[22px] border border-mint-subtle bg-gain-subtle px-4 dark:border-mint-subtle-dark dark:bg-gain-subtle-dark">
         <PressScale
           haptic="light"
           accessibilityRole="button"
@@ -157,7 +167,9 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
               {nextSweep ? `Next sweep · ${sweepText}` : sweepText}
             </Text>
           </View>
-          <ArrowUpRight size={15} color={ink.accentPrimary} />
+          <View style={[styles.pill, { backgroundColor: ink.mintSubtle }]}>
+            <ArrowUpRight size={15} color={ink.accentPrimary} />
+          </View>
         </PressScale>
       </View>
     </View>
@@ -263,6 +275,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 12,
   },
+  pill: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   metricTile: { minHeight: 124, flex: 1, padding: 14, gap: 4, borderRadius: 22, borderWidth: 1 },
   activityWrap: { gap: 2 },
   emptyText: {

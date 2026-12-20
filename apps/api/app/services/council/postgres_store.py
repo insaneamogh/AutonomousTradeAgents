@@ -280,6 +280,7 @@ class PostgresStore:
                     AgentDecision.proposal["id"].astext == proposal_id,
                     AgentDecision.user_response.is_(None),
                 )
+                .with_for_update()
                 .limit(1)
             )
             row = (await session.execute(stmt)).scalar_one_or_none()

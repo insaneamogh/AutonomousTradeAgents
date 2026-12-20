@@ -22,9 +22,9 @@ describe('cn', () => {
 describe('color', () => {
   it('resolves a palette token for the given theme', () => {
     expect(color('light', 'accentPrimary')).toBe('#487400');
-    expect(color('dark', 'accentPrimary')).toBe('#9EFF00');
+    expect(color('dark', 'accentPrimary')).toBe('#A4FF00');
     expect(color('light', 'accentText')).toBe('#365D00');
-    expect(color('dark', 'accentText')).toBe('#9EFF00');
+    expect(color('dark', 'accentText')).toBe('#A4FF00');
   });
 });
 

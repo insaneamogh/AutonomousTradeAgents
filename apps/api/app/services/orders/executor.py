@@ -116,6 +116,7 @@ async def execute_proposal(
     risk_caps: RiskCaps | None = None,
     exit_mode: str = "agent",
     auto_approval_connection_id: str | None = None,
+    paper_confirmation: tuple[str, ApprovalProposalDto] | None = None,
 ) -> ExecuteResponse:
     """Resolve → re-risk → place → persist. Idempotent on ``proposal_id``.
 
@@ -150,6 +151,16 @@ async def execute_proposal(
             proposal.id, "unverified_proposal_provenance",
             "Run a fresh council decision with verified market data and a connected account.",
         )
+
+    if paper_confirmation is not None:
+        connection_id, expected = paper_confirmation
+        if (
+            account.broker != "alpaca" or not account.is_paper
+            or account.connection_id != connection_id or proposal != expected
+            or trading_mode() != "paper" or (await live_trading_state()).enabled
+        ):
+            return refusal(proposal.id, "paper_confirmation_changed",
+                           "The proposal or paper account changed. Request a new preview.")
 
     # Applies equally to manual and automatic entry approvals. Protective exits
     # and short covers use separate paths and must remain available.

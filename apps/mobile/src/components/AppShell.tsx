@@ -172,7 +172,7 @@ function Rail({ pathname }: { pathname: string }) {
           icon={dark ? Sun : Moon}
           onPress={() => setTheme(dark ? 'light' : 'dark')}
         />
-        <RailButton label="Sign out" icon={LogOut} onPress={() => void signOut()} />
+        <RailButton destructive label="Sign out" icon={LogOut} onPress={() => void signOut()} />
         <Text
           numberOfLines={1}
           accessibilityLabel={`Signed in as ${email}`}
@@ -186,10 +186,12 @@ function Rail({ pathname }: { pathname: string }) {
 }
 
 function RailButton({
+  destructive = false,
   label,
   icon: Icon,
   onPress,
 }: {
+  destructive?:boolean;
   label: string;
   icon: LucideIcon;
   onPress: () => void;
@@ -209,8 +211,8 @@ function RailButton({
         hovered && { backgroundColor: ink.bgSurfaceMuted },
       ]}
     >
-      <Icon size={20} color={ink.textSecondary} />
-      <Text style={[styles.action, { color: ink.textSecondary }]}>{label}</Text>
+      <Icon size={20} color={destructive ? ink.rose : ink.textSecondary} />
+      <Text style={[styles.action, { color: destructive ? ink.rose : ink.textSecondary }]}>{label}</Text>
     </Pressable>
   );
 }

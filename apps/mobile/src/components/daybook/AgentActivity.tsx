@@ -1,3 +1,4 @@
+import { Contour } from './Contour';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Activity, ArrowUpRight, Cpu, History, TrendingUp } from 'lucide-react-native';
@@ -20,6 +21,10 @@ interface Grade {
   pnl: number | null;
 }
 interface Call {
+  role?: string;
+  cost?: number;
+  inputs?: number;
+  outputs?: number;
   model: string;
   at: string;
   id: string | null;
@@ -140,7 +145,7 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
             {data.grades.map((g, i) => {
               const gradeTone =
                 g.grade === 'good'
-                  ? { label: 'Good call', fg: ink.mint, bg: ink.mintSubtle }
+                  ? { label: 'Good call', fg: ink.gain, bg: ink.mintSubtle }
                   : g.grade === 'bad'
                     ? { label: 'Bad call', fg: ink.rose, bg: ink.roseSubtle }
                     : { label: 'Skipped', fg: ink.textSecondary, bg: ink.bgTileInset };
@@ -204,7 +209,7 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
       role: 'Strategy scanner',
       count: data.scanned,
       detail: 'Evaluated against market rules',
-      color: ink.textPrimary,
+      color: ink.mint,
     },
     {
       role: 'Risk checks',
@@ -216,7 +221,7 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
       role: 'Execution',
       count: data.filled,
       detail: 'Decisions with at least one fill',
-      color: ink.textPrimary,
+      color: ink.gain,
     },
   ];
 
@@ -225,17 +230,18 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
   const totalCalls = data.models.reduce((sum, m) => sum + m.calls, 0);
   const totalCost = data.models.reduce((sum, m) => sum + Number(m.cost), 0);
   const linkedCalls = data.calls.filter((c) => c.id && c.symbol);
-  const unlinkedCount = data.calls.filter((c) => !c.id).length;
+  const unlinked = data.calls.filter((c) => !c.id);
 
   return (
     <View style={styles.group}>
       {/* Primary overview — open by default */}
-      <View style={[styles.card, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}>
+      <View style={[styles.card, { backgroundColor: ink.gainSubtle, borderColor: ink.mintSubtle }]}>
+        <Contour tone={ink.mint} />
         <View style={styles.overviewHeader}>
           <IconSquircle
             icon={Activity}
-            color={ink.textPrimary}
-            bg={ink.bgTileInset}
+            color={ink.accentPrimary}
+            bg={ink.mintSubtle}
             borderColor={ink.hairline}
             size={42}
             iconSize={20}
@@ -249,7 +255,7 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
               Last 30 days · rule-based pipeline
             </Text>
           </View>
-          <Text style={[styles.heroCount, { color: ink.textPrimary }]}>
+          <Text style={[styles.heroCount, { color: ink.gain }]}>
             {data.scanned.toLocaleString()}
           </Text>
         </View>
@@ -271,7 +277,7 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
                 <AnimatedBar
                   pct={pct}
                   color={s.color}
-                  trackColor={ink.bgTileInset}
+                  trackColor={ink.mintSubtle}
                   height={8}
                   delay={i * 120}
                 />
@@ -282,7 +288,7 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
         </View>
 
         <View style={[styles.footerRow, { borderTopColor: ink.hairline }]}>
-          <Text style={[styles.footnote, styles.footerNote, { color: ink.textTertiary }]}>
+          <Text style={[styles.footnote, styles.footerNote, { color: ink.textSecondary }]}>
             Models may flag event risk, never place orders on their own.
           </Text>
           <PressScale
@@ -296,19 +302,20 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
             style={[
               styles.inlineAction,
               {
-                backgroundColor: ink.bgTileInset,
+                backgroundColor: ink.mintSubtle,
                 borderColor: ink.hairline,
               },
             ]}
           >
             <Text style={[styles.inlineActionText, { color: ink.textPrimary }]}>Ledger</Text>
-            <ArrowUpRight size={14} color={ink.textPrimary} />
+            <ArrowUpRight size={14} color={ink.accentPrimary} />
           </PressScale>
         </View>
       </View>
 
       {/* Collapsible: Alpaca paper exits */}
       <AccordionCard
+        olive
         icon={TrendingUp}
         title="Alpaca paper exits"
         summary={
@@ -364,11 +371,12 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
 
       {/* Collapsible: Model usage & spend */}
       <AccordionCard
+        olive
         icon={Cpu}
         title="Model usage & spend"
         summary={
           totalCalls > 0
-            ? `${totalCalls.toLocaleString()} calls · last 30 days`
+            ? `${totalCalls.toLocaleString()} ${totalCalls === 1 ? 'call' : 'calls'} · last 30 days`
             : 'No model calls recorded yet'
         }
         badge={totalCalls > 0 ? `$${totalCost.toFixed(4)}` : '—'}
@@ -402,14 +410,14 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
                   {x.calls.toLocaleString()} logged · {x.inputs.toLocaleString()} in ·{' '}
                   {x.outputs.toLocaleString()} out
                 </Text>
-                <Text style={[styles.footnote, { color: ink.textTertiary }]}>
+                <Text style={[styles.footnote, { color: ink.textSecondary }]}>
                   Last run {stamp(x.latest)}
                 </Text>
               </View>
             ))}
           </View>
         )}
-        <Text style={[styles.footnote, { color: ink.textTertiary }]}>
+        <Text style={[styles.footnote, { color: ink.textSecondary }]}>
           Estimates use logged tokens. Free allowances, credits, and other apps can change your
           provider bill.
         </Text>
@@ -417,20 +425,16 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
 
       {/* Collapsible: Recent model checks */}
       <AccordionCard
+        olive
         icon={History}
         title="Recent model checks"
-        summary={
-          linkedCalls.length > 0
-            ? `${linkedCalls.length} linked ${linkedCalls.length === 1 ? 'decision' : 'decisions'}`
-            : 'No decisions linked to latest calls'
-        }
-        badge={String(linkedCalls.length)}
+        summary={`${linkedCalls.length} linked to decisions · ${unlinked.length} other calls`}
+        badge={String(data.calls.length)}
       >
-        {linkedCalls.length === 0 ? (
-          <Text style={[styles.caption, { color: ink.textSecondary }]}>
-            No decisions linked to the latest calls.
-          </Text>
-        ) : (
+        {!data.calls.length && (
+          <Text style={[styles.caption, { color: ink.textSecondary }]}>No recent calls.</Text>
+        )}
+        {linkedCalls.length > 0 && (
           <View style={styles.list}>
             {linkedCalls.map((c, i) => (
               <PressScale
@@ -460,23 +464,38 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
                         : 'No recorded fill'}{' '}
                     · {stamp(c.at)}
                   </Text>
-                  <Text style={[styles.footnote, { color: ink.textTertiary }]}>
+                  <Text style={[styles.footnote, { color: ink.textSecondary }]}>
                     {c.model}
                     {c.pnl != null
                       ? ` · Closed ${signedMoney(c.pnl, currencyOf(c.symbol ?? ''), 2)}`
                       : ''}
                   </Text>
                 </View>
-                <ArrowUpRight size={15} color={ink.textTertiary} />
+                <ArrowUpRight size={15} color={ink.textSecondary} />
               </PressScale>
             ))}
           </View>
         )}
-        {unlinkedCount > 0 && (
-          <Text style={[styles.footnote, { color: ink.textTertiary }]}>
-            {unlinkedCount} of the latest {data.calls.length} calls have no linked decision.
-          </Text>
-        )}
+        {unlinked.map((call, i) => (
+          <View key={call.at + i} style={styles.modelRow}>
+            <View style={styles.stageTop}>
+              <Text style={[styles.bodyStrong, { color: ink.textPrimary }]}>
+                {call.role === 'chat' ? 'Ask Morrow' : call.role || 'Model call'}
+              </Text>
+              <Text style={[styles.tabularStrong, { color: ink.gain }]}>
+                {call.cost != null ? '$' + Number(call.cost).toFixed(6) : ''}
+              </Text>
+            </View>
+            <Text style={[styles.caption, { color: ink.textSecondary }]}>
+              {call.model} · {stamp(call.at)}
+            </Text>
+            {call.inputs != null && (
+              <Text style={[styles.caption, { color: ink.textSecondary }]}>
+                {call.inputs.toLocaleString()} in · {call.outputs?.toLocaleString()} out
+              </Text>
+            )}
+          </View>
+        ))}
       </AccordionCard>
     </View>
   );
@@ -485,6 +504,7 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
 const styles = StyleSheet.create({
   group: { gap: 14 },
   card: {
+    overflow: 'hidden',
     borderRadius: 24,
     borderWidth: 1,
     padding: 20,

@@ -205,7 +205,8 @@ export function Learning() {
             : 'No paper exits in the last seven days'}
         </Text>
         <Text style={[styles.copy, styles.tabular, { color: ink.textSecondary }]}>
-          Last 7 days · {w.good} good calls · {w.bad} bad calls
+          Last 7 days · <Text style={{ color: ink.gain }}>{w.good} good calls</Text> ·{' '}
+          <Text style={{ color: ink.rose }}>{w.bad} bad calls</Text>
         </Text>
         {patterns.map((p) => (
           <Text key={p.tag} style={[styles.heading, styles.tabular, { color: ink.textPrimary }]}>
@@ -305,7 +306,8 @@ export function Learning() {
               const isBad = v === 'bad';
               const Icon = isGood ? Check : isBad ? X : ChevronsRight;
               const label = isGood ? 'Right to pass' : isBad ? 'Wrong to pass' : 'Skip';
-              const color = isGood ? ink.mint : isBad ? ink.rose : ink.textSecondary;
+              const color = isGood || isBad ? ink.onVolt : ink.textSecondary;
+              const fill = isGood ? ink.volt : isBad ? ink.pulseRed : ink.bgTileInset;
               return (
                 <PressScale
                   key={v}
@@ -318,7 +320,7 @@ export function Learning() {
                   style={[
                     styles.action,
                     grade.isPending && styles.actionDisabled,
-                    { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
+                    { backgroundColor: fill, borderColor: fill },
                   ]}
                   onPress={() => grade.mutate({ id: g.id, grade: v })}
                 >
@@ -349,7 +351,7 @@ export function Learning() {
           <TileLabel>Personal notes · most recent 25</TileLabel>
           {memory.map((m, i) => {
             const gradeColor =
-              m.grade === 'good' ? ink.mint : m.grade === 'bad' ? ink.rose : ink.textSecondary;
+              m.grade === 'good' ? ink.gain : m.grade === 'bad' ? ink.rose : ink.textSecondary;
             return (
               <Pressable
                 key={m.id}

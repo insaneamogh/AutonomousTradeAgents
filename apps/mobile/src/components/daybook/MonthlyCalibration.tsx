@@ -34,7 +34,7 @@ function AgreementRing({ agreement }: { agreement: number | null }) {
             cy={42}
             r={RADIUS}
             fill="none"
-            stroke="#FFF"
+            stroke="#A4FF00"
             strokeWidth={6}
             strokeLinecap="round"
             strokeDasharray={CIRCUMFERENCE}
@@ -62,10 +62,10 @@ export function MonthlyCalibration({ months }: { months: ScorecardMonth[] }) {
     <View className="gap-3">
       <Tile className="gap-4 overflow-hidden">
         <Paper />
-        <View className="absolute inset-0 bg-[#153844]/90" pointerEvents="none" />
+        <View className="absolute inset-0 bg-gain-subtle-dark" pointerEvents="none" />
         <View className="flex-row justify-between gap-3">
           <Text className="font-sans text-[14px] font-medium text-white">Monthly agreement</Text>
-          <Text className="rounded-full bg-black/20 px-3 py-1 text-[12px] text-white">
+          <Text className="rounded-full bg-mint-subtle-dark px-3 py-1 text-[12px] text-white">
             {monthLabel(month.month, 'long')}
           </Text>
         </View>

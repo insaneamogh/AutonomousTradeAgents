@@ -177,6 +177,7 @@ export function authErrorMessage(err: unknown, fallback: string): string {
 
 /** Paths that move money. Matched as prefixes against the request path. */
 const TRADING_PATHS = [
+  '/api/v1/chat/confirm',
   '/api/v1/approvals/',
   '/api/v1/orders/execute',
   '/api/v1/positions/',

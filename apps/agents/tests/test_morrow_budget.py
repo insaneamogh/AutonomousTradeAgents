@@ -22,6 +22,8 @@ async def test_disabled_spend(monkeypatch, limit):
 
 
 def test_hosted_no_keys(monkeypatch):
+    for name in ("ANTHROPIC_API_KEY","GEMINI_API_KEY","OPENAI_API_KEY","GLM_API_KEY","ZAI_API_KEY","JEV_API_KEY","GOOGLE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("RAILWAY_PROJECT_ID", "test")
     monkeypatch.setenv("AGENTS_REQUIRE_REAL_LLM", "1")
     monkeypatch.setenv("MORROW_MODE", "demo")
@@ -96,7 +98,7 @@ async def test_concurrent_budget(monkeypatch):
 
 
 @pytest.mark.parametrize("raw, mode, expected", [
-    (None, "hybrid", 5), ("", "hybrid", 5), (None, "research", None),
+    (None, "hybrid", None), ("", "hybrid", None), (None, "research", None),
     ("2", "hybrid", 2), ("2", "research", 2), ("0", "hybrid", 0),
     ("-3", "hybrid", 0), ("abc", "hybrid", 0), ("abc", "research", 0), ("2.5", "hybrid", 0),
 ])
@@ -135,7 +137,7 @@ class _Session:
 
 
 @pytest.mark.asyncio
-async def test_call_cap_blocks_the_sixth_hybrid_call(monkeypatch):
+async def test_default_allows_sixth_call_but_explicit_caps_still_apply(monkeypatch):
     import engine.db
 
     store = {"rows": 0}
@@ -148,11 +150,8 @@ async def test_call_cap_blocks_the_sixth_hybrid_call(monkeypatch):
     try:
         for _ in range(5):
             await budget.reserve(Model.HAIKU, {}, 200)
-        with pytest.raises(budget.BudgetBlocked, match="cap of 5"):
-            await budget.reserve(Model.HAIKU, {}, 200)
-        # Research mode is uncapped unless the variable is set explicitly.
-        monkeypatch.setattr(budget, "council_mode", lambda: "research")
         await budget.reserve(Model.HAIKU, {}, 200)
+        assert store["rows"] == 6
         monkeypatch.setenv("MAX_DAILY_LLM_CALLS", "6")
         with pytest.raises(budget.BudgetBlocked):
             await budget.reserve(Model.HAIKU, {}, 200)

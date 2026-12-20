@@ -15,7 +15,7 @@ def hosted() -> bool:
 
 def daily_limit() -> Decimal:
     try:
-        limit = Decimal(os.getenv("MAX_DAILY_LLM_SPEND_USD", "3").strip())
+        limit = Decimal(os.getenv("MAX_DAILY_LLM_SPEND_USD", "1").strip())
         if limit.is_finite() and limit > 0:
             return limit
     except InvalidOperation:
@@ -24,11 +24,10 @@ def daily_limit() -> Decimal:
 
 
 def daily_call_cap(mode: str) -> int | None:
-    """Hard cap on model calls per day. Hybrid defaults to 5; research has none
-    unless set. A malformed or negative value means no calls."""
+    """Optional call-count override. Both modes default to dollar budgets only. A malformed or negative value means no calls."""
     raw = os.getenv("MAX_DAILY_LLM_CALLS", "").strip()
     if not raw:
-        return 5 if mode == "hybrid" else None
+        return None
     try:
         return max(int(raw), 0)
     except ValueError:

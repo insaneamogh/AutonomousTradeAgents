@@ -54,6 +54,11 @@ describe('trading lock state', () => {
     await expect(request('/api/v1/broker/connections/one/' + setting, { method: 'POST' })).rejects.toThrow(TradingLockedError);
   });
 
+  it('requires an unlock before confirming a chat trade', async () => {
+    setTradingUnlocked(false);
+    await expect(request('/api/v1/chat/confirm', {method:'POST'})).rejects.toThrow(TradingLockedError);
+  });
+
   it('starts locked and reflects setTradingUnlocked', () => {
     expect(isTradingUnlocked()).toBe(false);
     setTradingUnlocked(true);

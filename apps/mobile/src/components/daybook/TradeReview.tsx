@@ -1,3 +1,4 @@
+import { Contour } from './Contour';
 import { useRouter } from 'expo-router';
 import { ArrowUpRight, Check, CheckCircle2, ChevronsRight, X } from 'lucide-react-native';
 import { Animated, StyleSheet, Text, View } from 'react-native';
@@ -153,7 +154,7 @@ export function TradeSummary({
   const currency = currencyOf(item.symbol);
   const company = instrument(item.symbol).company;
   const pnlColor =
-    pnl == null ? ink.textPrimary : pnl > 0 ? ink.mint : pnl < 0 ? ink.rose : ink.textPrimary;
+    pnl == null ? ink.textPrimary : pnl > 0 ? ink.gain : pnl < 0 ? ink.pulseRed : ink.textPrimary;
   const signals = fitReasons(item.selectorRationale);
   const fit = Math.max(0, Math.min(100, Math.round(item.selectorConfidence * 100)));
   const reveal = useReveal(item.decisionId, 240);
@@ -191,15 +192,19 @@ export function TradeSummary({
         </PressScale>
       </View>
 
-      {/* Minimalist neutral P&L summary card with swipe gestures */}
+      {/* Illustrated P&L summary with swipe gestures */}
       <GestureDetector gesture={Gesture.Race(pan, skip)} touchAction="pan-y">
         <Reanimated.View
           style={[
             styles.result,
-            { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
+            {
+              backgroundColor: pnl != null && pnl > 0 ? ink.gainSubtle : ink.bgTileInset,
+              borderColor: ink.hairline,
+            },
             move,
           ]}
         >
+          <Contour key={item.decisionId} tone={pnlColor} />
           <Animated.View
             style={[
               styles.resultInner,
@@ -331,7 +336,8 @@ function GradeButton({
   const isBad = grade === 'bad';
   const Icon = isGood ? Check : isBad ? X : ChevronsRight;
   const label = isGood ? 'Good call' : isBad ? 'Bad call' : 'Skip';
-  const color = isGood ? ink.mint : isBad ? ink.rose : ink.textSecondary;
+  const color = isGood || isBad ? ink.onVolt : ink.textSecondary;
+  const fill = isGood ? ink.volt : isBad ? ink.pulseRed : ink.bgTileInset;
 
   return (
     <PressScale
@@ -346,8 +352,8 @@ function GradeButton({
         styles.action,
         disabled && styles.actionDisabled,
         {
-          backgroundColor: ink.bgTileInset,
-          borderColor: ink.hairline,
+          backgroundColor: fill,
+          borderColor: fill,
         },
       ]}
     >

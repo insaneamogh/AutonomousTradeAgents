@@ -561,6 +561,7 @@ async def close_position_now(
     decision_id: str,
     session_factory: async_sessionmaker,
     reason: str = "user_manual",
+    paper_confirmation: tuple[str, str, int] | None = None,
 ) -> dict:
     """User-initiated close from the app. Works for BOTH manual-mode
     positions (the user closes when they choose) AND agent-mode (the user
@@ -604,6 +605,8 @@ async def close_position_now(
             return {"closed": False, "error": "not_owner"}
         if decision.closed_at is not None:
             return {"closed": False, "error": "already_closed"}
+        if paper_confirmation and not decision.fill_qty:
+            return {"closed": False, "error": "no_open_position"}
         if not decision.fill_qty:
             return await cancel_pending_order_now(
                 session, session_factory, user_id=user_id, decision=decision
@@ -612,7 +615,8 @@ async def close_position_now(
             return {"closed": False, "error": "close_in_flight"}
 
     initiated = await _close_position(
-        session_factory, user_id=user_id, decision=decision, reason=reason
+        session_factory, user_id=user_id, decision=decision, reason=reason,
+        **({"paper_confirmation": paper_confirmation} if paper_confirmation else {}),
     )
     return {"closed": initiated, "error": None if initiated else "risk_vetoed"}
 
@@ -1174,6 +1178,7 @@ async def _close_position(
     user_id: str,
     decision,
     reason: str,
+    paper_confirmation: tuple[str, str, int] | None = None,
 ) -> bool:
     """Risk-gate → cancel resting legs → order → persist → notify.
 
@@ -1233,6 +1238,17 @@ async def _close_position(
     broker_name = broker_for_symbol(symbol)
     reasoning = getattr(decision, "reasoning", None) or {}
     account = execution_account(reasoning, broker=broker_name)
+    if paper_confirmation is not None:
+        from app.services.platform.trading_mode import live_trading_state, trading_mode
+
+        connection, expected_symbol, signed_qty = paper_confirmation
+        if (
+            account is None or not account.is_paper or account.broker != "alpaca"
+            or account.connection_id != connection or wire_symbol != expected_symbol
+            or qty != abs(signed_qty) or _occ_stored or trading_mode() != "paper"
+            or (await live_trading_state()).enabled
+        ):
+            return False
     filters = {"is_paper": account.is_paper} if account is not None else {}
     async with with_broker_client(user_id, broker=broker_name, **filters) as (broker, conn):
         if account is not None and not await account.matches(conn, broker):
@@ -1248,6 +1264,9 @@ async def _close_position(
             ),
             None,
         )
+        # Never reinterpret the confirmed side or quantity after a partial fill or reversal.
+        if paper_confirmation and (held is None or held.is_option or held.qty != paper_confirmation[2]):
+            return False
         is_option = held.is_option if held is not None else bool(
             stored_proposal.get("isOption", stored_proposal.get("is_option", False))
         )

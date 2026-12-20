@@ -286,6 +286,7 @@ export function SlidingSegmentedControl<T extends string>({
 }
 
 export function AccordionCard({
+  olive = false,
   icon: Icon,
   title,
   summary,
@@ -293,6 +294,7 @@ export function AccordionCard({
   defaultOpen = false,
   children,
 }: {
+  olive?: boolean;
   icon: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
   title: string;
   summary: string;
@@ -301,6 +303,10 @@ export function AccordionCard({
   children: ReactNode;
 }) {
   const ink = useInk();
+  const surface = olive ? ink.gainSubtle : ink.bgTile;
+  const pill = olive ? ink.mintSubtle : ink.bgTileInset;
+  const border = olive ? ink.mintSubtle : ink.hairline;
+  const accent = olive ? ink.accentText : ink.textPrimary;
   const reduced = useReduced();
   const [open, setOpen] = useState(defaultOpen);
   const rotation = useSharedValue(defaultOpen ? 180 : 0);
@@ -319,7 +325,7 @@ export function AccordionCard({
   }));
 
   return (
-    <View style={[styles.gradCard, { borderColor: ink.hairline, backgroundColor: ink.bgTile }]}>
+    <View style={[styles.gradCard, { borderColor: border, backgroundColor: surface }]}>
       <PressScale
         haptic="selection"
         scaleTo={0.985}
@@ -332,10 +338,10 @@ export function AccordionCard({
         <View
           style={[
             styles.gradIconBadge,
-            { backgroundColor: ink.bgTileInset, borderColor: ink.hairline },
+            { backgroundColor: pill, borderColor: border },
           ]}
         >
-          <Icon size={18} color={ink.textPrimary} strokeWidth={2} />
+          <Icon size={18} color={accent} strokeWidth={2} />
         </View>
         <View style={styles.gradTextCol}>
           <Text style={[styles.gradTitle, { color: ink.textPrimary }]}>{title}</Text>
@@ -345,14 +351,14 @@ export function AccordionCard({
         </View>
         <View style={styles.gradRight}>
           {badge ? (
-            <View style={[styles.gradBadge, { backgroundColor: ink.bgTileInset }]}>
-              <Text style={[styles.gradBadgeText, { color: ink.textPrimary }]}>{badge}</Text>
+            <View style={[styles.gradBadge, { backgroundColor: pill }]}>
+              <Text style={[styles.gradBadgeText, { color: accent }]}>{badge}</Text>
             </View>
           ) : null}
           <Animated.View
-            style={[styles.gradChevron, { backgroundColor: ink.bgTileInset }, chevronStyle]}
+            style={[styles.gradChevron, { backgroundColor: pill }, chevronStyle]}
           >
-            <ChevronDown size={18} color={ink.textPrimary} />
+            <ChevronDown size={18} color={accent} />
           </Animated.View>
         </View>
       </PressScale>
@@ -362,7 +368,7 @@ export function AccordionCard({
           entering={
             reduced === false ? FadeInDown.duration(220).springify().damping(22) : undefined
           }
-          style={[styles.gradBody, { borderTopColor: ink.hairline, backgroundColor: ink.bgTile }]}
+          style={[styles.gradBody, { borderTopColor: border, backgroundColor: surface }]}
         >
           {children}
         </Animated.View>
