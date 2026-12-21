@@ -107,14 +107,18 @@ export default function HomeScreen() {
 
   // ── Live 1-line summaries for collapsed disclosure rows ──────────────
   const connected = account.data?.status === 'connected' ? account.data : null;
+  const snapshot = connected && !connected.snapshotPending && !account.isError ? connected : null;
+  const equity = snapshot && Number.isFinite(snapshot.equity)
+    ? formatMoney(snapshot.equity, snapshot.currency ?? 'USD', 2) : null;
+  const movement = snapshot && Number.isFinite(snapshot.todayPnl)
+    ? (snapshot.todayPnl > 0 ? '+' : snapshot.todayPnl < 0 ? '−' : '') +
+      formatMoney(Math.abs(snapshot.todayPnl), snapshot.currency ?? 'USD', 2) + ' today' : null;
   const portfolioSummary = (() => {
     if (account.isLoading) return 'Loading account…';
     if (account.isError) return 'Account unavailable';
     if (!connected) return 'Connect a broker in Settings';
     if (connected.snapshotPending) return 'Waiting for first sync';
-    const cur = connected.currency ?? 'USD';
-    const pnlSign = connected.todayPnl > 0 ? '+' : connected.todayPnl < 0 ? '−' : '';
-    return `${formatMoney(connected.equity, cur, 2)} · ${pnlSign}${formatMoney(Math.abs(connected.todayPnl), cur, 2)} today`;
+    return [equity, movement].filter(Boolean).join(' · ') || 'Account unavailable';
   })();
   const portfolioTone =
     connected && !connected.snapshotPending
@@ -379,7 +383,7 @@ export default function HomeScreen() {
         <CircuitBreakerBanner onReviewPositions={() => router.push('/positions')} />
 
         <MotionReveal delay={0} duration={240} vertical={6}>
-          <JournalCover onChat={() => router.push('/chat')} />
+          <JournalCover equity={equity} movement={movement} onChat={() => router.push('/chat')} />
         </MotionReveal>
 
         <Columns

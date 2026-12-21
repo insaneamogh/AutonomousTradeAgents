@@ -319,6 +319,8 @@ function EventRow({ e, isLast }: { e: TimelineEventDto; isLast: boolean }) {
     ? eventData.analystSubset.filter((role): role is string => typeof role === 'string')
     : [];
   const quantitative = eventData.councilMode === 'quant' || eventData.councilMode === 'hybrid';
+  const review = typeof eventData.entryReviewStatus === 'string' ? eventData.entryReviewStatus : '';
+  const reviewReason = typeof eventData.entryReviewReason === 'string' ? decisionText(eventData.entryReviewReason) : '';
   const routerNote = typeof eventData.routerRationale === 'string' ? decisionText(eventData.routerRationale) : '';
   const analysts =
     e.kind === 'proposed' && Array.isArray(eventData.analysts)
@@ -402,21 +404,24 @@ function EventRow({ e, isLast }: { e: TimelineEventDto; isLast: boolean }) {
           <MotionReveal duration={200} vertical={4}>
             <View style={[styles.strategyBlock, { backgroundColor: ink.bgTileInset }]}>
               <Text style={[styles.strategyHeading, { color: ink.textPrimary }]}>
-                {quantitative ? 'Quantitative screening' : 'Router'}
+                {review ? 'Entry review · ' + strategyLabel(review) : quantitative ? 'Quantitative screening' : 'Router'}
                 {typeof eventData.regime === 'string' && eventData.regime ? ' · ' + strategyLabel(eventData.regime) : ''}
               </Text>
-              <Text style={[styles.strategyReason, { color: ink.textSecondary }]}>
-                {quantitative
-                  ? 'This path skips the router and separate technical, fundamental and macro analyst calls. It uses strategy rules and risk checks.'
-                  : routerNote || (routed.length ? 'Selected analysts' : 'No routing explanation recorded for this run.')}
-              </Text>
-              {!quantitative && routed.length > 0 && (
+              {!!reviewReason && (
+                <Text style={[styles.strategyReason, { color: ink.textPrimary }]}>{reviewReason}</Text>
+              )}
+              {!!routerNote && (
+                <Text style={[styles.strategyReason, { color: ink.textSecondary }]}>Router · {routerNote}</Text>
+              )}
+              {routed.length > 0 && (
                 <Text style={[styles.strategyReason, { color: ink.textSecondary }]}>
-                  {routed.map(strategyLabel).join(' · ')}
+                  Selected · {routed.map(strategyLabel).join(' · ')}
                 </Text>
               )}
-              {!quantitative && !analysts.length && (
-                <Text style={[styles.strategyReason, { color: ink.textSecondary }]}>No analyst reports recorded.</Text>
+              {!review && !routerNote && !analysts.length && (
+                <Text style={[styles.strategyReason, { color: ink.textSecondary }]}>
+                  {quantitative ? 'Rule-based screen. No separate analyst reports recorded.' : 'No analyst reports recorded.'}
+                </Text>
               )}
             </View>
           </MotionReveal>
@@ -438,7 +443,8 @@ function EventRow({ e, isLast }: { e: TimelineEventDto; isLast: boolean }) {
                 >
                   <View style={styles.analystTop}>
                     <Text style={[styles.analystRole, { color: ink.textTertiary }]}>{strategyLabel(role)} analyst</Text>
-                    <Text style={[styles.analystScore, { color: ink.textPrimary }]}>
+                    <Text style={[styles.analystScore, { color: a.decision === 'VETO' ? ink.rose : a.decision === 'APPROVE' ? ink.mint : ink.textPrimary }]}>
+                      {a.decision === 'VETO' ? 'Veto · ' : a.decision === 'APPROVE' ? 'Approve · ' : ''}
                       {typeof a.score === 'number' && Number.isFinite(a.score)
                         ? Math.round(a.score)
                         : 'Unscored'}

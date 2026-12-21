@@ -25,6 +25,7 @@ def _features(*, mixed: bool = False) -> dict:
         "execution_account": {
             "connection_id": "paper-account", "broker": "alpaca", "is_paper": True,
         },
+        "fundamentals": {"quality_score": 76}, "macro": {"vix_level": 17.0},
         "technicals": {
             "trend_regime": "uptrend", "dma20_pct": 2.0, "dma50_pct": 0.0 if mixed else 4.0,
             "rsi_14": 55.0, "atr_14": 2.0, "volume_ratio_20d": 1.6,
@@ -52,8 +53,21 @@ class _ReviewModel:
         self.reply = {"decision": decision, "category": category, "reason": "Nothing found.", **extra}
         self.raw: str | None = None
         self.calls = []
+        self.roles = []
+        self.veto = None
 
     async def complete(self, **kwargs) -> LLMResponse:
+        from trading_agents.cost_ledger import infer_role_from_system_prompt
+
+        if kwargs.get("task") != "event_veto":
+            role = infer_role_from_system_prompt(kwargs["system"])
+            self.roles.append(role)
+            if role == "router":
+                data = {"regime": "bull", "rationale": "Trend supports entry."}
+            else:
+                data = {"score": 80, "confidence": 0.7, "thesis": "Supportive.",
+                        "decision": "VETO" if self.veto == role else "APPROVE"}
+            return LLMResponse(model="fake-model", text=json.dumps(data))
         self.calls.append(kwargs)
         return LLMResponse(model="fake-model", text=self.raw or json.dumps(self.reply))
 
@@ -145,7 +159,8 @@ async def _approved_state(features: dict) -> dict:
         "symbol": "NVDA", "horizon": "short", "triggered_at": datetime.now(UTC), "user_id": "u",
         "context": features, "council_mode": "hybrid", "decision_source": "quant",
     }
-    return await run_graph(state, llm=None, risk_caps=Caps())
+    result = await run_graph({**state, "council_mode": "quant"}, llm=None, risk_caps=Caps())
+    return {**result, "council_mode": "hybrid"}
 
 
 async def test_risk_veto_means_zero_model_calls(hybrid) -> None:
@@ -159,7 +174,7 @@ async def test_risk_veto_means_zero_model_calls(hybrid) -> None:
     assert llm.calls == []
 
 
-async def test_nothing_to_read_means_no_call_and_proposal_kept(hybrid) -> None:
+async def test_quiet_news_still_requires_full_review(hybrid) -> None:
     llm = _ReviewModel("VETO", "merger")
     for features in (
         _features(),
@@ -169,6 +184,8 @@ async def test_nothing_to_read_means_no_call_and_proposal_kept(hybrid) -> None:
         result = await run_council(**_NO_CALL_RUN, llm=llm, feature_provider=lambda *_, f=features: f)
         assert result["final_action"] == "BUY" and result["risk_approved"]
     assert llm.calls == []
+    assert llm.roles == ["router", "technical", "fundamental", "macro"] * 3
+    assert result["reasoning"]["entry_review"]["status"] == "approved"
 
 
 async def test_veto_turns_approval_into_hold_and_nothing_stays_approvable(hybrid) -> None:
@@ -316,3 +333,44 @@ def test_paused_or_stale_quant_stops_before_review():
     assert "stale" in quant.quant_hold_reason(state)
     features["strategy_pauses"] = {"momentum": "2099-01-01"}
     assert "paused" in quant.quant_hold_reason(state)
+
+
+async def test_full_review_veto(hybrid):
+    llm = _ReviewModel()
+    llm.veto = "fundamental"
+    progress = []
+    async def collect(event):
+        progress.append(event)
+    result = await run_council(
+        **_NO_CALL_RUN, llm=llm, feature_provider=lambda *_: _features(), progress_cb=collect,
+    )
+    assert result["proposal"] is None and result["final_action"] == "HOLD"
+    assert result["reasoning"]["entry_review"]["status"] == "rejected"
+    assert "fundamental" in result["risk_reason"]
+    assert any(e.node == "macro" and e.summary and e.summary["score"] == 80 for e in progress)
+
+
+async def test_review_holds_on_missing_inputs_and_budget(hybrid):
+    from trading_agents.budget import BudgetBlocked
+
+    class Exhausted(_ReviewModel):
+        async def complete(self, **kwargs):
+            if "Macro Analyst" in kwargs["system"]:
+                raise BudgetBlocked("Budget")
+            return await super().complete(**kwargs)
+
+    llm = Exhausted()
+    for features in ({**_features(), "fundamentals": {}}, _features()):
+        result = await run_council(
+            **_NO_CALL_RUN, llm=llm, feature_provider=lambda *_, f=features: f,
+        )
+        assert result["proposal"] is None and not result["risk_approved"]
+        assert result["reasoning"]["entry_review"]["status"] == "unavailable"
+    assert "budget" in result["risk_reason"]
+
+
+async def test_hosted_quant_cannot_bypass_full_review(monkeypatch):
+    monkeypatch.setattr("trading_agents.runtime.council_mode", lambda: "quant")
+    monkeypatch.setattr("trading_agents.graph.hosted", lambda: True)
+    result = await run_council(**_NO_CALL_RUN, feature_provider=lambda *_: _features())
+    assert result["proposal"] is None and result["risk_veto_rule"] == "entry_review_unavailable"

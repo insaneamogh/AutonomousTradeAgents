@@ -144,7 +144,8 @@ def _patch_broker(monkeypatch: pytest.MonkeyPatch, broker: _FakeBroker) -> None:
     async def fake_decision(**_kwargs):
         connection = _paper_conn()
         return SimpleNamespace(reasoning={
-            "council_mode": "quant",
+            "council_mode": "hybrid",
+            "entry_review": {"status": "approved"},
             "decision_source": "quant",
             "feature_source": "alpaca" if connection.broker == "alpaca" else "kite",
             "execution_account": {

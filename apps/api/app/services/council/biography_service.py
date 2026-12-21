@@ -53,6 +53,7 @@ def _analyst_summaries(row: AgentDecision) -> list[dict[str, Any]]:
         out.append(
             {
                 "role": role,
+                **({"decision": p["decision"]} if p.get("decision") in ("APPROVE", "VETO") else {}),
                 "score": float(score) if score is not None else p.get("score"),
                 "confidence": p.get("confidence"),
                 "thesis": str(p.get("thesis") or ""),
@@ -277,6 +278,9 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
     currency_symbol = "₹" if market_of(row.symbol) == "IN" else "$"
     status = _status_of(row)
     reasoning = getattr(row, "reasoning", None) or {}
+    entry_review = reasoning.get("entry_review")
+    if not isinstance(entry_review, dict):
+        entry_review = {}
     hybrid_review = reasoning.get("hybrid_review")
     if not isinstance(hybrid_review, dict):
         hybrid_review = {}
@@ -294,6 +298,8 @@ async def build_biography(decision_id: str, *, user_id: str) -> Biography | None
             data={
                 "regime": row.regime,
                 "councilMode": reasoning.get("council_mode"),
+                "entryReviewStatus": entry_review.get("status"),
+                "entryReviewReason": entry_review.get("reason"),
                 "routerRationale": reasoning.get("router_rationale"),
                 "analystSubset": reasoning.get("analyst_subset") or row.analyst_subset or [],
                 "decisionSource": reasoning.get("decision_source"),

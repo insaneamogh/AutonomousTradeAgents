@@ -56,7 +56,8 @@ TODAY = """
 WITH decisions AS (
  SELECT d.selected_strategy, d.risk_approved, d.degraded_nodes,
  coalesce(d.risk_veto_rule IN ('event_veto','event_check_failed'),false) AS event_stopped,
- coalesce(jsonb_typeof(d.reasoning->'hybrid_review')='object',false) AS reviewed,
+ coalesce(jsonb_typeof(d.reasoning->'hybrid_review')='object'
+   OR d.reasoning->'entry_review'->>'status' IN ('approved','rejected'), false) AS reviewed,
  EXISTS(SELECT 1 FROM orders o WHERE o.agent_decision_id=d.id
  AND o.user_id=d.user_id AND o.broker_order_id IS NOT NULL) AS submitted,
  EXISTS(SELECT 1 FROM orders o WHERE o.agent_decision_id=d.id

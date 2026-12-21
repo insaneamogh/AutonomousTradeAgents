@@ -43,3 +43,8 @@ body {
 #watchlist-symbol-search:focus {
   outline: none;
 }
+
+/* The composer shows focus around the complete pill. */
+#morrow-message:focus {
+  outline: none;
+}

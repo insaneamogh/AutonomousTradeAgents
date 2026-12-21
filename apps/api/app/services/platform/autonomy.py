@@ -52,7 +52,7 @@ async def _check_llm(user_id: str) -> AutonomyCheck:
     if mode in {"quant", "demo"}:
         return AutonomyCheck(
             id="llm", label="Model routing", ok=True, severity="info",
-            detail="Quant mode uses deterministic signals without an API key."
+            detail="Quant mode scans without model calls. New paper entries require a full review."
             if mode == "quant" else "Local demo mode is isolated from broker execution.",
         )
     from trading_agents.llm import active_provider
@@ -329,9 +329,9 @@ async def _check_spend(user_id: str) -> AutonomyCheck:
             id="spend", label="Daily LLM spend", ok=False,
             severity="warning" if mode == "hybrid" else "blocker",
             detail=f"${spent:.2f} spent today against a ${cap:.2f} cap. "
-            + ("Quant signals remain available." if mode == "hybrid"
+            + ("Python keeps scanning. New paper entries wait for review budget." if mode == "hybrid"
                else "Model-backed decisions pause until UTC midnight."),
-            fix="Raise MAX_DAILY_LLM_SPEND_USD or wait for UTC midnight",
+            fix="Wait for the budget to reset at UTC midnight.",
         )
     return AutonomyCheck(
         id="spend", label="Daily LLM spend", ok=True, severity="blocker",
@@ -445,7 +445,9 @@ async def _check_data(user_id: str) -> AutonomyCheck:
     path = "shared credentials" if shared else ("account connection" if conn else "no connection")
     details = [f"{stock_feed().upper()} requested via {path}."]
     missing = [k for k, enabled in sources.items() if not enabled]
-    details.append("Optional sources off: " + ", ".join(missing) + "." if missing else "SEC, FRED and Finnhub configured.")
+    if council_mode() == "hybrid" and conn and trading_mode() == "paper" and not sources["SEC"]:
+        details.append("New entries are on hold. Set SEC_USER_AGENT for fundamental review.")
+    details.append("Sources off: " + ", ".join(missing) + "." if missing else "SEC, FRED and Finnhub configured.")
     if conn and env_flag("USE_POSTGRES"):
         query = select(AgentDecision.symbol, AgentDecision.triggered_at, AgentDecision.reasoning["evidence"]).where(
             AgentDecision.user_id == UUID(user_id),

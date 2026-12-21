@@ -34,6 +34,13 @@ class ExecutionAccount:
         return observed == self.account_number
 
 
+def needs_entry_review(reasoning: dict) -> bool:
+    if reasoning.get("council_mode") not in ("quant", "hybrid"):
+        return False
+    review = reasoning.get("entry_review")
+    return not isinstance(review, dict) or review.get("status") != "approved"
+
+
 def execution_account(reasoning: dict, *, broker: str) -> ExecutionAccount | None:
     mode = reasoning.get("council_mode")
     source = reasoning.get("decision_source")

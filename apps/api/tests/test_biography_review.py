@@ -31,7 +31,8 @@ def test_closed_trade_review_events(monkeypatch: pytest.MonkeyPatch, review_kind
         reasoning={"hybrid_review": {"verdict": "pass"}} if review_kind != "none" else {},
     )
     row.reasoning.update(router_rationale="Trend check", analyst_subset=["technical"])
-    row.technical = {"score": 74, "thesis": "Strong trend"}
+    row.reasoning["entry_review"] = {"status": "approved", "reason": "Three reports available"}
+    row.technical = {"score": 74, "thesis": "Strong trend", "decision": "APPROVE"}
     grade = DecisionReview(
         decision_id=row.id,
         operator_user_id=row.user_id,
@@ -53,8 +54,11 @@ def test_closed_trade_review_events(monkeypatch: pytest.MonkeyPatch, review_kind
         lambda: biography_service.build_biography(str(row.id), user_id=str(row.user_id))
     )
     assert result is not None and result.status == "closed"
+    assert result.events[0].data["entryReviewStatus"] == "approved"
+    assert result.events[0].data["entryReviewReason"] == "Three reports available"
     assert result.events[0].data["routerRationale"] == "Trend check"
     assert result.events[0].data["analystSubset"] == ["technical"]
+    assert result.events[0].data["analysts"][0]["decision"] == "APPROVE"
     assert result.events[0].data["analysts"][0]["thesis"] == "Strong trend"
     assert result.events[0].data["reviewVerdict"] == ("pass" if review_kind != "none" else None)
     last = result.events[-1]

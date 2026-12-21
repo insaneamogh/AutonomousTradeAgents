@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
-from trading_agents.llm import LLM, complete_json
+from trading_agents.llm import LLM, Model, complete_json
 from trading_agents.nodes._guards import clamp_confidence, clamp_score
 from trading_agents.state import CouncilState
 
@@ -107,10 +107,30 @@ async def run_specialist(
     its verdict lands under on state, the label in ``degraded_nodes``, and
     the ``field`` prefix the clamp warnings log under.
     """
+    hybrid = state.get("council_mode") == "hybrid"
+    if hybrid:
+        system += (
+            "\nAlso include a JSON field decision, exactly APPROVE or VETO for this entry. "
+            "Veto if evidence is insufficient or contradicts the proposed direction. "
+            "Keep your thesis to two sentences, citing supplied data only. "
+            "Score support for the direction, including for a short."
+        )
+        header += (
+            f"Review {proposed_direction(state)} via {state.get('selected_strategy')}, "
+            f"regime {state.get('regime')}.\n"
+        )
     data, degraded = await complete_json(
-        llm, system=system, user=header + body, model=model, max_tokens=MAX_TOKENS,
+        llm, system=system, user=header + body, model=Model.HAIKU if hybrid else model,
+        max_tokens=384 if hybrid else MAX_TOKENS,
         council_run_id=state.get("council_run_id"), user_id=state.get("user_id"),
     )
+    if hybrid and (
+        degraded or not data or data.get("decision") not in ("APPROVE", "VETO")
+        or type(data.get("score")) not in (float, int) or not 0 <= data["score"] <= 100
+        or type(data.get("confidence")) not in (float, int) or not 0 < data["confidence"] <= 1
+        or not isinstance(data.get("thesis"), str) or not data["thesis"].strip()
+    ):
+        raise ValueError("Incomplete specialist review")
     if data is None:
         # Same per-analyst log channel the three separate modules used, so
         # existing log filters on agents.node.technical keep working.
@@ -125,6 +145,7 @@ async def run_specialist(
 
     result: CouncilState = {**state, "degraded_nodes": degraded_nodes}
     result[name] = {
+        **({"decision": data["decision"]} if hybrid else {}),
         "score": clamp_score(data.get("score", 50.0), field=f"{name}.score"),
         "confidence": clamp_confidence(
             data.get("confidence", 0.0), field=f"{name}.confidence"

@@ -152,7 +152,8 @@ def _patch_broker(
     async def fake_decision(**_kwargs):
         connection = _conn(is_paper=is_paper)
         return SimpleNamespace(reasoning={
-            "council_mode": "quant",
+            "council_mode": "hybrid",
+            "entry_review": {"status": "approved"},
             "decision_source": "quant",
             "feature_source": "alpaca" if connection.broker == "alpaca" else "kite",
             "execution_account": {
@@ -724,6 +725,9 @@ def test_paper_agent_buy_without_bracket_still_places(
 @pytest.mark.parametrize(
     ("field", "value", "veto"),
     [
+        ("entry_review", None, "entry_review_required"),
+        ("entry_review", {"status": "unavailable"}, "entry_review_required"),
+        ("entry_review", {"status": "rejected"}, "entry_review_required"),
         ("decision_source", "mock", "unverified_proposal_provenance"),
         ("feature_source", "synthetic", "unverified_proposal_provenance"),
         ("council_mode", "demo", "unverified_proposal_provenance"),

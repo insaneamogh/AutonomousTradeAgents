@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.middleware.auth import AuthedUser, require_real_auth
+from app.services.council import chat_research
 from app.services.council.decisions_list import list_decisions
 from app.services.council.store import get_store
 from app.services.orders import chat_actions
@@ -45,6 +46,7 @@ class Reply(BaseModel):
 
 
 class ChatReply(Reply):
+    cards: list[chat_research.Card] | None = None
     preview: chat_actions.Preview | None = None
 
 
@@ -178,7 +180,8 @@ async def chat(body: ChatRequest, user: Annotated[AuthedUser, Depends(require_re
     if not env_flag("USE_POSTGRES"):
         raise HTTPException(503, "Account ledger unavailable.")
     try:
-        action = await chat_actions.preview(user, body.question)
+        study = chat_research.intent(body.question)
+        action = None if study else await chat_actions.preview(user, body.question)
     except chat_actions.Unavailable as exc:
         return Reply(answer=str(exc))
     if action:
@@ -201,6 +204,29 @@ async def chat(body: ChatRequest, user: Annotated[AuthedUser, Depends(require_re
             answer=f"Awaiting your approval · {summary}{extra}. For equities, type “Approve” or “Decline” and the ticker. Review options in the Ledger.",
             destination="approvals",
         )
+    if study:
+        try:
+            async with asyncio.timeout(30):
+                answer, cards = await chat_research.research(user.id, *study)
+            return ChatReply(
+                answer=answer,
+                cards=cards,
+                destination="approvals"
+                if any(
+                    c.prompt and c.prompt.startswith(("Approve ", "Review contract "))
+                    for c in cards
+                )
+                else "strategies",
+            )
+        except HTTPException as exc:
+            if exc.status_code == 422:
+                return Reply(answer="Please specify a single ticker, for example Analyze TSLA.")
+            raise
+        except Exception as exc:
+            raise HTTPException(
+                503, "Unable to read current Alpaca data. Try again later."
+            ) from exc
+
     if council_mode() not in {"hybrid", "research"}:
         raise HTTPException(503, "Chat needs a connected model and account ledger.")
     client = LLM()

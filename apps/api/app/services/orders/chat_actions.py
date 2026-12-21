@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -19,8 +20,9 @@ from app.services.orders.decision_risk import load_decision_risk_row
 from app.services.orders.executor import ExecutorError, execute_proposal
 from app.services.orders.position_manager import close_position_now
 from app.services.orders.positions_service import list_open_positions
-from app.services.orders.provenance import execution_account
+from app.services.orders.provenance import execution_account, needs_entry_review
 from app.services.platform.trading_mode import live_trading_state, trading_mode
+from broker.types import OccSymbol
 from engine.db import async_session_factory
 from engine.db.models.council import AgentDecision, ChatActionPreview
 from engine.env import env_flag
@@ -61,7 +63,31 @@ class Unavailable(ValueError):
     """Safe explanation for the requester."""
 
 
-async def _resolve(uid: str, verb: str, symbol: str, requested: int | None = None) -> Action:
+def option_debit(p: ApprovalProposalDto) -> Decimal | None:
+    contract = OccSymbol.try_parse(p.occ_symbol or "")
+    if (
+        not contract
+        or not p.is_option
+        or p.side != "BUY"
+        or p.option_action != "buy_to_open"
+        or p.order_type != "LIMIT"
+        or p.qty <= 0
+        or p.multiplier != 100
+        or not p.limit_price
+        or not 0 < p.limit_price < float("inf")
+        or contract.underlying != p.symbol
+        or contract.contract_type != p.contract_type
+        or contract.expiry != p.expiry_date
+        or contract.strike != p.strike
+        or contract.expiry <= datetime.now(UTC).date()
+    ):
+        return None
+    return Decimal(str(p.limit_price)) * p.qty * p.multiplier
+
+
+async def _resolve(
+    uid: str, verb: str, symbol: str, requested: int | None = None, *, occ: str | None = None
+) -> Action:
     if (
         trading_mode() != "paper"
         or (await live_trading_state()).enabled
@@ -97,8 +123,17 @@ async def _resolve(uid: str, verb: str, symbol: str, requested: int | None = Non
             signed_qty=position.qty if position.direction == "long" else -position.qty,
         )
     else:
-        matches = [p for p in await store.list_pending(uid) if p.symbol == symbol]
-        if len(matches) != 1 or matches[0].is_option or matches[0].occ_symbol:
+        matches = [
+            p
+            for p in await store.list_pending(uid)
+            if p.symbol == symbol and (occ is None or p.occ_symbol == occ)
+        ]
+        if occ:
+            if len(matches) != 1 or option_debit(matches[0]) is None:
+                raise Unavailable(
+                    "No matching pending long option limit proposal. Check the Ledger."
+                )
+        elif len(matches) != 1 or matches[0].is_option or matches[0].occ_symbol:
             raise Unavailable(
                 "I need exactly one pending equity proposal for that symbol. Check the Ledger. To exit a position, type “Close” and its ticker."
             )
@@ -106,6 +141,12 @@ async def _resolve(uid: str, verb: str, symbol: str, requested: int | None = Non
         if verb in {"buy", "sell"} and verb.upper() != proposal.side:
             raise Unavailable("The pending proposal has a different side. Check the Ledger.")
         row_risk = await load_decision_risk_row(user_id=uid, proposal_id=proposal.id)
+        if (
+            row_risk
+            and verb not in {"decline", "reject"}
+            and needs_entry_review(row_risk.reasoning)
+        ):
+            raise Unavailable("Run a fresh council review before approving this proposal.")
         source = (
             execution_account(row_risk.reasoning, broker="alpaca")
             if row_risk and str(row_risk.decision_id) == proposal.decision_id
@@ -131,6 +172,15 @@ async def _resolve(uid: str, verb: str, symbol: str, requested: int | None = Non
 
 
 async def preview(user: AuthedUser, question: str) -> Preview | None:
+    option = re.fullmatch(r"Review contract ([A-Z0-9.]+) up to \$([0-9]{1,9}\.[0-9]{2})", question)
+    if option:
+        parsed = OccSymbol.try_parse(option[1])
+        if not parsed:
+            raise Unavailable("Check the exact contract in the Ledger.")
+        action = await _resolve(user.id, "approve", parsed.underlying, occ=parsed.raw)
+        if not action.proposal or option_debit(action.proposal) != Decimal(option[2]):
+            raise Unavailable("The total premium changed. Request another preview.")
+        return await _preview(user, action)
     match = _COMMAND.fullmatch(question)
     if not match:
         return None
@@ -139,6 +189,10 @@ async def preview(user: AuthedUser, question: str) -> Preview | None:
     if symbol.lower() in {"all", "everything", "it", "them", "this", "that", "my"}:
         raise Unavailable("Specify one ticker at a time, for example “Close DRAM”.")
     action = await _resolve(user.id, verb.lower(), symbol.upper(), int(qty) if qty else None)
+    return await _preview(user, action)
+
+
+async def _preview(user: AuthedUser, action: Action) -> Preview:
     expires = datetime.now(UTC) + timedelta(minutes=2)
     if p := action.proposal:
         if p.expires_at:
@@ -146,7 +200,10 @@ async def preview(user: AuthedUser, question: str) -> Preview | None:
         title = f"{action.kind.capitalize()} {p.side} {p.qty} {p.symbol}"
         price = f" at ${p.limit_price:.2f}" if p.limit_price is not None else ""
         detail = f"{p.order_type.title()}{price} · Est. ${p.estimated_notional:,.2f}"
-        if action.kind == "approve":
+        if p.is_option:
+            title = f"Buy to open {p.qty} × {p.occ_symbol}"
+            detail = f"Limit ${p.limit_price:.2f} · Maximum premium ${option_debit(p):.2f} before fees. You can lose the full premium. Agent exits have no broker stop."
+        elif action.kind == "approve":
             detail += " · Agent exits"
             if p.stop_loss is not None:
                 detail += f" · Stop ${p.stop_loss:.2f}"
@@ -194,7 +251,12 @@ async def confirm(user: AuthedUser, body: Confirmation) -> str:
     if not body.confirm:
         return "Cancelled. No action was taken."
     try:
-        fresh = await _resolve(user.id, action.kind, action.symbol)
+        fresh = await _resolve(
+            user.id,
+            action.kind,
+            action.symbol,
+            occ=action.proposal.occ_symbol if action.proposal else None,
+        )
     except Unavailable as exc:
         raise HTTPException(409, str(exc)) from exc
     if fresh != action:

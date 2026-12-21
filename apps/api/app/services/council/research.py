@@ -29,7 +29,7 @@ BASELINES = {
 
 
 def study(symbol, history, decisions, account, benchmark=(), *, fee_bps=1.0, slippage_bps=5.0):
-    from app.services.council.comparison import compare
+    from app.services.council.comparison import compare, recorded_review
 
     today = datetime.now(NY).date()
     rows = sorted((r for r in history if r.day < today), key=lambda r: r.day)
@@ -59,7 +59,7 @@ def study(symbol, history, decisions, account, benchmark=(), *, fee_bps=1.0, sli
     pending = 0
     for d in decisions:
         info = d.reasoning or {}
-        review = info.get("hybrid_review") or {}
+        review = recorded_review(info)
         if (d.symbol != symbol or info.get("execution_account") != account
                 or info.get("feature_source") != "alpaca"
                 or review.get("status") != "completed" or review.get("verdict") not in {"AGREE", "HOLD"}
@@ -149,7 +149,8 @@ async def reviewed_signals(user_id, account, symbol, first_day):
         D.user_id == uuid.UUID(user_id), D.symbol == symbol,
         D.triggered_at >= datetime.combine(first_day, time.min, NY),
         D.reasoning["execution_account"] == account,
-        or_(D.reasoning["hybrid_review"]["status"].astext == "completed",
+        or_(D.reasoning["entry_review"]["status"].astext.in_(["approved", "rejected"]),
+            D.reasoning["hybrid_review"]["status"].astext == "completed",
             D.reasoning["risk_veto_rule"].astext.is_not(None)),
     ).order_by(D.triggered_at, D.id)
     async with async_session_factory()() as session:

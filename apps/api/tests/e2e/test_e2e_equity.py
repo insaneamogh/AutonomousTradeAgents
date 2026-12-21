@@ -84,7 +84,7 @@ async def test_stock_sold_by_hand_at_the_broker_is_an_external_close(
     assert any(p["title"] == "Position closed at broker" for p in outbox)
 
 
-async def test_quant_council_to_paper_approval_without_model(monkeypatch):
+async def test_quant_paper_approval_without_model_is_blocked(monkeypatch):
     """Do not pre-seed the decision. Run sizing, risk, persistence and the API."""
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -121,11 +121,14 @@ async def test_quant_council_to_paper_approval_without_model(monkeypatch):
     async with api_client() as api:
         response = await api.post(f"/api/v1/approvals/{pid}/decision",
                                   json={"outcome": "approved", "exitMode": "agent"})
-        assert response.json().get("executed"), response.text
+        assert response.status_code == 200, response.text
+        assert response.json()["riskVetoRule"] == "entry_review_required"
+        assert not response.json()["executed"]
     await fleet_tick(monkeypatch)
     row = await decision_row(pid)
     assert row.reasoning["decision_source"] == "quant"
-    assert row.fill_qty > 0
+    assert not row.fill_qty
+    assert "NVDA" not in sim.held
 
 
 async def test_operations_observes_paper_fill(monkeypatch: pytest.MonkeyPatch, outbox: list[dict]) -> None:

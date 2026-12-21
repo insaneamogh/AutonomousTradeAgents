@@ -19,6 +19,20 @@ NY = ZoneInfo("America/New_York")
 MIN_SAMPLE = 20
 
 
+def recorded_review(info: dict) -> dict:
+    """Use the final panel outcome, never count an interrupted review as a vote."""
+    entry = info.get("entry_review")
+    if not isinstance(entry, dict):
+        return info.get("hybrid_review") or {}
+    status = entry.get("status")
+    if status not in ("approved", "rejected"):
+        return {}
+    return {
+        "status": "completed", "trigger": "entry_review", "model": "Full council",
+        "verdict": "AGREE" if status == "approved" else "HOLD",
+    }
+
+
 @dataclass(frozen=True)
 class Window:
     start: int
@@ -121,7 +135,7 @@ def compare(symbol, rows: list[DailyBar], benchmark, decisions, account, today: 
         day = d.triggered_at.astimezone(NY).date()
         if not dates or day < max(dates[0], spy_dates[0]):
             continue
-        review = info.get("hybrid_review") or {}
+        review = recorded_review(info)
         reviewed = review.get("status") == "completed" and review.get("verdict") in ("AGREE", "HOLD")
         veto = info.get("risk_veto_rule")
         if not (reviewed or veto):

@@ -196,7 +196,8 @@ def _patch_executor_with_fake_broker(
     async def fake_decision(**_kwargs):
         connection = fake_conn
         return SimpleNamespace(reasoning={
-            "council_mode": "quant",
+            "council_mode": "hybrid",
+            "entry_review": {"status": "approved"},
             "decision_source": "quant",
             "feature_source": "alpaca" if connection.broker == "alpaca" else "kite",
             "execution_account": {

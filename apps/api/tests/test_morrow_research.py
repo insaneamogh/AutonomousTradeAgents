@@ -110,3 +110,12 @@ async def test_research_ticker_resolves_names_without_guessing_classes(monkeypat
     with pytest.raises(HTTPException) as exc:
         await _research_ticker("Alphabet")
     assert exc.value.status_code == 422
+
+
+def test_panel_outcome_supersedes_an_earlier_event_check():
+    from app.services.council.comparison import recorded_review
+
+    data = {"hybrid_review": {"status": "completed", "verdict": "AGREE"}}
+    for status, expected in [("approved", "AGREE"), ("rejected", "HOLD"), ("unavailable", None)]:
+        data["entry_review"] = {"status": status}
+        assert recorded_review(data).get("verdict") == expected

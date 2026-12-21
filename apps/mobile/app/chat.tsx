@@ -11,9 +11,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, ArrowUp, ArrowUpRight, MessageCircle, Plus } from 'lucide-react-native';
+import { ArrowLeft, ArrowUp, ArrowUpRight, Check, X, Plus } from 'lucide-react-native';
 import { PressScale } from '@/components/daybook/MotionPrimitives';
 import { type, useInk } from '@/components/daybook/style';
+import { ChatIdeas, ChatInsight, type Insight } from '@/components/daybook/ChatCards';
 import { MotionReveal } from '@/components/MotionReveal';
 import { useQueryClient } from '@tanstack/react-query';
 import { QK } from '@/lib/queryClient';
@@ -35,7 +36,12 @@ const prompts = [
   'Walk me through my recent exits.',
 ];
 type Preview = { token: string; title: string; detail: string; expires_at: string };
-type Reply = { preview?: Preview; answer: string; destination?: keyof typeof links | null };
+type Reply = {
+  cards?: Insight[];
+  preview?: Preview;
+  answer: string;
+  destination?: keyof typeof links | null;
+};
 type Turn = Reply & { question: string };
 
 export default function Chat() {
@@ -67,6 +73,13 @@ function Conversation() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const cache = useQueryClient();
   const [submitting, setSubmitting] = useState(false);
+  const composer = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [focused, setFocused] = useState(false);
+  const choose = (prompt: string) => {
+    setDraft(prompt);
+    setError('');
+    composer.current?.focus();
+  };
   const [draft, setDraft] = useState('');
   const [waiting, setWaiting] = useState('');
   const [error, setError] = useState('');
@@ -185,10 +198,12 @@ function Conversation() {
         status === 429
           ? 'Model allowance reached. Check usage in Agents.'
           : status === 503
-            ? 'Chat is unavailable. Check the model connection in Agents.'
-            : status === 401
-              ? 'Sign in again to use chat.'
-              : 'Couldn’t get a reply. Your question is ready to resend.',
+            ? 'Market data or chat is unavailable. Try again shortly.'
+            : status === 409
+              ? 'Check your Alpaca paper connection in Settings.'
+              : status === 401
+                ? 'Sign in again to use chat.'
+                : 'Couldn’t get a reply. Your question is ready to resend.',
       );
     } finally {
       clearTimeout(timer);
@@ -240,34 +255,39 @@ function Conversation() {
           ref={scroll}
           contentContainerStyle={s.thread}
           keyboardShouldPersistTaps="handled"
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+          onContentSizeChange={() => {
+            if (turns.length || waiting) scroll.current?.scrollToEnd({ animated: false });
+          }}
         >
           {!turns.length && !waiting && (
-            <MotionReveal>
-              <View style={s.intro}>
-                <MessageCircle size={30} color={ink.accentPrimary} />
-                <Text style={[type.title, s.title, primary]}>What’s on your mind?</Text>
-                <Text style={[type.body, secondary]}>
-                  {demo
-                    ? 'Sign in with your own account to use chat.'
-                    : 'Ask about a trade, or type “Approve NVDA”, “Decline NVDA” or “Close NVDA”. You review each paper action before it runs.'}
-                </Text>
-                {!demo &&
-                  prompts.map((q) => (
-                    <PressScale
-                      key={q}
-                      accessibilityRole="button"
-                      onPress={() => void send(q)}
-                      style={[type.row, s.prompt, tile]}
-                    >
-                      <Text style={[type.body, s.fill, primary]}>{q}</Text>
-                      <ArrowUpRight size={18} color={ink.accentText} />
-                    </PressScale>
-                  ))}
-              </View>
-            </MotionReveal>
+            <View style={s.intro}>
+              <Text style={[type.title, s.title, primary]}>What should we look at?</Text>
+              <Text style={[type.body, secondary]}>
+                {demo
+                  ? 'Sign in with your own account to use chat.'
+                  : 'Choose a question to edit or write your own.'}
+              </Text>
+              {!demo && (
+                <>
+                  <ChatIdeas onChoose={choose} />
+                  <Text style={[type.label, s.author, secondary]}>Your journal</Text>
+                  <View style={s.shortcuts}>
+                    {prompts.map((q) => (
+                      <PressScale
+                        key={q}
+                        accessibilityRole="button"
+                        onPress={() => choose(q)}
+                        style={[type.button, s.link, tile]}
+                      >
+                        <Text style={[type.label, primary]}>{q}</Text>
+                      </PressScale>
+                    ))}
+                  </View>
+                </>
+              )}
+            </View>
           )}
-          {turns.map(({ question, answer, destination, preview }, i) => (
+          {turns.map(({ question, answer, destination, preview, cards }, i) => (
             <View key={i} style={s.turn}>
               {questionBubble(question)}
               <MotionReveal duration={180} vertical={4}>
@@ -276,6 +296,14 @@ function Conversation() {
                   <Text selectable accessibilityLiveRegion="polite" style={[type.body, primary]}>
                     {answer}
                   </Text>
+                  {cards?.map((card, index) => (
+                    <ChatInsight
+                      key={index}
+                      card={card}
+                      onChoose={choose}
+                      disabled={!!pending || !!waiting || submitting || demo}
+                    />
+                  ))}
                   {preview && (
                     <View
                       style={[
@@ -289,27 +317,36 @@ function Conversation() {
                       <Text style={[type.label, secondary]}>
                         Expires {new Date(preview.expires_at).toLocaleTimeString()}
                       </Text>
-                      <PressScale
-                        accessibilityRole="button"
-                        accessibilityLabel={'Confirm paper action: ' + preview.title}
-                        disabled={submitting || !!waiting || demo}
-                        haptic="medium"
-                        onPress={() => void decide(preview, true)}
-                        style={[type.button, { backgroundColor: ink.volt }]}
-                      >
-                        <Text style={[type.body, s.author, { color: ink.onVolt }]}>
-                          {submitting ? 'Checking…' : 'Confirm paper action'}
+                      <View style={type.row}>
+                        <PressScale
+                          accessibilityRole="button"
+                          containerStyle={s.fill}
+                          accessibilityLabel={'Yes, confirm paper action: ' + preview.title}
+                          disabled={submitting || !!waiting || demo}
+                          haptic="medium"
+                          onPress={() => void decide(preview, true)}
+                          style={[type.button, { backgroundColor: ink.volt }]}
+                        >
+                          <Check size={18} color={ink.onVolt} />
+                          <Text style={[type.body, s.author, { color: ink.onVolt }]}>Yes</Text>
+                        </PressScale>
+                        <PressScale
+                          accessibilityRole="button"
+                          accessibilityLabel="No, cancel action"
+                          containerStyle={s.fill}
+                          disabled={submitting || !!waiting}
+                          onPress={() => void decide(preview, false)}
+                          style={[type.button, { backgroundColor: ink.mintSubtle }]}
+                        >
+                          <X size={18} color={ink.textPrimary} />
+                          <Text style={[type.body, primary]}>No</Text>
+                        </PressScale>
+                      </View>
+                      {submitting && (
+                        <Text accessibilityLiveRegion="polite" style={[type.label, secondary]}>
+                          Checking…
                         </Text>
-                      </PressScale>
-                      <PressScale
-                        accessibilityRole="button"
-                        accessibilityLabel="Cancel action"
-                        disabled={submitting || !!waiting}
-                        onPress={() => void decide(preview, false)}
-                        style={[type.button, { backgroundColor: ink.mintSubtle }]}
-                      >
-                        <Text style={[type.body, primary]}>Cancel</Text>
-                      </PressScale>
+                      )}
                     </View>
                   )}
                   {destination && Object.hasOwn(links, destination) && (
@@ -332,7 +369,7 @@ function Conversation() {
               <View style={s.progress}>
                 <ActivityIndicator color={ink.accentPrimary} />
                 <Text accessibilityLiveRegion="polite" style={[type.label, secondary]}>
-                  Reading your journal…
+                  Checking your request…
                 </Text>
               </View>
             </View>
@@ -344,9 +381,13 @@ function Conversation() {
               {error}
             </Text>
           )}
-          <View style={[s.composer, tile]}>
+          <View style={[s.composer, tile, focused && { borderColor: ink.accentText }]}>
             <TextInput
               accessibilityLabel="Message Morrow"
+              nativeID="morrow-message"
+              ref={composer}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
               placeholder={pending ? 'Confirm or cancel above' : 'Ask Morrow…'}
               placeholderTextColor={ink.textTertiary}
               value={draft}
@@ -364,7 +405,7 @@ function Conversation() {
             <PressScale
               accessibilityRole="button"
               accessibilityLabel="Send message"
-              disabled={!draft.trim() || !!waiting || demo || submitting}
+              disabled={!draft.trim() || !!waiting || demo || submitting || !!pending}
               onPress={() => void send(draft)}
               style={[
                 s.icon,
@@ -375,7 +416,7 @@ function Conversation() {
             </PressScale>
           </View>
           <Text style={[s.note, secondary]}>
-            Paper only · AI replies use your model budget. Never share login codes.
+            Paper only · Review each action before it runs. AI uses your model budget.
           </Text>
         </View>
       </KeyboardAvoidingView>
@@ -396,7 +437,7 @@ const s = StyleSheet.create({
   intro: { gap: 12, paddingVertical: 16 },
   title: { fontSize: 34, lineHeight: 39 },
   thread: { padding: 20, gap: 28 },
-  prompt: { borderWidth: 1, padding: 16, borderRadius: 18 },
+  shortcuts: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   turn: { gap: 18 },
   bubble: {
     alignSelf: 'flex-end',

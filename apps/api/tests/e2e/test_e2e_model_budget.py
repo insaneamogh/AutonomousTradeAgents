@@ -64,3 +64,25 @@ async def test_monthly_cap_includes_other_users_and_previous_days(monkeypatch):
             await budget.reserve("gemini-3.1-flash-lite", {}, 200)
     finally:
         budget._current.reset(token)
+
+
+async def test_parallel_analysts_and_chat_share_one_dollar(monkeypatch):
+    """A worker may not spend the same remaining cents as another."""
+    monkeypatch.setattr(budget, "council_mode", lambda: "hybrid")
+    monkeypatch.setenv("MAX_DAILY_LLM_SPEND_USD", "1")
+    monkeypatch.setenv("MAX_MONTHLY_LLM_SPEND_USD", "20")
+    monkeypatch.delenv("MAX_DAILY_LLM_CALLS", raising=False)
+    monkeypatch.delenv("MORROW_USER_DAILY_USD", raising=False)
+    monkeypatch.setattr(budget, "compute_cost_usd", lambda **kwargs: 0.125)
+
+    async def reserve(role):
+        token = budget._current.set({"role": role, "user_id": None, "council_run_id": None})
+        try:
+            await budget.reserve(Model.HAIKU, {}, 200)
+        finally:
+            budget._current.reset(token)
+
+    roles = ["router", "technical", "fundamental", "macro", "chat"] * 3
+    results = await asyncio.gather(*(reserve(role) for role in roles), return_exceptions=True)
+    assert results.count(None) == 8
+    assert sum(isinstance(r, budget.BudgetBlocked) for r in results) == 7

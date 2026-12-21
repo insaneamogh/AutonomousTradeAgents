@@ -58,7 +58,12 @@ from app.services.orders.execution_claim import (
 from app.services.orders.live_trading_gate import check_live_trading_gate
 from app.services.orders.order_store import persist_order_result, persist_order_submit
 from app.services.orders.overlap import Exposure, OverlapError
-from app.services.orders.provenance import ExecutionAccount, execution_account, refusal
+from app.services.orders.provenance import (
+    ExecutionAccount,
+    execution_account,
+    needs_entry_review,
+    refusal,
+)
 from app.services.platform.trading_mode import live_trading_state, trading_mode
 
 # ``broker.types`` is pure-stdlib + dataclasses — safe to import at module
@@ -150,6 +155,19 @@ async def execute_proposal(
         return refusal(
             proposal.id, "unverified_proposal_provenance",
             "Run a fresh council decision with verified market data and a connected account.",
+        )
+
+    # Recheck persisted review at the shared automatic, manual and chat boundary.
+    # Pre-upgrade proposals must be screened again. Exits never enter this path.
+    if (
+        account.broker == "alpaca"
+        and account.is_paper
+        and row is not None
+        and needs_entry_review(row.reasoning)
+    ):
+        return refusal(
+            proposal.id, "entry_review_required",
+            "A full council review is required. Run a new analysis before entering.",
         )
 
     if paper_confirmation is not None:

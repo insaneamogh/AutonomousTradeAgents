@@ -19,7 +19,6 @@ import { Modal, Pressable, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Zap } from 'lucide-react-native';
 
-
 import { Button, Card, Toggle, cn } from '@app/ui';
 
 import { useBrokerConnections, useSetAutoApproveConsent } from '@/hooks/useBrokerConnections';
@@ -28,7 +27,13 @@ import { useIsDemoSession } from '@/lib/demoSession';
 import { MotionReveal } from './MotionReveal';
 import { Paper } from './daybook/Paper';
 
-export function AutoApprovePill({ compact = false, permissions = false }: { compact?: boolean; permissions?: boolean }) {
+export function AutoApprovePill({
+  compact = false,
+  permissions = false,
+}: {
+  compact?: boolean;
+  permissions?: boolean;
+}) {
   const { data: connections } = useBrokerConnections();
   const setConsent = useSetAutoApproveConsent();
 
@@ -40,7 +45,9 @@ export function AutoApprovePill({ compact = false, permissions = false }: { comp
   // real thing this control can ever act on.
   const connection = useMemo(
     () =>
-      (connections ?? []).find((c) => c.broker === 'alpaca' && c.status === 'active' && !c.needsReconnect && c.isPaper),
+      (connections ?? []).find(
+        (c) => c.broker === 'alpaca' && c.status === 'active' && !c.needsReconnect && c.isPaper,
+      ),
     [connections],
   );
 
@@ -87,39 +94,67 @@ export function AutoApprovePill({ compact = false, permissions = false }: { comp
 
   const iconColor = '#FA114F';
 
-  const dialog = confirmingId != null ? (
-    <Modal transparent visible animationType="none" onRequestClose={() => setConfirmingId(null)}>
-      <View className="flex-1 justify-center bg-black/60 p-5" accessibilityViewIsModal>
-        <MotionReveal>
-          <Card className="gap-3">
-            <Text accessibilityRole="header" className="font-serif text-[25px] text-text-primary dark:text-text-primary-dark">
-              Allow automatic entries?
-            </Text>
-            <Text className="text-[15px] leading-6 text-text-secondary dark:text-text-secondary-dark">
-              The agent can open positions on your connected Alpaca paper account without a tap from you
-              when the server allows it. Daily caps and risk checks still apply. Trades are logged as machine
-              approvals. This permission applies only to paper trading. You can turn it off any time.
-            </Text>
-            <Button label="Turn on" onPress={() => {
-              if (connection?.id === confirmingId && !armed && !isDemo && !busy) {
-                setConsent.mutate({ connectionId: connection.id, enabled: true });
-              }
-              setConfirmingId(null);
-            }} disabled={connection?.id !== confirmingId || armed || isDemo || busy} fullWidth />
-            <Button label="Not yet" variant="secondary" onPress={() => setConfirmingId(null)} fullWidth />
-          </Card>
-        </MotionReveal>
-      </View>
-    </Modal>
-  ) : null;
+  const dialog =
+    confirmingId != null ? (
+      <Modal transparent visible animationType="none" onRequestClose={() => setConfirmingId(null)}>
+        <View
+          className="flex-1 items-center justify-center bg-black/60 p-5"
+          accessibilityViewIsModal
+        >
+          <View className="w-full max-w-[416px]">
+            <MotionReveal>
+              <Card className="gap-3">
+                <Text
+                  accessibilityRole="header"
+                  className="font-serif text-[25px] text-text-primary dark:text-text-primary-dark"
+                >
+                  Allow automatic entries?
+                </Text>
+                <Text className="text-[15px] leading-6 text-text-secondary dark:text-text-secondary-dark">
+                  Morrow can open Alpaca paper positions without asking each time. Risk checks and
+                  daily limits still apply.
+                </Text>
+                <View className="flex-row gap-3">
+                  <View className="flex-1">
+                    <Button
+                      label="No"
+                      variant="secondary"
+                      onPress={() => setConfirmingId(null)}
+                      fullWidth
+                    />
+                  </View>
+                  <View className="flex-1">
+                    <Button
+                      label="Yes, allow"
+                      onPress={() => {
+                        if (connection?.id === confirmingId && !armed && !isDemo && !busy) {
+                          setConsent.mutate({ connectionId: connection.id, enabled: true });
+                        }
+                        setConfirmingId(null);
+                      }}
+                      disabled={connection?.id !== confirmingId || armed || isDemo || busy}
+                      fullWidth
+                    />
+                  </View>
+                </View>
+              </Card>
+            </MotionReveal>
+          </View>
+        </View>
+      </Modal>
+    ) : null;
 
-  const saved = armed && setConsent.isSuccess && setConsent.variables?.enabled ? (
-    <MotionReveal>
-      <Text accessibilityLiveRegion="polite" className="text-[14px] font-semibold text-cta dark:text-cta-dark">
-        ✓ Paper consent saved
-      </Text>
-    </MotionReveal>
-  ) : null;
+  const saved =
+    armed && setConsent.isSuccess && setConsent.variables?.enabled ? (
+      <MotionReveal>
+        <Text
+          accessibilityLiveRegion="polite"
+          className="text-[14px] font-semibold text-cta dark:text-cta-dark"
+        >
+          ✓ Paper consent saved
+        </Text>
+      </MotionReveal>
+    ) : null;
 
   if (permissions) {
     return (
@@ -130,16 +165,36 @@ export function AutoApprovePill({ compact = false, permissions = false }: { comp
             <Text className="font-serif text-[24px] text-text-primary dark:text-text-primary-dark">
               Entry permissions
             </Text>
-            <Toggle value={armed} onValueChange={onPress} disabled={unavailable || isDemo || busy}
-              accessibilityLabel="Automatic paper entries" size="md" />
+            <Toggle
+              value={armed}
+              onValueChange={onPress}
+              disabled={unavailable || isDemo || busy}
+              accessibilityLabel="Automatic paper entries"
+              size="md"
+            />
           </View>
           <Text className="text-[14px] text-text-primary dark:text-text-primary-dark">
-            {unavailable ? 'Connect an Alpaca paper account first.' : armed ? 'Auto consent on · Alpaca paper' : 'Ask first · Alpaca paper'}
+            {unavailable
+              ? 'Connect an Alpaca paper account first.'
+              : armed
+                ? 'Auto consent on · Alpaca paper'
+                : 'Ask first · Alpaca paper'}
           </Text>
         </View>
         {saved}
-        {busy ? <Text accessibilityLiveRegion="polite" className="text-[14px] text-text-secondary dark:text-text-secondary-dark">Saving paper consent…</Text> : null}
-        {setConsent.isError ? <Text accessibilityLiveRegion="polite" className="text-danger dark:text-danger-dark">Could not save paper consent. Try again.</Text> : null}
+        {busy ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            className="text-[14px] text-text-secondary dark:text-text-secondary-dark"
+          >
+            Saving paper consent…
+          </Text>
+        ) : null}
+        {setConsent.isError ? (
+          <Text accessibilityLiveRegion="polite" className="text-danger dark:text-danger-dark">
+            Could not save paper consent. Try again.
+          </Text>
+        ) : null}
         {dialog}
       </View>
     );
@@ -147,50 +202,48 @@ export function AutoApprovePill({ compact = false, permissions = false }: { comp
 
   return (
     <>
-    <Pressable
-      onPress={onPress}
-      disabled={busy || isDemo}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled: busy || isDemo, selected: armed }}
-      testID="auto-approve-pill"
-      className={cn(
-        'min-h-[44px] flex-row items-center justify-center gap-2',
-        compact ? 'self-center shrink-0 px-3' : 'self-start px-4',
-        'rounded-full border',
-        armed
-          ? 'border-[#FA114F]/40 bg-[#FFEAF0] dark:border-[#FA114F]/40 dark:bg-[#390C19]'
-          : 'border-hairline bg-bg-tile dark:border-hairline-dark dark:bg-bg-tile-dark',
-        unavailable && 'opacity-50',
-        busy && 'opacity-70',
-      )}
-    >
-      {armed && !busy ? <Zap size={16} strokeWidth={2} color={iconColor} /> : null}
-      <Text
+      <Pressable
+        onPress={onPress}
+        disabled={busy || isDemo}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityState={{ disabled: busy || isDemo, selected: armed }}
+        testID="auto-approve-pill"
         className={cn(
-          'text-[13px] font-bold uppercase tracking-[0.6px] leading-[18px]',
+          'min-h-[44px] flex-row items-center justify-center gap-2',
+          compact ? 'self-center shrink-0 px-3' : 'self-start px-4',
+          'rounded-full border',
           armed
-            ? 'text-[#FA114F]'
-            : 'text-text-secondary dark:text-text-secondary-dark',
+            ? 'border-[#FA114F]/40 bg-[#FFEAF0] dark:border-[#FA114F]/40 dark:bg-[#390C19]'
+            : 'border-hairline bg-bg-tile dark:border-hairline-dark dark:bg-bg-tile-dark',
+          unavailable && 'opacity-50',
+          busy && 'opacity-70',
         )}
       >
-        {busy ? (armed ? 'Turning off…' : 'Arming…') : armed ? 'AUTO' : 'Manual'}
-      </Text>
-      {!compact && (
+        {armed && !busy ? <Zap size={16} strokeWidth={2} color={iconColor} /> : null}
         <Text
-          className="text-[13px] text-text-tertiary dark:text-text-tertiary-dark"
-          numberOfLines={1}
+          className={cn(
+            'text-[13px] font-bold uppercase tracking-[0.6px] leading-[18px]',
+            armed ? 'text-[#FA114F]' : 'text-text-secondary dark:text-text-secondary-dark',
+          )}
         >
-          {armed ? 'agent can enter trades' : 'entries need your tap'}
+          {busy ? (armed ? 'Turning off…' : 'Arming…') : armed ? 'AUTO' : 'Manual'}
         </Text>
-      )}
-      {setConsent.isError ? (
-        <Text className="text-[12px] font-medium text-danger dark:text-danger-dark">
-          Failed — try again
-        </Text>
-      ) : null}
-    </Pressable>
-    {dialog}
+        {!compact && (
+          <Text
+            className="text-[13px] text-text-tertiary dark:text-text-tertiary-dark"
+            numberOfLines={1}
+          >
+            {armed ? 'agent can enter trades' : 'entries need your tap'}
+          </Text>
+        )}
+        {setConsent.isError ? (
+          <Text className="text-[12px] font-medium text-danger dark:text-danger-dark">
+            Failed — try again
+          </Text>
+        ) : null}
+      </Pressable>
+      {dialog}
     </>
   );
 }

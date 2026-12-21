@@ -7,7 +7,15 @@ import { GrossResult } from './GrossResult';
 import { type, useInk, useIsDark, useReveal } from './style';
 
 // One moving sun and two cut-paper ridges, entirely decorative. No price data.
-export function JournalCover({ onChat }: { onChat: () => void }) {
+export function JournalCover({
+  equity,
+  movement,
+  onChat,
+}: {
+  equity: string | null;
+  movement: string | null;
+  onChat: () => void;
+}) {
   const dark = useIsDark(),
     ink = useInk();
   const id = 'sky' + useId().replace(/[^a-z0-9]/gi, '');
@@ -90,6 +98,19 @@ export function JournalCover({ onChat }: { onChat: () => void }) {
         >
           Journal
         </Text>
+        {equity && (
+          <View style={styles.balance}>
+            <Text style={[type.label, { color: ink.textSecondary }]}>Portfolio value</Text>
+            <Text
+              adjustsFontSizeToFit
+              numberOfLines={1}
+              style={[type.number, styles.value, { color: ink.textPrimary }]}
+            >
+              {equity}
+            </Text>
+            {movement && <Text style={[type.body, { color: ink.textPrimary }]}>{movement}</Text>}
+          </View>
+        )}
         <GrossResult />
         <PressScale
           onPress={onChat}
@@ -129,5 +150,7 @@ const styles = StyleSheet.create({
   sun: { position: 'absolute', right: '11%', top: 16 },
   ridges: { position: 'absolute', width: '65%', right: 0, bottom: 0, height: 110 },
   caption: { width: '70%', gap: 6 },
-  heading: { fontSize: 40, letterSpacing: -1.6 },
+  heading: { fontSize: 32, letterSpacing: -1 },
+  balance: { gap: 2, paddingVertical: 3 },
+  value: { fontSize: 34, lineHeight: 40, fontWeight: '600', letterSpacing: -1.2 },
 });
