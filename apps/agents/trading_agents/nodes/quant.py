@@ -128,7 +128,7 @@ def _with_desk_plan(drafted: CouncilState, pick: dict[str, Any]) -> CouncilState
         proposal |= {
             "stop_loss": round(price * (1 - way * pick["stop_pct"] / 100), 2),
             "target_price": round(price * (2 if way > 0 else 0.5), 2), "r_multiple": None,
-            "rationale": f"{pick['reason']} Planned hold {pick['hold']}. Stop {pick['stop_pct']:g}% away; "
+            "rationale": f"{pick['reason']} Planned hold {pick['hold']}. {pick['stop_note']}; "
                          "no profit target (the broker order carries a distant placeholder).",
         }
     return {**drafted, "proposal": proposal}

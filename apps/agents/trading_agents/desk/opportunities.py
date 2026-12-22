@@ -38,10 +38,13 @@ class Kind:
     """Typical hold in sessions. The agent may choose any length up to `max_hold`."""
     max_hold: int
     stop_pct: float
+    """Loss at the day's close that ends the trade. See `closed_past_stop`."""
     forms: tuple[Form, ...]
     direction: Literal["long", "short"] = "long"
     tested: str = "Untested."
     """What docs/STRATEGY_RESULTS.md measured. The agent and the app both see it."""
+    offered: bool = True
+    """False: no new trades. Ones already open still leave on their own rule."""
 
 
 KINDS: dict[str, Kind] = {
@@ -57,7 +60,9 @@ KINDS: dict[str, Kind] = {
     "bounce": Kind(
         "Fund bounce after a sharp fall", 4, 10, 8.0, ("shares",),
         tested="4,237 past trades: about +0.3% each after costs in three to four days, 67% won, positive in "
-               "both halves of ten years. About what SPY made over the same days.",
+               "both halves of ten years. About what SPY made over the same days, and as part of the "
+               "whole account it earned less than the SPY sold to pay for it.",
+        offered=False,
     ),
     "fade": Kind(
         "Fund that jumped too fast in a downtrend", 4, 10, 6.0, ("shares",), "short",
@@ -73,6 +78,11 @@ KINDS: dict[str, Kind] = {
                "held five days. Weak evidence.",
     ),
 }
+
+
+EMERGENCY_STOP = 2.0
+"""The stop resting at the broker sits this many times further away than `stop_pct`. Many
+falls through a near stop recover by the close, so the near one is judged on closes only."""
 
 
 @dataclass(frozen=True)
@@ -225,7 +235,8 @@ def balance(found: Sequence[Opportunity], limit: int = 24) -> list[Opportunity]:
     """Best of each kind in turn, so one crowded kind cannot hide the rest.
     A symbol appears once, under the first kind that reaches it."""
     queues = {
-        k: sorted((o for o in found if o.kind == k), key=lambda o: (-o.score, o.symbol)) for k in KINDS
+        k: sorted((o for o in found if o.kind == k), key=lambda o: (-o.score, o.symbol))
+        for k, rules in KINDS.items() if rules.offered
     }
     out: list[Opportunity] = []
     seen: set[str] = set()
@@ -258,6 +269,17 @@ def exit_rule(kind: str, bars: Sequence[DailyBar]) -> str | None:
     if kind == "fade" and crossed(5, above=False):
         return "Fell back below its 5-day average"
     return None
+
+
+def closed_past_stop(kind: str, bars: Sequence[DailyBar], entry: float) -> str | None:
+    """The setup's stop, on a completed close. ``entry`` must be adjusted for splits, as
+    ``bars`` are: the broker's average price is, a saved fill price is not."""
+    if not bars or entry <= 0 or kind not in KINDS:
+        return None
+    rules = KINDS[kind]
+    way = 1 if rules.direction == "long" else -1
+    loss = -way * (bars[-1].close / entry - 1) * 100
+    return f"Closed {loss:.1f}% down, past its {rules.stop_pct:g}% stop" if loss >= rules.stop_pct else None
 
 
 def as_prompt(o: Opportunity, forms: Sequence[Form]) -> dict[str, Any]:

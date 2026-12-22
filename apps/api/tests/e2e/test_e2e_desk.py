@@ -160,7 +160,7 @@ async def test_a_new_high_is_bought_unattended_and_sold_on_its_own_rule(world, o
     assert (d.selected_strategy, d.approval_mode) == ("desk_high_year", "auto")
     assert world.sim.held["AAPL"].qty == d.fill_qty > 0
     assert d.fill_qty * price <= 0.05 * 100_000 + price
-    assert float(d.proposal["stopLoss"]) == pytest.approx(price * 0.90, abs=0.01)
+    assert float(d.proposal["stopLoss"]) == pytest.approx(price * 0.80, abs=0.01)
     assert d.proposal["timeStopDays"] == 5  # three sessions, in calendar days
     assert "SIM-0001" not in model.prompts[0] and str(d.id) not in model.prompts[0]
 
@@ -471,11 +471,20 @@ def fund_drop(drop: float = 9.0) -> list[DailyBar]:
     return bars
 
 
-async def test_a_fund_bounce_is_bought_and_sold_within_days(world, outbox) -> None:
+async def test_a_bounce_already_open_still_leaves_but_no_new_one_is_bought(world, outbox, monkeypatch) -> None:
+    from trading_agents.desk import opportunities as opp
+
+    kinds = dict(opp.KINDS)
+    monkeypatch.setitem(opp.KINDS, "bounce", replace(kinds["bounce"], offered=True))
     world.bars = {"SPY": history(UP), "XLK": fund_drop()}
     world.sim.set_price("XLK", world.bars["XLK"][-1].close)
     result, _ = await world.run(take("shares", "3d"))
     assert result["picks"][0]["kind"] == "bounce" and world.sim.held["XLK"].qty > 0
+    monkeypatch.setitem(opp.KINDS, "bounce", kinds["bounce"])
+    world.bars["XLF"] = fund_drop()
+    seen: list[dict] = []
+    await world.run(lambda f: seen.append(f) or nothing(f), later=True)
+    assert seen[0]["opportunities"] == [], "a second bounce is not offered"
     async with async_session_factory()() as s:
         await s.execute(update(AgentDecision).values(user_responded_at=datetime.now(UTC) - timedelta(days=2)))
         await s.commit()
@@ -485,15 +494,76 @@ async def test_a_fund_bounce_is_bought_and_sold_within_days(world, outbox) -> No
 
 
 async def test_near_the_close_today_counts_as_a_finished_day(world, outbox, monkeypatch) -> None:
-    world.bars = {"SPY": history(UP), "XLK": history(UP)}
+    world.bars = {"SPY": history(UP), "XLK": history(DOWN)}
     last = world.bars["XLK"][-1].close
-    world.quotes = {"XLK": Quote(last * 0.95, last, last, last * 0.9499, 1e6)}
+    world.quotes = {"XLK": Quote(last * 1.09, last, last * 1.09, last, 1e6)}
     seen: list[dict] = []
     await world.run(lambda f: seen.append(f) or nothing(f))
-    assert seen == [], "a fall during the day is not a signal yet"
+    assert seen == [], "a jump during the day is not a signal yet"
     monkeypatch.setattr(desk, "minutes_left", lambda _now: 25)
     await world.run(lambda f: seen.append(f) or nothing(f))
-    assert [o["id"] for o in seen[0]["opportunities"]] == ["bounce:XLK:close"]
+    assert [o["id"] for o in seen[0]["opportunities"]] == ["fade:XLK:close"]
+
+
+async def age_trades(days: int = 2) -> None:
+    async with async_session_factory()() as s:
+        await s.execute(update(AgentDecision).values(user_responded_at=datetime.now(UTC) - timedelta(days=days)))
+        await s.commit()
+
+
+async def test_a_dip_during_the_day_is_held_and_a_bad_close_is_sold(world, outbox, monkeypatch) -> None:
+    world.bars = {"SPY": history(UP), "AAPL": new_high()}
+    price = world.bars["AAPL"][-1].close
+    world.sim.set_price("AAPL", price)
+    await world.run(take("shares", "4w"))
+    [stop] = [r.stop_loss_price for r in world.sim.requests.values() if r.stop_loss_price]
+    assert stop == pytest.approx(price * 0.80, abs=0.01), "only the emergency stop rests at the broker"
+    await age_trades()
+    monkeypatch.setattr("trading_agents.desk.opportunities.exit_rule", lambda *_: None)
+
+    world.sim.set_price("AAPL", price * 0.88)
+    world.quotes = {"AAPL": Quote(price * 0.88, price, price, price * 0.87, 1e6)}
+    result, _ = await world.run(nothing)
+    assert result["exits"] == [] and "AAPL" in world.sim.held
+    monkeypatch.setattr(desk, "minutes_left", lambda _now: 25)
+    result, _ = await world.run(nothing)
+    assert [(e["symbol"], e["by"]) for e in result["exits"]] == [("AAPL", "rule")]
+    assert "10% stop" in result["exits"][0]["reason"] and "AAPL" not in world.sim.held
+
+
+async def test_a_bad_close_missed_yesterday_is_sold_the_next_morning(world, outbox, monkeypatch) -> None:
+    world.bars = {"SPY": history(UP), "AAPL": new_high()}
+    price = world.bars["AAPL"][-1].close
+    world.sim.set_price("AAPL", price)
+    await world.run(take("shares", "4w"))
+    monkeypatch.setattr("trading_agents.desk.opportunities.exit_rule", lambda *_: None)
+    world.bars["AAPL"][-1] = replace(world.bars["AAPL"][-1], close=price * 0.85)
+    result, _ = await world.run(nothing)
+    assert result["exits"] == [], "that close came before the purchase"
+    await age_trades()
+    result, _ = await world.run(nothing)
+    assert result["exits"][0]["by"] == "rule" and "AAPL" not in world.sim.held
+
+
+async def test_a_trade_that_ends_today_keeps_its_near_stop_at_the_broker(world, outbox) -> None:
+    world.bars = {"SPY": history(UP), "AAPL": new_high()}
+    price = world.bars["AAPL"][-1].close
+    world.sim.set_price("AAPL", price)
+    await world.run(take("shares", "3h"))
+    [d] = await decisions()
+    assert float(d.proposal["stopLoss"]) == pytest.approx(price * 0.90, abs=0.01)
+
+
+async def test_losing_shares_do_not_pause_a_setup_but_losing_options_do(world, outbox, monkeypatch) -> None:
+    from trading_agents.desk.record import Closed
+
+    lost = [Closed("high_year", form, -5.0, datetime.now(UTC) - timedelta(days=1))
+            for form in ("shares", "call") for _ in range(25)]
+    monkeypatch.setattr(desk.record, "resting", lambda _h, now, real=desk.record.resting: real(lost, now))
+    world.bars = {"SPY": history(UP), "AAPL": new_high()}
+    seen: list[dict] = []
+    await world.run(lambda f: seen.append(f) or nothing(f))
+    assert seen[0]["opportunities"][0]["forms"] == ["shares"]
 
 
 @pytest.mark.parametrize("allowed", [True, False])

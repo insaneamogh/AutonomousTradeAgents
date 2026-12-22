@@ -99,8 +99,9 @@ def policy(found, mode, kinds, seed):
 
 def run(m, prepared, kinds=("high_year", "bounce", "gap_run", "fade", "macro"), when="live",
         spy_cash=True, halt="next day", seed=None, per_day=PER_DAY, flat=False, close_stop=False,
-        order=None, pause=True):
-    """``per_day``, ``flat`` and ``close_stop`` rebuild the simpler rules of cash_in_spy.py.
+        order=None, pause=True, crash=None):
+    """``crash`` is the emergency stop left in force during the day when ``close_stop`` is on, as a
+    multiple of the setup's stop. ``per_day``, ``flat`` and ``close_stop`` rebuild the simpler rules of cash_in_spy.py.
     ``order`` takes setups of one kind in random order instead of best score first. ``seed`` skips half."""
     found, atr, mode, days = prepared
     seed = np.random.default_rng(seed) if seed is not None else None
@@ -128,9 +129,9 @@ def run(m, prepared, kinds=("high_year", "bounce", "gap_run", "fade", "macro"), 
         dollars = p["qty"] * (price - p["entry"]) - abs(p["qty"]) * (price + p["entry"]) * COST
         spy_move = F[t, spy] / F[p["t"], spy] - 1
         trades.append((p["kind"], p["t"], t, gain, gain - way * spy_move, dollars / p["equity"], why))
-        closed[p["kind"]].append(Closed(p["kind"], "shares", gain * 100, datetime(*days[t].timetuple()[:3], tzinfo=UTC)))
+        closed[p["kind"]].append(Closed(p["kind"], "tested", gain * 100, datetime(*days[t].timetuple()[:3], tzinfo=UTC)))
         if pause:
-            rest[p["kind"]] = resting(closed[p["kind"]], datetime(2000, 1, 1, tzinfo=UTC)).get((p["kind"], "shares"))
+            rest[p["kind"]] = resting(closed[p["kind"]], datetime(2000, 1, 1, tzinfo=UTC)).get((p["kind"], "tested"))
 
     def enter(rows, px, t, seen_at):
         nonlocal cash, opened_today
@@ -206,13 +207,17 @@ def run(m, prepared, kinds=("high_year", "bounce", "gap_run", "fade", "macro"), 
             enter(seen, px, t, t - 1)
         rebalance(px, halted)
         for j, p in list(book.items()):
-            if close_stop:
+            limit = p["entry"] + (p["stop"] - p["entry"]) * (crash or 1)
+            if close_stop and not (crash and (L[t, j] <= limit if p["qty"] > 0 else H[t, j] >= limit)):
                 if np.sign(p["qty"]) * (C[t, j] - p["stop"]) <= 0:
-                    pending_exit[j] = "stop"
-            elif p["qty"] > 0 and L[t, j] <= p["stop"]:
-                leave(j, min(px[j], p["stop"]), t, "stop")
-            elif p["qty"] < 0 and H[t, j] >= p["stop"]:
-                leave(j, max(px[j], p["stop"]), t, "stop")
+                    if when == "live":
+                        leave(j, C[t, j], t, "stop")
+                    else:
+                        pending_exit[j] = "stop"
+            elif p["qty"] > 0 and L[t, j] <= limit:
+                leave(j, min(px[j], limit), t, "stop")
+            elif p["qty"] < 0 and H[t, j] >= limit:
+                leave(j, max(px[j], limit), t, "stop")
             elif t + 5 < m.T and np.isnan(C[t : t + 5, j]).all():
                 leave(j, F[t, j], t, "delisted")
         px = F[t]
@@ -264,8 +269,9 @@ def main():
     kinds = ("high_year", "bounce", "gap_run", "fade", "macro")
     highs = dict(kinds=("high_year",))
     fixed = dict(pause=False, close_stop=True)
+    live = dict(kinds=("high_year", "gap_run", "fade", "macro"), **fixed, crash=opp.EMERGENCY_STOP)
     setups = {
-        "whole desk": {}, "whole desk, half the picks": dict(seed=1), "new highs only": highs,
+        "as traded now": live, "whole desk": {}, "whole desk, half the picks": dict(seed=1), "new highs only": highs,
         "  without the losing-run pause": {**highs, "pause": False}, "  stop checked at the close": {**highs, "close_stop": True},
         "  both": {**highs, **fixed}, "whole desk, both": fixed,
         "whole desk less bounces, both": dict(kinds=("high_year", "gap_run", "fade", "macro"), **fixed),

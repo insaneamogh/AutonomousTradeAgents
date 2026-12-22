@@ -355,6 +355,18 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-22 — feat(desk): drop bounces, stop pausing shares, judge stops at the close
+
+- Owner approved the three fixes from the whole-desk backtest. Median a year goes from +13.4% to
+  +15.4% (2017-21, SPY +18.2%) and +9.2% to +13.1% (2022-26, SPY +10.5%). Chosen in-sample.
+- `Kind.offered=False` stops new bounces; open ones still leave on their rule. `record.resting` skips
+  shares. `opp.closed_past_stop` runs in the last half hour, and on the next look if that was missed;
+  the broker holds a stop `EMERGENCY_STOP` (2x) as far away. Same-day trades keep the near stop there.
+- The entry price comes from the broker's average, because history is split-adjusted and fills are not.
+- The model's instructions no longer favour bounces or tell it to avoid recent losers.
+- VERIFIED: 2,380 tests pass. Nine rules broken one at a time, all caught, control passed. NOT
+  verified: a real close-of-day stop sale.
+
 ### 2026-12-22 — test(desk): backtest the whole desk as one account
 
 - Owner asked for the combined backtest. `tests/eval/lab/whole_desk.py` uses the live scanner, sizing,

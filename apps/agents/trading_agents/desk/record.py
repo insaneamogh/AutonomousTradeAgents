@@ -40,10 +40,13 @@ def summary(trades: Iterable[Closed]) -> list[dict[str, Any]]:
 
 
 def resting(trades: Iterable[Closed], now: datetime) -> dict[tuple[str, str], datetime]:
-    """Kinds that lost money over their last 20 closes, and until when they
-    rest. Afterwards five fresh trades are allowed before judging again."""
+    """Options that lost money over their last 20 closes, and until when they
+    rest. Afterwards five fresh trades are allowed before judging again.
+
+    Shares never rest: in ten years of tests that missed the recoveries
+    (docs/STRATEGY_RESULTS.md). Options were not part of that test."""
     out = {}
-    for key, rows in _groups(trades).items():
+    for key, rows in _groups(t for t in trades if t.form != "shares").items():
         window: list[Closed] = []
         until = None
         for row in rows:

@@ -58,7 +58,7 @@ class StrategyMetadata:
 _DESK: dict[str, tuple[str, Horizon, str]] = {
     "high_year": ("Desk: new one-year high", "mid", "Buy a new one-year high on heavy volume."),
     "gap_run": ("Desk: gap", "mid", "Follow a strong gap on heavy volume."),
-    "bounce": ("Desk: fund bounce", "short", "Buy a fund after a sharp fall, for a few days."),
+    "bounce": ("Desk: fund bounce", "short", "Buy a fund after a sharp fall. No longer used for new trades."),
     "fade": ("Desk: fund fade", "short", "Short a fund that jumped too fast in a downtrend."),
     "macro": ("Desk: macro", "long", "Hold rising bond, gold or foreign funds."),
     "day_run": ("Desk: strong today", "short", "Follow a strong move for a few days."),

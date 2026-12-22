@@ -157,6 +157,21 @@ def test_one_crowded_kind_cannot_hide_the_rest() -> None:
     assert len({o.symbol for o in out}) == 10
 
 
+def test_fund_bounces_are_found_but_no_longer_offered() -> None:
+    found = [opp.Opportunity("bounce:XLK", "XLK", "bounce", 99.0), opp.Opportunity("macro:GLD", "GLD", "macro", 1.0)]
+    assert [o.id for o in opp.balance(found)] == ["macro:GLD"]
+
+
+@pytest.mark.parametrize(("kind", "close", "entry", "leaves"), [
+    ("high_year", 89.9, 100.0, True), ("high_year", 90.1, 100.0, False), ("high_year", 120.0, 100.0, False),
+    ("fade", 106.1, 100.0, True), ("fade", 105.9, 100.0, False), ("fade", 80.0, 100.0, False),
+    ("bounce", 91.9, 100.0, True), ("high_year", 50.0, 0.0, False), ("before", 1.0, 100.0, False),
+])
+def test_the_near_stop_is_judged_on_the_close(kind: str, close: float, entry: float, leaves: bool) -> None:
+    assert (opp.closed_past_stop(kind, series([100.0, close]), entry) is not None) == leaves
+    assert opp.closed_past_stop(kind, [], entry) is None
+
+
 @pytest.mark.parametrize(("kind", "bars", "leaves"), [
     ("bounce", series(climb()), True), ("bounce", series(climb()[::-1]), False),
     ("high_year", series(climb()), False), ("high_year", series(climb()[::-1]), True),

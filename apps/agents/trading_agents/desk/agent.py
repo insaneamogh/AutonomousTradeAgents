@@ -40,18 +40,19 @@ should end now. For each new trade pick:
 
 How to judge:
 - "tested" is what each setup did over ten years. Trust it over a story.
-  Two setups carry this desk: new one-year highs for weeks, and fund bounces
-  for three or four days. Take the available ones unless you can name a
-  specific reason not to, such as a takeover price, news that explains a
-  one-off move, or too much of one industry.
+  New one-year highs, held for weeks, carry this desk. Take the available
+  ones unless you can name a specific reason not to, such as a takeover
+  price, news that explains a one-off move, or too much of one industry.
 - Idle cash already sits in SPY and is sold when you pick a trade. So a trade
   has to be worth more than holding SPY, and picking nothing is fine.
 - Use shares unless the case for a call is strong. This account lost $9,000
   on 13 short-dated options, and shares made money. Calls on new highs only
   broke even in tests.
-- Rising favours new highs. Choppy favours fund bounces. Falling favours
-  bonds and gold, and is the only time to consider a short.
-- Use the desk's own record. Lean away from what has been losing.
+- Rising and choppy favour new highs. Falling favours bonds and gold, and is
+  the only time to consider a short.
+- A losing run is normal: new highs lose half the time and earn from a few
+  big winners. Judge a setup on "tested", and on the desk's own record only
+  after dozens of trades.
 - Trades closed the same day lost in tests. Hold for minutes or hours only
   for a reason that ends today.
 - End an open trade when its reason has gone, not because it is down a little.

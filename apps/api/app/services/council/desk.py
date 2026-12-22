@@ -47,8 +47,7 @@ _UNIVERSE_KEY = "desk.universe"
 AI_CALLS_A_DAY = 24
 CHECK_TRADES_EVERY = timedelta(hours=1)
 BEFORE_CLOSE = 30
-"""Minutes left when today counts as a finished day. Fund bounces did best bought at
-that same close."""
+"""Minutes left when today counts as a finished day, for fund setups, rule exits and stops."""
 
 EDGE = timedelta(minutes=10)
 """No desk runs in the first or last ten minutes: spreads are widest there."""
@@ -218,10 +217,14 @@ def _with_picks(provider: Any, picks: dict[str, dict[str, Any]]) -> Any:
 def _as_pick(pick: Pick, choice: Choice, now: datetime) -> dict[str, Any]:
     o = pick.opportunity
     days, exit_at = hold_until(pick.hold, now)
+    # A trade that ends today may see no close, so its near stop rests at the broker.
+    stop = o.rules.stop_pct * (1 if exit_at else opp.EMERGENCY_STOP)
+    note = f"Stop {stop:g}% away" if exit_at else (
+        f"Sold if a day ends {o.rules.stop_pct:g}% down; emergency stop {stop:g}% away")
     return {
         "strategy": f"desk_{o.kind}", "kind": o.kind, "direction": o.rules.direction,
         "form": pick.form, "hold": pick.hold, "hold_calendar_days": days,
-        "exit_at": exit_at.isoformat() if exit_at else None, "stop_pct": o.rules.stop_pct,
+        "exit_at": exit_at.isoformat() if exit_at else None, "stop_pct": stop, "stop_note": note,
         "conviction": pick.conviction, "reason": pick.reason, "evidence": o.evidence,
         "market_view": choice.market_view,
     }
@@ -284,6 +287,9 @@ async def run_desk(
         rows = bars.get(d.symbol) or []
         entered = (d.user_responded_at or d.triggered_at).astimezone(_NY).date()
         why = opp.exit_rule(kind, rows) if rows and rows[-1].day >= entered else None
+        held = by_symbol.get(d.symbol.upper())
+        if not why and held and _form(d) == "shares" and rows and rows[-1].day >= entered:
+            why = opp.closed_past_stop(kind, rows, held.avg_entry_price)
         if why and await _close(session_factory, user_id, d, why):
             run["exits"].append({"symbol": d.symbol, "by": "rule", "reason": why})
         else:
@@ -321,7 +327,7 @@ async def run_desk(
     if on_tally is not None:
         on_tally(SweepTally(watchlist_size=len(bars), cleared_math=len({o.symbol for o in found}),
                             admitted_to_llm=len(offered), generated_at=now))
-    run |= {"scanned": len(bars), "found": len(found), "offered": len(offered)}
+    run |= {"scanned": len(bars), "found": sum(o.rules.offered for o in found), "offered": len(offered)}
 
     # Code looks every few minutes. The model is asked only about something it has not
     # seen today, or once an hour about open trades.

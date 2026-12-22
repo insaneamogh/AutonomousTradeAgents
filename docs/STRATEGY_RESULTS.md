@@ -161,19 +161,26 @@ picking, not confidence about the future, and both halves have now been looked a
 |---|---:|---:|---:|---:|
 | SPY | +18.2% | | +10.5% | |
 | SPY and 10% cash, no trades | +16.4% | | +9.6% | |
-| **Whole desk as it trades today** | **+13.4%** | 0% | **+9.2%** | 20% |
+| Whole desk as first built | +13.4% | 0% | +9.2% | 20% |
+| **Whole desk as it trades now** | **+15.4%** | 0% | **+13.1%** | 100% |
 | New highs only | +14.4% | 0% | +10.7% | 52% |
-| New highs, no pause, stop checked at the close | +15.9% | 8% | +14.0% | 100% |
-| Whole desk less bounces, no pause, stop at the close | +15.6% | 0% | +13.4% | 100% |
+| New highs, no pause, stop checked at the close | +15.9% | 2% | +13.7% | 100% |
 | Rules of `cash_in_spy.py` | +17.4% | 40% | +14.3% | 100% |
 
-**The desk as built does not beat holding SPY.** Its worst fall was smaller: 27% against 34%, and
+**The desk as first built did not beat holding SPY.** Its worst fall was smaller: 27% against 34%, and
 19% against 24.5%. What costs it, each measured over the 40 orders:
 
 - **Bounces.** They win often but earn less than the SPY sold to pay for them, and they fill places.
 - **The losing-run pause.** New highs lose often and win big, so pausing after 20 weak trades
   misses the recovery: -0.2 points a year in 2017-21, -2.6 in 2022-26.
-- **The stop inside the day** rather than at the close: -0.3 and -1.8 points a year.
+- **The stop inside the day** rather than at the close: about -0.5 and -1 points a year together
+  with the other two changes.
+
+All three were changed on 2026-12-22 at the owner's request. Bounces are no longer bought, only
+options can be paused, and the setup's stop is judged at the close with an emergency stop twice as
+far away resting at the broker. Emergency stops of 1.5, 2, 2.5 and 3 times gave +15.0% to +15.5% and
++12.8% to +13.1%, so the width hardly matters. **It still trails SPY in 2017-21**, and the changes
+were chosen after seeing both halves, so only new paper trades can confirm them.
 
 The -3% halt tripped 23 times in ten years. Cleared by the next day it costs nothing. Never
 cleared, the first one (February 2018) leaves +5.6% and +3.2% a year.
