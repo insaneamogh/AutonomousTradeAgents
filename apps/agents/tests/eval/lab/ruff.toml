@@ -1,0 +1,3 @@
+# Throwaway research scripts, kept so the numbers can be checked. Not product code.
+line-length = 160
+lint.select = ["E9", "F63", "F7"]

@@ -274,8 +274,13 @@ async def report(user_id: str) -> dict[str, Any]:
                 "sharedAccounts": tenants["shared"], "unverifiedAccounts": tenants["unverified"],
             }
 
+        async def accountability_panel() -> dict[str, Any]:
+            from app.services.council.accountability import accountability
+
+            return await accountability(db, user_id)
+
         for name, build in (("runtime", runtime), ("safety", safety), ("paper", paper),
-                            ("funnel", funnel), ("spend", spend)):
+                            ("funnel", funnel), ("spend", spend), ("accountability", accountability_panel)):
             await panel(name, build)
     result["councilMode"] = council_mode()
     return result

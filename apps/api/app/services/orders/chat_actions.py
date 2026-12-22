@@ -20,7 +20,7 @@ from app.services.orders.decision_risk import load_decision_risk_row
 from app.services.orders.executor import ExecutorError, execute_proposal
 from app.services.orders.position_manager import close_position_now
 from app.services.orders.positions_service import list_open_positions
-from app.services.orders.provenance import execution_account, needs_entry_review
+from app.services.orders.provenance import execution_account
 from app.services.platform.trading_mode import live_trading_state, trading_mode
 from broker.types import OccSymbol
 from engine.db import async_session_factory
@@ -141,12 +141,6 @@ async def _resolve(
         if verb in {"buy", "sell"} and verb.upper() != proposal.side:
             raise Unavailable("The pending proposal has a different side. Check the Ledger.")
         row_risk = await load_decision_risk_row(user_id=uid, proposal_id=proposal.id)
-        if (
-            row_risk
-            and verb not in {"decline", "reject"}
-            and needs_entry_review(row_risk.reasoning)
-        ):
-            raise Unavailable("Run a fresh council review before approving this proposal.")
         source = (
             execution_account(row_risk.reasoning, broker="alpaca")
             if row_risk and str(row_risk.decision_id) == proposal.decision_id

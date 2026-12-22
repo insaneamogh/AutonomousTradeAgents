@@ -15,7 +15,6 @@ class CouncilState(TypedDict, total=False):
     user_id: str | None
     council_mode: Literal["quant", "hybrid", "research", "demo"]
     decision_source: Literal["quant", "model", "mock", "synthetic"]
-    entry_review: dict[str, Any]
     hybrid_review: dict[str, Any]
     council_run_id: str
     """Generated once per pass, before any LLM call (``runtime.run_council``).

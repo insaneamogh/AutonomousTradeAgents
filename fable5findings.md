@@ -355,6 +355,26 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-22 — trading path: why nothing traded, and what is now measured
+
+- **2026-12-21 opened nothing:** 178 evaluations, 118 spent on options this mode
+  cannot trade, 37 reached the new rule that all three analysts must approve,
+  0 passed. The rule is removed. Risk runs first, then one event veto.
+- **Four positions could not exit from 2026-09-08.** Their close orders never
+  reached Alpaca, but the rows stayed `pending` and read as "a close is in
+  flight". Order sync now asks the broker by client id and settles them. The
+  same fault left a GILD call unsold; it was exercised into 200 shares (about a
+  third of the account) that no decision owns. Only the owner can close those.
+- **Holding period:** entries are held for the strategy's own window, not 5 days.
+- **Strategy research:** 14 ideas on 10 years, none beats SPY. See
+  `docs/STRATEGY_RESULTS.md`. The live signals have no edge at any hold length.
+- **Web:** the content policy blocked the page's own inline script, so the saved
+  theme and the installed-iPhone fit never ran in production. Allowed by hash.
+- Includes the previous session's uncommitted shadow ranking (records only),
+  analyst accountability and the Sonnet 5.6 fallback.
+- **Verified:** agents, eval, API and e2e suites. The stuck exit was reproduced
+  end to end before the fix. Not yet seen live.
+
 ### 2026-12-22 — fix(council): complete directional reviews and verify paper exits
 
 - Scheduled equity reviews now exclude unsupported options before allocating

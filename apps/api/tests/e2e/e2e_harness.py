@@ -237,6 +237,9 @@ class SimBroker:
         legs = tuple(self.orders[c] for c in self.legs_of.get(broker_order_id, ()))
         return replace(order, legs=legs) if legs else order
 
+    async def find_order(self, client_order_id: str) -> Order | None:
+        return next((o for o in self.orders.values() if o.client_order_id == client_order_id), None)
+
     async def cancel_order(self, broker_order_id: str) -> Order:
         if broker_order_id in self.gtts:
             for child in self.legs_of[broker_order_id]:

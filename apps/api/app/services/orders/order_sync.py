@@ -72,6 +72,7 @@ async def sync_user_orders_and_positions(
         # ``_detect_external_closes`` below is one of those readers — an
         # unadopted orphan is invisible to it too.
         await _adopt_orphaned_fills(session, uid, client, market=market)
+        await _resolve_unacked_orders(session, uid, client, market=market)
         await _sync_open_orders(session, uid, client, market=market)
         await _catch_up_filled_at_ack(session, uid, market=market)
         await _detect_external_closes(
@@ -83,6 +84,49 @@ async def sync_user_orders_and_positions(
 # ─────────────────────────────────────────────────────────────────────
 # 1 + 2. Order status → decision lifecycle
 # ─────────────────────────────────────────────────────────────────────
+
+
+async def _resolve_unacked_orders(
+    session: AsyncSession, uid: uuid.UUID, broker: BrokerInterface, *, market: str = "US"
+) -> None:
+    """Settle rows whose submit was never acknowledged, by asking the broker.
+
+    A crash between writing the row and stamping the broker's id leaves it
+    ``pending`` with no id. Nothing polls such a row, and the position manager
+    reads it as "a close is already in flight", so the position can never
+    exit. Four positions sat that way from 2026-09-08 to 2026-12-22, and an
+    unsold GILD call was exercised into 200 shares.
+    """
+    from engine.db.models import Order
+
+    find = getattr(broker, "find_order", None)
+    if find is None:
+        return
+    rows = (await session.execute(
+        select(Order)
+        .where(Order.user_id == uid)
+        .where(Order.status.in_(OPEN_ORDER_STATUSES))
+        .where(Order.broker_order_id.is_(None))
+        .where(Order.submitted_at < datetime.now(UTC) - UNACKED_ORDER_GRACE)
+    )).scalars().all()
+    for row in rows:
+        if market_of(row.symbol) != market:
+            continue
+        try:
+            found = await find(row.client_order_id)
+        except Exception:
+            logger.exception("order_sync: could not look up unacknowledged order %s", row.id)
+            continue
+        if found is not None:
+            row.broker_order_id = found.broker_order_id
+        else:
+            row.status = "rejected"
+            row.rejected_reason = "Never reached the broker"
+        logger.warning(
+            "order_sync: unacknowledged %s %s from %s %s", row.side, row.symbol, row.submitted_at,
+            "found at the broker" if found is not None else "never reached the broker",
+        )
+    await session.flush()
 
 
 async def _sync_open_orders(

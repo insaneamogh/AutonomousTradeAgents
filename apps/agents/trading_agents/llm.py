@@ -84,7 +84,7 @@ def resolve_model(model: str, *, provider: str | None = None) -> str:
     return override or _GLM_MODEL_MAP.get(model, model)
 
 
-# ── Fallback: GLM unreachable -> Claude Sonnet 5.5 ────────────────────
+# ── Fallback: GLM unreachable -> Claude Sonnet 5.6 ────────────────────
 #
 # Operator decision, 2026-11-12: "switch the model to sonnet 5.5 when glm
 # is not reachable". GLM stays the primary because it is the cheap one; a
@@ -102,9 +102,9 @@ def resolve_model(model: str, *, provider: str | None = None) -> str:
 # so a typo in a variable name cannot quietly move the whole desk onto
 # the more expensive model.
 
-FALLBACK_MODEL = "claude-sonnet-5-5"
+FALLBACK_MODEL = "claude-sonnet-5-6"
 """Every tier falls back to this one model, fast tier included: the
-operator named Sonnet 5.5, and a per-tier map here would be a second
+operator named Sonnet 5.6, and a per-tier map here would be a second
 table to keep priced. Repoint with ``LLM_FALLBACK_MODEL`` and add a
 ``cost_ledger._PRICES`` row for the new id."""
 
@@ -251,6 +251,7 @@ This file used to send ``temperature=0.0`` to every model, which made
 Anthropic provider, and would have failed every call on the fallback."""
 
 _NO_FORCED_TOOL_PREFIXES = (
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-opus-5-5",
     "claude-fable-5-1",
@@ -290,7 +291,10 @@ def request_shape(wire_model: str, *, tool_choice: dict[str, Any] | None = None)
         # market, not the sampler. Override via LLM_TEMPERATURE if a node
         # ever needs creative range (document why before raising it).
         shape["temperature"] = float(os.environ.get("LLM_TEMPERATURE", "0.0"))
-    if wire_model.startswith("claude-sonnet-5-5"):
+    if wire_model.startswith("claude-sonnet-5-6"):
+        shape["thinking"] = {"type": "adaptive"}
+        shape["output_config"] = {"effort": _effort() if os.getenv("LLM_EFFORT") else "low"}
+    elif wire_model.startswith("claude-sonnet-5-5"):
         shape["thinking"] = {"type": "between_tools"}
         shape["output_config"] = {"effort": _effort()}
     if tool_choice is not None:
@@ -587,7 +591,7 @@ class LLM:
         served_by)``; ``wire_model`` is the id that was billed.
 
         The request is built per model (``request_shape``) because GLM and
-        Claude Sonnet 5.5 do not accept the same fields.
+        Claude Sonnet 5.6 do not accept the same fields.
         """
 
         def build(wire_model: str) -> dict[str, Any]:
@@ -733,6 +737,11 @@ class LLM:
         text, tool_calls = _extract_blocks(msg)
         usage = getattr(msg, "usage", None)
         stop_reason = getattr(msg, "stop_reason", None)
+        if stop_reason in ("schema_enforcement_failed", "refusal") or (
+            wire_model.startswith("claude-sonnet-5-6") and stop_reason == "max_tokens"
+        ):
+            # Never dispatch partial tool input or parse a failed response as an approval.
+            text, tool_calls = "", ()
         if stop_reason == "refusal":
             # A safety-classifier decline is an HTTP 200 with no usable
             # content. It flows on as an empty reply, which every caller
@@ -1087,13 +1096,12 @@ async def complete_json(
     user: str,
     model: str = Model.SONNET,
     max_tokens: int = 800,
-    retry_malformed: bool = True,
     cache_system: bool = True,
     council_run_id: str | None = None,
     agent_decision_id: str | None = None,
     user_id: str | None = None,
 ) -> tuple[dict[str, Any] | None, bool]:
-    """Parse one response. Only re-ask if the caller can use a degraded result.
+    """``llm.complete()`` + parse, with ONE re-ask on malformed output.
 
     Returns ``(data, degraded)``:
       - ``(dict, False)``  first response parsed.
@@ -1125,9 +1133,6 @@ async def complete_json(
             gen.succeed(output=data, usage=_usage_of(resp), cost=_cost_of(resp))
             return data, False
         except Exception as exc:  # malformed output, not a bug
-            if not retry_malformed:
-                gen.fail(status="invalid JSON", usage=_usage_of(resp), cost=_cost_of(resp))
-                return None, True
             logger.warning("complete_json: parse failed (%s) — re-asking once", exc)
 
         retry_user = (

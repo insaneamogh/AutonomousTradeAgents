@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi import status as http_status
@@ -52,6 +52,18 @@ from trading_agents.runtime import run_council
 logger = logging.getLogger("api.router.agent")
 
 router = APIRouter(prefix="/agent", tags=["agent"])
+
+
+@router.get("/accountability")
+async def agent_accountability(user: Annotated[AuthedUser, Depends(require_real_auth)]) -> dict[str, Any]:
+    """Closed paper trades and analysts' hypothetical veto outcomes. Analyst rows overlap."""
+    from app.services.council.accountability import accountability
+    from engine.db.session import async_session_factory
+
+    if not env_flag("USE_POSTGRES"):
+        raise HTTPException(status_code=503, detail="Paper history is unavailable.")
+    async with async_session_factory()() as db:
+        return await accountability(db, user.id)
 
 
 @router.get("/autonomy", response_model=AutonomyReport, response_model_by_alias=True)

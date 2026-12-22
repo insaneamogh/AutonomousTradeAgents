@@ -1,8 +1,8 @@
 """One decision pipeline for scheduled scans and interactive runs.
 
 Strategy fit can end the run before any paid call. Quant and Hybrid share
-the same deterministic draft and risk check. Hybrid checks events and then
-requires specialist consent, only for an approved proposal. Research runs selected analysts
+the same deterministic draft and risk check; Hybrid then asks one narrow event
+veto, only for an approved proposal. Research runs selected analysts
 concurrently. All ordinary proposals pass through the same final risk check.
 """
 
@@ -10,12 +10,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Coroutine
-from typing import Any, Literal
+from typing import Any
 
 from engine.risk import RiskCaps
-from trading_agents.budget import BudgetBlocked
 from trading_agents.llm import LLM
-from trading_agents.mode import hosted
 from trading_agents.nodes import (
     drafter_node,
     fundamental_analyst_node,
@@ -39,8 +37,7 @@ from trading_agents.state import CouncilState
 
 _AnalystFn = Callable[[CouncilState, LLM], Coroutine[Any, Any, CouncilState]]
 
-_AnalystName = Literal["technical", "fundamental", "macro"]
-_ANALYSTS: tuple[tuple[_AnalystName, _AnalystFn], ...] = (
+_ANALYSTS: tuple[tuple[NodeName, _AnalystFn], ...] = (
     ("technical", technical_analyst_node),
     ("fundamental", fundamental_analyst_node),
     ("macro", macro_analyst_node),
@@ -76,12 +73,12 @@ async def run_graph(
     caps = risk_caps or RiskCaps.from_env()
     seq = 0
 
-    async def emit(node: NodeName, status: NodeStatus, snapshot: CouncilState | None = None) -> None:
+    async def emit(node: NodeName, status: NodeStatus) -> None:
         nonlocal seq
         if progress_cb is None:
             return
         seq += 1
-        summary = summarize_node(node, dict(snapshot or state)) if status == "completed" else None
+        summary = summarize_node(node, dict(state)) if status == "completed" else None
         await progress_cb(ProgressEvent(seq=seq, node=node, status=status, summary=summary))
 
     async def pace() -> None:
@@ -103,11 +100,11 @@ async def run_graph(
     # Only direct options callers can use the inline, risk-checked tool.
     # All runtime modes go through the normal proposal approval boundary.
     inline_options = state.get("council_mode") is None and options_agent_enabled(state)
-    if inline_options:
+    if quant or inline_options:
         await emit("router", "skipped")
         for name, _ in _ANALYSTS:
             await emit(name, "skipped")
-    elif not quant:
+    else:
         assert llm is not None
         if state.get("decision_source") != "synthetic":
             state = {**state, "decision_source": "mock" if llm.mock else "model"}
@@ -152,91 +149,6 @@ async def run_graph(
         # turn this approval into a HOLD.
         if quant:
             state = await event_veto_node(state, llm)
-    if quant:
-        if state.get("risk_approved") and state.get("proposal") and (
-            state.get("council_mode") == "hybrid" or hosted()
-        ):
-            state = await _review_entry(state, llm, caps, emit)
-        else:
-            await emit("router", "skipped")
-            for name, _ in _ANALYSTS:
-                await emit(name, "skipped")
     await pace()
     await emit("risk_officer", "completed")
     return state
-
-
-async def _review_entry(
-    state: CouncilState, llm: LLM | None, caps: RiskCaps,
-    emit: Callable[[NodeName, NodeStatus, CouncilState], Coroutine[Any, Any, None]],
-) -> CouncilState:
-    '''Only a veto is delegated. Keep the deterministic order immutable.'''
-    names = [name for name, _ in _ANALYSTS]
-    completed: set[NodeName] = set()
-
-    async def hold(reason: str, rule: str = "entry_review_unavailable") -> CouncilState:
-        stages: list[NodeName] = ["router", *names]
-        for node in stages:
-            if node not in completed:
-                await emit(node, "skipped", state)
-        status = "unavailable" if rule == "entry_review_unavailable" else "rejected"
-        return {
-            **state, "entry_review": {"status": status, "reason": reason},
-            "risk_approved": False, "risk_reason": reason,
-            "risk_veto_rule": rule, "final_action": "HOLD",
-        }
-
-    if state.get("council_mode") != "hybrid" or llm is None or llm.mock:
-        return await hold("Full entry review requires an available model and budget.")
-    ctx = state["context"]
-    for key in ("technicals", "fundamentals", "macro"):
-        block = ctx.get(key)
-        if not isinstance(block, dict) or block.get("available") is False or not any(
-            type(v) in (int, float) for v in block.values()
-        ):
-            return await hold(f"Entry review needs {key} data.")
-    try:
-        await emit("router", "started", state)
-        state = await router_node(state, llm)
-        state["decision_source"] = "model"
-        await emit("router", "completed", state)
-        completed.add("router")
-        for name in names:
-            await emit(name, "started", state)
-        # Let all metered requests settle before recording the decision, even
-        # if one call is denied a reservation or returns an invalid report.
-        reports = await asyncio.gather(
-            *(fn(state, llm) for _, fn in _ANALYSTS), return_exceptions=True
-        )
-        for name, report in zip(names, reports, strict=True):
-            if isinstance(report, BaseException):
-                continue
-            state[name] = report[name]
-            completed.add(name)
-            await emit(name, "completed", state)
-        if any(isinstance(report, BudgetBlocked) for report in reports):
-            return await hold("Insufficient model budget for a complete entry review.")
-        missing = [name for name in names if name not in completed]
-        if missing:
-            return await hold("Missing or incomplete review from " + ", ".join(missing) + ".")
-    except BudgetBlocked:
-        return await hold("Insufficient model budget for a complete entry review.")
-    except Exception:
-        if "router" not in completed:
-            return await hold("Missing or incomplete review from router.")
-        return await hold("The full entry review could not be verified.")
-    votes = {name: state[name]["decision"] for name in names}
-    vetoes = [name for name, vote in votes.items() if vote == "VETO"]
-    if vetoes:
-        return await hold("Entry veto from " + ", ".join(vetoes) + ".", "entry_review_veto")
-    average = sum(state[name]["score"] for name in names) / len(names)
-    if average < caps.min_specialist_avg_score:
-        return await hold(
-            f"Average support {average:.1f} below {caps.min_specialist_avg_score:.1f}.",
-            "min_specialist_avg_score",
-        )
-    return {
-        **state,
-        "entry_review": {"status": "approved", "reason": "All three specialists approved."},
-        "risk_checks_passed": [*(state.get("risk_checks_passed") or []), "entry_review"],
-    }

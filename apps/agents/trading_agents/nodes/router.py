@@ -31,25 +31,11 @@ async def router_node(state: CouncilState, llm: LLM) -> CouncilState:
             f"  net_margin_pct: {facts.get('net_margin_pct', 'n/a')}\n"
             f"  revenue_growth_yoy_pct: {facts.get('revenue_growth_yoy_pct', 'n/a')}\n"
         )
-    hybrid = state.get("council_mode") == "hybrid"
-    if hybrid:
-        user += (
-            f"Proposed {state.get('selected_direction')} via {state.get('selected_strategy')}. "
-            "All three specialists are mandatory. Classify the regime and explain in one "
-            "sentence how it affects this setup. Include all three in analyst_subset."
-        )
     data, degraded = await complete_json(
         llm,
         system=ROUTER, user=user, model=Model.HAIKU, max_tokens=300,
-        retry_malformed=not hybrid,
         council_run_id=state.get("council_run_id"), user_id=state.get("user_id"),
     )
-    if hybrid and (
-        degraded or not data
-        or data.get("regime") not in ("bull", "bear", "choppy", "recovery", "slowdown", "speculative")
-        or not isinstance(data.get("rationale"), str) or not data["rationale"].strip()
-    ):
-        raise ValueError("Incomplete regime review")
     if data is None:
         logger.warning("router degraded — neutral fallback subset")
         data = {
@@ -58,8 +44,7 @@ async def router_node(state: CouncilState, llm: LLM) -> CouncilState:
             "rationale": "fallback after parse error",
         }
 
-    subset = (["technical", "fundamental", "macro"] if hybrid
-              else [str(a) for a in data.get("analyst_subset", ["technical"])])
+    subset = [str(a) for a in data.get("analyst_subset", ["technical"])]
 
     # Deterministic post-filter: an analyst whose feature block doesn't
     # exist has nothing real to read. The real provider OMITS the

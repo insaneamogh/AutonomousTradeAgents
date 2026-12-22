@@ -62,11 +62,17 @@ _PRICES: dict[str, ModelPrice] = {
         cache_read_per_million=0.30,
         cache_creation_per_million=3.75,
     ),
-    # Sonnet 5.5 — what a GLM call falls back to when Z.ai cannot be reached
+    # Sonnet 5.6 — what a GLM call falls back to when Z.ai cannot be reached
     # (llm.FALLBACK_MODEL). Anthropic list price: $2 in / $10 out per
     # million, cache reads $0.10, 5-minute cache writes $2.50. Without this
     # row a fallback call would be billed at the Sonnet 4.6 fallback rate
     # ($3/$15), overstating an outage's cost by half.
+    "claude-sonnet-5-6": ModelPrice(
+        input_per_million=2.00,
+        output_per_million=10.00,
+        cache_read_per_million=0.10,
+        cache_creation_per_million=2.50,
+    ),
     "claude-sonnet-5-5": ModelPrice(
         input_per_million=2.00,
         output_per_million=10.00,

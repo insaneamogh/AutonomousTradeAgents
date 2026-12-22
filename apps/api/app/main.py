@@ -355,8 +355,24 @@ _CSP_GOOGLE = (
     "frame-src 'self' https://accounts.google.com/gsi/; "
     "connect-src 'self' https://accounts.google.com/gsi/; frame-ancestors 'none'; base-uri 'none'"
 )
+
+
+def _inline_script_hashes(html: str) -> str:
+    """CSP sources for the page's own inline scripts. Without them the browser
+    blocks the one that restores the theme and fits an installed iPhone."""
+    import base64
+    import hashlib
+    import re
+
+    bodies = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
+    return " ".join(
+        f"'sha256-{base64.b64encode(hashlib.sha256(b.encode()).digest()).decode()}'" for b in bodies
+    )
+
+
 _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 _API_PATH_PREFIX = "/api/"
+_web_script_hashes = ""
 
 
 @app.middleware("http")
@@ -377,7 +393,11 @@ async def _security_headers(request, call_next):
         from app.services.auth.google_oauth import public_web_id
 
         csp = _CSP_GOOGLE if public_web_id() else _CSP_WEB
-    response.headers.setdefault("Content-Security-Policy", csp)
+    if csp in (_CSP_WEB, _CSP_GOOGLE):
+        policy = csp.replace("script-src 'self'", f"script-src 'self' {_web_script_hashes}", 1)
+    else:
+        policy = csp
+    response.headers.setdefault("Content-Security-Policy", policy)
     # The web app has no use for any of these either — deny every powerful
     # feature regardless of which policy branch served the response.
     response.headers.setdefault(
@@ -467,6 +487,7 @@ if _web_dist.is_dir():
         app.mount("/assets", StaticFiles(directory=_web_dist / "assets"), name="web-assets")
 
     _web_index = _web_dist / "index.html"
+    _web_script_hashes = _inline_script_hashes(_web_index.read_text())
     _public_files = {
         "push-worker.js",
         "manifest.webmanifest",

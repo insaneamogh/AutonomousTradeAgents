@@ -308,19 +308,13 @@ def draft_equity_proposal(
     sizer_note = f"Sizing ({sizing.method}): {sizing.notes}"
     combined_rationale = f"{rationale} | {sizer_note}" if rationale else sizer_note
 
-    # Exit plan — deterministic, disclosed at approval time. Time-stop
-    # mirrors the ghost evaluator's horizon mapping so executed and
-    # non-executed picks are graded over the same window.
-    time_stop_days = _TIME_STOP_BY_HORIZON.get(str(state.get("horizon", "short")), 5)
-    # When the horizon router sent this thesis to equity BECAUSE its horizon
-    # outlives an option, hold it for that horizon. A 5-day time stop on a
-    # 60-day momentum thesis is the mismatch the router exists to remove.
-    # horizon_trading_days travels with the proposal so ghost_eval grades a
-    # refused pick over the same window (it prefers this over the label).
-    horizon_trading_days: int | None = None
-    if state.get("instrument_route"):
-        horizon_trading_days = strategy_horizon_days(strategy_id)
-        time_stop_days = horizon_calendar_days(strategy_id)
+    # Hold for the window the signal measures, not the scan's label. A flat
+    # 5 days cut 60-day momentum short and paid the spread each week: on six
+    # years of these signals that lagged the same basket by about 7% a year,
+    # against 2-3% at 20 to 60 sessions. horizon_trading_days travels along so
+    # ghost_eval grades a refused pick over the same window.
+    horizon_trading_days = strategy_horizon_days(strategy_id)
+    time_stop_days = horizon_calendar_days(strategy_id)
     # R is a RATIO of distances, so it must be computed from absolute
     # distances — signing it off (entry - stop) yields a negative R on a
     # short, where the stop is legitimately above the entry.

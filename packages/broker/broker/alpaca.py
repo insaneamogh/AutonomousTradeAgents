@@ -20,6 +20,7 @@ from datetime import UTC, date, datetime
 from typing import NamedTuple
 
 import httpx
+from alpaca.common.exceptions import APIError
 from alpaca.data.enums import OptionsFeed
 from alpaca.data.requests import OptionChainRequest
 from alpaca.trading.client import TradingClient
@@ -326,6 +327,16 @@ class AlpacaBroker(BrokerInterface):
 
     async def get_order(self, broker_order_id: str) -> Order:
         raw = await asyncio.to_thread(self._client.get_order_by_id, broker_order_id)
+        return self._order_from_alpaca(raw)
+
+    async def find_order(self, client_order_id: str) -> Order | None:
+        """The order we submitted under this id, or None if Alpaca never got it."""
+        try:
+            raw = await asyncio.to_thread(self._client.get_order_by_client_id, client_order_id)
+        except APIError as exc:
+            if getattr(exc, "status_code", None) == 404:
+                return None
+            raise
         return self._order_from_alpaca(raw)
 
     async def open_equity_symbols(self) -> set[str]:

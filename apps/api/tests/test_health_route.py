@@ -100,7 +100,7 @@ def test_health_full_reconciler_muted_in_mock_mode(client: TestClient) -> None:
 
 
 def test_llm_health_says_when_the_council_is_on_the_fallback_model() -> None:
-    """A GLM outage is covered by Claude Sonnet 5.5 (llm.FALLBACK_MODEL).
+    """A GLM outage is covered by Claude Sonnet 5.6 (llm.FALLBACK_MODEL).
     The desk keeps working on a model that costs more, so the one place
     the operator looks has to say so; otherwise the only trace is a log
     line."""
@@ -119,5 +119,5 @@ def test_llm_health_says_when_the_council_is_on_the_fallback_model() -> None:
         llm_mod.reset_fallback_for_tests()
     assert noted.status == "warning"
     assert "GLM unreachable (timeout)" in noted.label
-    assert "claude-sonnet-5-5" in noted.label
+    assert "claude-sonnet-5-6" in noted.label
     assert "30d spend $1.00" in noted.label, "the spend figure is kept"

@@ -176,7 +176,7 @@ async def test_risk_veto_means_zero_model_calls(hybrid) -> None:
     assert llm.calls == []
 
 
-async def test_quiet_news_still_requires_full_review(hybrid) -> None:
+async def test_quiet_news_needs_no_model_call(hybrid) -> None:
     llm = _ReviewModel("VETO", "merger")
     for features in (
         _features(),
@@ -186,8 +186,7 @@ async def test_quiet_news_still_requires_full_review(hybrid) -> None:
         result = await run_council(**_NO_CALL_RUN, llm=llm, feature_provider=lambda *_, f=features: f)
         assert result["final_action"] == "BUY" and result["risk_approved"]
     assert llm.calls == []
-    assert llm.roles == ["router", "technical", "fundamental", "macro"] * 3
-    assert result["reasoning"]["entry_review"]["status"] == "approved"
+    assert llm.roles == []
 
 
 async def test_veto_turns_approval_into_hold_and_nothing_stays_approvable(hybrid) -> None:
@@ -337,86 +336,21 @@ def test_paused_or_stale_quant_stops_before_review():
     assert "paused" in quant.quant_hold_reason(state)
 
 
-async def test_full_review_veto(hybrid):
+async def test_analysts_are_never_asked_to_approve_an_entry(hybrid) -> None:
+    """2026-12-21: 37 entries passed risk and none survived a unanimous vote."""
     llm = _ReviewModel()
-    llm.veto = "fundamental"
-    progress = []
-    async def collect(event):
-        progress.append(event)
+    result = await run_council(**_NO_CALL_RUN, llm=llm, feature_provider=lambda *_: _features())
+    assert result["final_action"] == "BUY" and result["risk_approved"]
+    assert llm.calls == [] and llm.roles == []
+
+
+async def test_an_entry_is_held_for_its_strategy_window(hybrid) -> None:
+    from trading_agents.strategies.horizon import horizon_calendar_days
+
     result = await run_council(
-        **_NO_CALL_RUN, llm=llm, feature_provider=lambda *_: _features(), progress_cb=collect,
-    )
-    assert result["proposal"] is None and result["final_action"] == "HOLD"
-    assert result["reasoning"]["entry_review"]["status"] == "rejected"
-    assert "fundamental" in result["risk_reason"]
-    assert any(e.node == "macro" and e.summary and e.summary["score"] == 80 for e in progress)
-
-
-async def test_review_holds_on_missing_inputs_and_budget(hybrid):
-    from trading_agents.budget import BudgetBlocked
-
-    class Exhausted(_ReviewModel):
-        async def complete(self, **kwargs):
-            if "Macro Analyst" in kwargs["system"]:
-                raise BudgetBlocked("Budget")
-            return await super().complete(**kwargs)
-
-    llm = Exhausted()
-    for features in ({**_features(), "fundamentals": {}}, _features()):
-        result = await run_council(
-            **_NO_CALL_RUN, llm=llm, feature_provider=lambda *_, f=features: f,
-        )
-        assert result["proposal"] is None and not result["risk_approved"]
-        assert result["reasoning"]["entry_review"]["status"] == "unavailable"
-    assert "budget" in result["risk_reason"]
-
-
-async def test_hosted_quant_cannot_bypass_full_review(monkeypatch):
-    monkeypatch.setattr("trading_agents.runtime.council_mode", lambda: "quant")
-    monkeypatch.setattr("trading_agents.graph.hosted", lambda: True)
-    result = await run_council(**_NO_CALL_RUN, feature_provider=lambda *_: _features())
-    assert result["proposal"] is None and result["risk_veto_rule"] == "entry_review_unavailable"
-
-
-@pytest.mark.parametrize("broken_role", ["router", "technical", "fundamental", "macro"])
-async def test_incomplete_review_holds_without_paying_for_unusable_retry(hybrid, broken_role):
-    from trading_agents.cost_ledger import infer_role_from_system_prompt
-
-    class Truncated(_ReviewModel):
-        async def complete(self, **kwargs):
-            if infer_role_from_system_prompt(kwargs["system"]) == broken_role:
-                self.roles.append(broken_role)
-                return LLMResponse(model="fake-model", text='{"score":')
-            return await super().complete(**kwargs)
-
-    model = Truncated()
-    result = await run_council(**_NO_CALL_RUN, llm=model, feature_provider=lambda *_: _features())
-    assert model.roles.count(broken_role) == 1
-    assert result["proposal"] is None
-    assert result["risk_veto_rule"] == "entry_review_unavailable"
-    assert broken_role in result["risk_reason"].lower()
-
-
-async def test_hybrid_uses_full_specialist_ceiling_and_directional_scores(hybrid):
-    from trading_agents.nodes._specialist import MAX_TOKENS
-
-    requests = []
-
-    class Capture(_ReviewModel):
-        async def complete(self, **kwargs):
-            if "Analyst" in kwargs["system"]:
-                requests.append(kwargs)
-            return await super().complete(**kwargs)
-
-    await run_council(**_NO_CALL_RUN, llm=Capture(), feature_provider=lambda *_: _features())
-    assert len(requests) == 3
-    for request in requests:
-        assert request["max_tokens"] == MAX_TOKENS
-        assert "support for the proposed direction" in request["system"]
-        assert request["system"].count('"score":') == 1
-        if "Fundamental Analyst" in request["system"]:
-            assert "oppose a short" in request["system"]
-
+        **_NO_CALL_RUN, llm=_ReviewModel(), feature_provider=lambda *_: _features())
+    strategy = result["selected_strategy"]
+    assert result["proposal"]["timeStopDays"] == horizon_calendar_days(strategy) > 5
 
 def test_event_review_tag():
     from trading_agents.cost_ledger import infer_role_from_system_prompt

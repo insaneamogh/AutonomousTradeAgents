@@ -1,4 +1,4 @@
-"""GLM unreachable -> Claude Sonnet 5.5.
+"""GLM unreachable -> Claude Sonnet 5.6.
 
 Operator decision, 2026-11-12: "switch the model to sonnet 5.5 when glm is
 not reachable". Before this, a Z.ai outage made every council node raise,
@@ -6,7 +6,7 @@ every node abstain, and the desk HOLD all day with nothing in the log but
 transport errors.
 
 The two providers are different model generations, so the fallback is not
-"send the same request somewhere else": Sonnet 5.5 answers a non-default
+"send the same request somewhere else": Sonnet 5.6 answers a non-default
 ``temperature`` with a 400, and thinks by default against budgets that were
 sized for a model that does not. ``request_shape`` owns that difference and
 is tested here against the real request each fake client receives.
@@ -168,17 +168,17 @@ async def test_an_unreachable_glm_is_answered_by_sonnet_5_5(
     resp = await client.complete(system="You are the Router.", user="Ticker: SPY")
 
     assert resp.text == '{"score": 61}'
-    assert resp.model == "claude-sonnet-5-5"
+    assert resp.model == "claude-sonnet-5-6"
     assert resp.provider == "anthropic"
     assert resp.fallback is True
     assert primary.calls[0]["model"] == "glm-5.3", "GLM is still tried first"
-    assert fallback.calls[0]["model"] == "claude-sonnet-5-5"
+    assert fallback.calls[0]["model"] == "claude-sonnet-5-6"
 
 
 async def test_the_fallback_request_is_shaped_for_sonnet_5_5_not_for_glm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Sonnet 5.5 rejects a non-default temperature with a 400. Sent the
+    """Sonnet 5.6 rejects a non-default temperature with a 400. Sent the
     GLM request unchanged, the fallback would fail on every single call
     and the outage would look exactly as it did before."""
     client, primary, fallback = _glm_with_fallback(
@@ -192,8 +192,8 @@ async def test_the_fallback_request_is_shaped_for_sonnet_5_5_not_for_glm(
     assert sent_to_glm["temperature"] == 0.0
     assert "thinking" not in sent_to_glm
     assert "temperature" not in sent_to_sonnet
-    assert sent_to_sonnet["thinking"] == {"type": "between_tools"}
-    assert sent_to_sonnet["output_config"] == {"effort": "medium"}
+    assert sent_to_sonnet["thinking"] == {"type": "adaptive"}
+    assert sent_to_sonnet["output_config"] == {"effort": "low"}
     assert sent_to_sonnet["max_tokens"] == 300, "the caller's budget is not inflated"
     assert sent_to_sonnet["system"] == sent_to_glm["system"]
     assert sent_to_sonnet["messages"] == sent_to_glm["messages"]
@@ -423,10 +423,10 @@ def test_the_fallback_client_talks_to_anthropic_with_the_anthropic_key(
 
 
 def test_the_default_fallback_model_is_priced_at_list() -> None:
-    assert fallback_model() == FALLBACK_MODEL == "claude-sonnet-5-5"
+    assert fallback_model() == FALLBACK_MODEL == "claude-sonnet-5-6"
     assert FALLBACK_MODEL in _PRICES
     cost = compute_cost_usd(
-        model="claude-sonnet-5-5", input_tokens=1_000_000, output_tokens=200_000
+        model="claude-sonnet-5-6", input_tokens=1_000_000, output_tokens=200_000
     )
     assert cost == pytest.approx(2.00 + 2.00)
 
@@ -445,7 +445,7 @@ async def test_the_ledger_bills_the_model_that_answered(
 
     rows = await get_cost_ledger().all()
     assert len(rows) == 1
-    assert rows[0].model == "claude-sonnet-5-5"
+    assert rows[0].model == "claude-sonnet-5-6"
     assert rows[0].cost_usd == pytest.approx(4.00)
     assert rows[0].is_mock is False
 
@@ -461,7 +461,7 @@ async def test_decide_names_the_provider_that_answered(
     assert d.abstained is False
     assert d.direction == "bullish"
     assert d.provider == "anthropic"
-    assert d.model == "claude-sonnet-5-5"
+    assert d.model == "claude-sonnet-5-6"
 
 
 # ─────────────────────────────────────────────────────────────────────

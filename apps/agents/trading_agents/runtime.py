@@ -329,7 +329,7 @@ def _reasoning_block(final: CouncilState) -> dict[str, Any]:
         "feature_source": context.get("feature_source"),
         "execution_account": context.get("execution_account"),
         "hybrid_review": final.get("hybrid_review"),
-        "entry_review": final.get("entry_review"),
+        "shadow_rank": context.get("shadow_rank"),
         "strategy_fit": final.get("strategy_fit"),
         "selected_direction": final.get("selected_direction"),
         "router_rationale": final.get("router_rationale"),

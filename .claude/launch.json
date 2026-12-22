@@ -3,8 +3,10 @@
   "configurations": [
     {
       "name": "mobile-web",
-      "runtimeExecutable": "npx",
+      "runtimeExecutable": "env",
       "runtimeArgs": [
+        "EXPO_PUBLIC_API_URL=http://localhost:8000",
+        "npx",
         "expo",
         "start",
         "--web",

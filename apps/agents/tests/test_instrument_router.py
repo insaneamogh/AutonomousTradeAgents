@@ -67,7 +67,7 @@ async def test_the_router_takes_a_long_horizon_off_options_only_when_enabled(
     assert on["strategy_fit"]["instrument_route"]["instrument"] == "equity"
 
 
-async def test_a_routed_equity_thesis_is_held_for_its_own_horizon(
+async def test_an_equity_thesis_is_held_for_its_own_horizon(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(drafter_mod, "complete_json", AsyncMock(return_value=(
@@ -81,14 +81,12 @@ async def test_a_routed_equity_thesis_is_held_for_its_own_horizon(
         "technical": {"score": 60, "confidence": 0.6, "thesis": "t"},
     }
     plain = await drafter_mod.drafter_node(dict(state), llm=object())
-    assert plain["proposal"]["time_stop_days"] == 5
-    assert plain["proposal"]["horizon_trading_days"] is None
-
     routed = await drafter_mod.drafter_node(
         {**state, "instrument_route": {"instrument": "equity"}}, llm=object()
     )
-    assert routed["proposal"]["time_stop_days"] == horizon_calendar_days("momentum")
-    assert routed["proposal"]["horizon_trading_days"] == 60
+    for result in (plain, routed):
+        assert result["proposal"]["time_stop_days"] == horizon_calendar_days("momentum")
+        assert result["proposal"]["horizon_trading_days"] == 60
 
 
 @pytest.mark.parametrize(

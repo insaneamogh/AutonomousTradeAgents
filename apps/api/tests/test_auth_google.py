@@ -505,3 +505,13 @@ def test_web_id_alone_enables_google(client, monkeypatch, jwks_server):
     assert client.post("/api/v1/auth/google", json={"idToken": external}).status_code == 401
     monkeypatch.setenv("GOOGLE_OAUTH_WEB_CLIENT_ID", "accidental-secret")
     assert client.get("/api/v1/auth/methods").json()["googleWebClientId"] == ""
+
+
+def test_the_policy_allows_exactly_the_pages_own_inline_scripts() -> None:
+    """The browser blocked the script that restores the theme and fits an
+    installed iPhone, because the policy never named it."""
+    from app.main import _inline_script_hashes
+
+    page = '<script src="/a.js"></script><script>alert(1)</script>'
+    assert _inline_script_hashes(page) == "'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='"
+    assert _inline_script_hashes("<p>none</p>") == ""

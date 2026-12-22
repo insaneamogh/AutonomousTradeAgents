@@ -17,12 +17,14 @@ from typing import Any
 
 from engine.env import env_flag
 from engine.features import InsufficientBarsError
+from engine.risk import sector_for
 from engine.risk.markets import market_of
 from engine.scanner import ScanSignal
 from trading_agents.features import resolve_feature_provider
 from trading_agents.llm import LLM
 from trading_agents.memory import get_confidence_store, get_decision_log
 from trading_agents.runtime import run_council
+from trading_agents.strategies.portfolio_rank import Candidate
 
 logging.basicConfig(
     level=logging.INFO,
@@ -83,7 +85,8 @@ class SweepTally:
 
 
 def _with_scan_context(
-    provider: Any, scan_context: Mapping[str, SymbolScanContext]
+    provider: Any, scan_context: Mapping[str, SymbolScanContext],
+    ranks: dict[str, dict[str, Any]] | None = None,
 ) -> Any:
     """Wrap a feature provider so triggered runs carry their trigger reason.
 
@@ -97,6 +100,8 @@ def _with_scan_context(
         features = provider(symbol, horizon)
         if inspect.isawaitable(features):
             features = await features
+        if ranks and symbol in ranks:
+            features = {**features, "shadow_rank": ranks[symbol]}
         ctx = scan_context.get(symbol.upper())
         if ctx is None:
             return features
@@ -261,6 +266,7 @@ async def _score_candidates_for_sweep(
     feature_provider: Any,
     priors: Mapping[str, float],
     insufficient_bars: dict[str, str] | None = None,
+    picks: dict[str, Candidate] | None = None,
 ) -> tuple[dict[str, float | None], dict[str, float]]:
     """Score every symbol's deterministic strategy fit, spending ZERO LLM
     calls, so the real (paid) pass in ``main`` can ration a limited
@@ -330,6 +336,9 @@ async def _score_candidates_for_sweep(
         convictions[symbol] = (
             float(getattr(winner, "conviction", 0.0) or 0.0) if winner is not None else 0.0
         )
+        if picks is not None and winner and instrument == "equity" and hasattr(winner, "direction"):
+            picks[symbol] = Candidate(symbol, winner.strategy_id, winner.direction,
+                                      winner.score, convictions[symbol], sector_for(symbol))
     return out, convictions
 
 
@@ -544,7 +553,6 @@ async def _main(
     # for a caller that already knows the market is open.
     today = datetime.now(UTC).date()
     from engine.features import is_in_trading_day, is_us_trading_day
-    from engine.risk.markets import market_of
 
     is_open_day = is_in_trading_day if market == "IN" else is_us_trading_day
     if not (force or skip_calendar_gate) and not is_open_day(today):
@@ -595,9 +603,10 @@ async def _main(
     insufficient_bars: dict[str, str] = {}
     from engine.features.fundamentals import skip_filings
 
+    picks: dict[str, Candidate] = {}
     with skip_filings():
         scores, convictions = await _score_candidates_for_sweep(
-            watchlist, instrument_by_symbol or {}, feature_provider, priors, insufficient_bars
+            watchlist, instrument_by_symbol or {}, feature_provider, priors, insufficient_bars, picks
         )
     # Ranked by CONVICTION first, then score, then symbol.
     #
@@ -652,6 +661,19 @@ async def _main(
                 ",".join(sorted(below_floor)),
             )
         candidates = [s_ for s_ in candidates if s_ not in below_floor]
+
+    # Rank the same eligible pool independently. Neither score nor failure can
+    # affect the production order, risk limits, or number of paid calls.
+    account = getattr(inspect.unwrap(feature_provider), "execution_account", None)
+    if market == "US" and account and picks and env_flag("USE_POSTGRES"):
+        try:
+            from trading_agents.jobs.shadow_rank import shadow_ranks
+
+            ranks = await shadow_ranks(user_id, account, [picks[s] for s in candidates if s in picks])
+            if ranks:
+                feature_provider = _with_scan_context(feature_provider, {}, ranks)
+        except Exception:
+            log.warning("Shadow ranking unavailable; continuing standard sweep", exc_info=True)
 
     max_symbols = len(candidates) if quant else _max_llm_symbols_per_sweep()
     admitted = set(candidates[:max_symbols])

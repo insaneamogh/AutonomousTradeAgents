@@ -13,6 +13,7 @@ from e2e_harness import (
     decision_row,
     equity_proposal,
     fleet_tick,
+    order_rows,
     patch_broker,
     seed_account,
     seed_pending_proposal,
@@ -61,6 +62,57 @@ async def test_a_bracket_leg_that_fills_closes_the_decision_with_its_own_reason(
     d = await decision_row(pid)
     assert d.close_reason == reason
     assert d.realized_pnl == pnl
+    async with api_client() as api:
+        rows = (await api.get("/api/v1/agent/accountability")).json()["strategies"]
+        assert len(rows) == 1 and rows[0]["direction"] == "long"
+        assert rows[0]["closed"] == 1 and rows[0]["wins"] == int(pnl > 0)
+        assert rows[0]["realized"] == float(pnl)
+
+
+@pytest.mark.parametrize("reached_broker", [False, True])
+async def test_a_close_the_server_never_confirmed_cannot_strand_the_position(
+    monkeypatch: pytest.MonkeyPatch, outbox: list[dict], reached_broker: bool
+) -> None:
+    """Production, 2026-09-08 to 2026-12-22: the process died between writing
+    the close row and stamping the broker's id. The row stayed pending, every
+    later tick read "a close is in flight", and four positions never exited."""
+    from datetime import UTC, datetime, timedelta
+
+    from broker.types import OrderRequest, OrderType, Side, TimeInForce
+    from sqlalchemy import update
+
+    from engine.db.models import AgentDecision, Order
+    from engine.db.session import async_session_factory
+
+    sim = SimBroker()
+    pid = await _buy_aapl(monkeypatch, sim)
+    d = await decision_row(pid)
+    entry = (await order_rows(pid))[0]
+    client_id = f"agent-close-{d.id}"
+    now = datetime.now(UTC)
+    async with async_session_factory()() as s:
+        await s.execute(update(AgentDecision).where(AgentDecision.id == d.id).values(
+            user_responded_at=now - timedelta(days=120)))
+        s.add(Order(
+            user_id=d.user_id, broker_connection_id=entry.broker_connection_id,
+            agent_decision_id=d.id, client_order_id=client_id, symbol="AAPL", side="SELL",
+            qty=10, order_type="MARKET", status="pending", is_paper=True,
+            submitted_at=now - timedelta(hours=1),
+        ))
+        await s.commit()
+    if reached_broker:
+        await sim.cancel_open_orders("AAPL")
+        await sim.place_order(OrderRequest(
+            symbol="AAPL", side=Side.SELL, qty=10, order_type=OrderType.MARKET,
+            time_in_force=TimeInForce.DAY, client_order_id=client_id))
+
+    for _ in range(3):
+        await fleet_tick(monkeypatch)
+
+    assert "AAPL" not in sim.held
+    assert (await decision_row(pid)).closed_at is not None
+    sells = [o for o in sim.orders.values() if o.side is Side.SELL and o.filled_qty]
+    assert len(sells) == 1, "the position must be sold exactly once"
 
 
 async def test_stock_sold_by_hand_at_the_broker_is_an_external_close(
@@ -84,7 +136,7 @@ async def test_stock_sold_by_hand_at_the_broker_is_an_external_close(
     assert any(p["title"] == "Position closed at broker" for p in outbox)
 
 
-async def test_quant_paper_approval_without_model_is_blocked(monkeypatch):
+async def test_quant_council_to_paper_fill_without_a_model(monkeypatch):
     """Do not pre-seed the decision. Run sizing, risk, persistence and the API."""
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -122,13 +174,11 @@ async def test_quant_paper_approval_without_model_is_blocked(monkeypatch):
         response = await api.post(f"/api/v1/approvals/{pid}/decision",
                                   json={"outcome": "approved", "exitMode": "agent"})
         assert response.status_code == 200, response.text
-        assert response.json()["riskVetoRule"] == "entry_review_required"
-        assert not response.json()["executed"]
+        assert response.json()["executed"], response.json()
     await fleet_tick(monkeypatch)
     row = await decision_row(pid)
     assert row.reasoning["decision_source"] == "quant"
-    assert not row.fill_qty
-    assert "NVDA" not in sim.held
+    assert row.fill_qty == sim.held["NVDA"].qty > 0
 
 
 async def test_operations_observes_paper_fill(monkeypatch: pytest.MonkeyPatch, outbox: list[dict]) -> None:

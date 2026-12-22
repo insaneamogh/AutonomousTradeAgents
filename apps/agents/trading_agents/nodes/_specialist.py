@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
-from trading_agents.llm import LLM, Model, complete_json
+from trading_agents.llm import LLM, complete_json
 from trading_agents.nodes._guards import clamp_confidence, clamp_score
 from trading_agents.state import CouncilState
 
@@ -107,39 +107,10 @@ async def run_specialist(
     its verdict lands under on state, the label in ``degraded_nodes``, and
     the ``field`` prefix the clamp warnings log under.
     """
-    hybrid = state.get("council_mode") == "hybrid"
-    if hybrid:
-        # Retain each calibration rubric but give all roles one compact schema.
-        before, marker, rest = system.partition("Return strict JSON ONLY:")
-        if marker and "\n}" in rest:
-            system = before + rest.partition("\n}")[2]
-        system += (
-            "\nReturn strict JSON ONLY: "
-            '{"decision":<"APPROVE" or "VETO">,"score":<0-100>,"confidence":<0-1>,'
-            '"thesis":"one supporting fact and the strongest counterargument",'
-            '"citations":["field name","field name"]}. '
-            "Choose exactly APPROVE or VETO. Score 0-100 for support for the proposed direction, "
-            "not company quality or bullishness. For shorts, evidence of strength weighs against "
-            "the trade. Confidence is separate (0-1). Veto insufficient or conflicting evidence. "
-            "Use only supplied facts. Keep the thesis under 55 words and cite only two input "
-            "names. No extra fields."
-        )
-        header += (
-            f"Review {proposed_direction(state)} via {state.get('selected_strategy')}, "
-            f"regime {state.get('regime')}.\n"
-        )
     data, degraded = await complete_json(
-        llm, system=system, user=header + body, model=Model.HAIKU if hybrid else model,
-        max_tokens=MAX_TOKENS, retry_malformed=not hybrid,
+        llm, system=system, user=header + body, model=model, max_tokens=MAX_TOKENS,
         council_run_id=state.get("council_run_id"), user_id=state.get("user_id"),
     )
-    if hybrid and (
-        degraded or not data or data.get("decision") not in ("APPROVE", "VETO")
-        or type(data.get("score")) not in (float, int) or not 0 <= data["score"] <= 100
-        or type(data.get("confidence")) not in (float, int) or not 0 < data["confidence"] <= 1
-        or not isinstance(data.get("thesis"), str) or not data["thesis"].strip()
-    ):
-        raise ValueError("Incomplete specialist review")
     if data is None:
         # Same per-analyst log channel the three separate modules used, so
         # existing log filters on agents.node.technical keep working.
@@ -154,7 +125,6 @@ async def run_specialist(
 
     result: CouncilState = {**state, "degraded_nodes": degraded_nodes}
     result[name] = {
-        **({"decision": data["decision"]} if hybrid else {}),
         "score": clamp_score(data.get("score", 50.0), field=f"{name}.score"),
         "confidence": clamp_confidence(
             data.get("confidence", 0.0), field=f"{name}.confidence"
