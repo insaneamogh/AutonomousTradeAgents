@@ -270,7 +270,7 @@ async def test_filled_ledger_and_saved_review(monkeypatch, outbox):
         audit = (await api.get("/api/v1/decisions/agent-activity")).json()
         assert audit["grades"][0]["id"] == pid
         assert audit["grades"][0]["grade"] == "good"
-        assert audit["filled"] == 1
+        assert (audit["cleared"], audit["event_passed"], audit["submitted"], audit["filled"]) == (1, 1, 1, 1)
         result = await api.get("/api/v1/decisions/paper-performance")
         assert result.status_code == 200
         report = result.json()

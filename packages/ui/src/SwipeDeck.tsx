@@ -23,7 +23,7 @@
  */
 
 import { useMemo } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -34,6 +34,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
+import { PressScale, SPRING } from './press';
 import { cn } from './utils';
 
 export type SwipeDirection = 'left' | 'right' | 'up';
@@ -143,8 +144,8 @@ function TopDeckCard<T>({ item, renderItem, onAction, disabled, awaitAction }: T
             tx.value = reduced ? 0 : withTiming(awaitAction ? 0 : e.translationX, { duration: 180 });
             runOnJS(resolve)('up');
           } else {
-            tx.value = withSpring(0);
-            ty.value = withSpring(0);
+            tx.value = withSpring(0, SPRING);
+            ty.value = withSpring(0, SPRING);
           }
         }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -209,7 +210,8 @@ function ActionBar({
   return (
     <View className="flex-row gap-2">
       {actions.map((a) => (
-        <Pressable
+        <PressScale
+          containerStyle={{ flex: 1 }}
           key={a.direction}
           onPress={() => onAction(a.direction)}
           disabled={disabled}
@@ -217,7 +219,7 @@ function ActionBar({
           accessibilityRole="button"
           accessibilityLabel={a.accessibilityLabel ?? a.label}
           className={cn(
-            'min-h-[54px] flex-1 items-center justify-center rounded-2xl active:opacity-70',
+            'min-h-[54px] items-center justify-center rounded-2xl',
             disabled && 'opacity-60',
             a.tone === 'gain' && 'bg-gain-subtle dark:bg-gain-subtle-dark',
             a.tone === 'loss' && 'bg-loss-subtle dark:bg-loss-subtle-dark',
@@ -249,7 +251,7 @@ function ActionBar({
               {a.label}
             </Text>
           </View>
-        </Pressable>
+        </PressScale>
       ))}
     </View>
   );

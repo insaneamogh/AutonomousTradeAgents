@@ -162,7 +162,6 @@ function GroupRow({
   return (
     <PressScale
       haptic="selection"
-      scaleTo={0.985}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       testID={testID}
@@ -321,7 +320,6 @@ function SecurityCard() {
           <View style={styles.confirmActions}>
             <PressScale
               haptic="selection"
-              scaleTo={0.97}
               accessibilityRole="button"
               accessibilityLabel="Keep biometric enabled"
               onPress={() => setConfirmingOff(false)}
@@ -335,7 +333,6 @@ function SecurityCard() {
             </PressScale>
             <PressScale
               haptic="medium"
-              scaleTo={0.97}
               accessibilityRole="button"
               accessibilityLabel="Confirm disabling biometric"
               testID="confirm-biometric-off"
@@ -400,7 +397,6 @@ function AccountSection() {
           <View style={styles.signOutWrap}>
             <PressScale
               haptic="medium"
-              scaleTo={0.978}
               accessibilityRole="button"
               accessibilityLabel="Sign out"
               testID="sign-out"

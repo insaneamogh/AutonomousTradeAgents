@@ -11,10 +11,11 @@
  * rule the rest of this component follows.
  */
 
-import { ActivityIndicator, Pressable, Text } from 'react-native';
+import { ActivityIndicator, Text } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { cn } from '@app/ui';
+import { PressScale } from '@app/ui/press';
 
 interface GoogleSignInButtonProps {
   onPress: () => void;
@@ -56,7 +57,7 @@ export function GoogleSignInButton({
 }: GoogleSignInButtonProps) {
   const isDisabled = disabled || loading;
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
       disabled={isDisabled}
       accessibilityRole="button"
@@ -80,6 +81,6 @@ export function GoogleSignInButton({
           </Text>
         </>
       )}
-    </Pressable>
+    </PressScale>
   );
 }

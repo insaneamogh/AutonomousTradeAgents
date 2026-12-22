@@ -61,6 +61,30 @@ export interface BrokerCatalogEntry {
   supportsOptions: boolean;
   note: string | null;
   missingConfig: string[];
+  connectPath?: string;
+  /** Present when the owner pastes credentials instead of signing in. */
+  fields?: CredentialField[];
+}
+
+export interface CredentialField {
+  name: string;
+  label: string;
+  secret: boolean;
+  required: boolean;
+  helpUrl: string;
+}
+
+export function useConnectWithCredentials(path: string) {
+  const queryClient = useQueryClient();
+  const userId = useAuthStore((s) => s.user?.userId ?? null);
+  return useMutation({
+    // gcTime 0: a mutation keeps its variables, and these are secrets.
+    gcTime: 0,
+    mutationFn: (credentials: Record<string, string>) =>
+      request(path, { method: 'POST', body: { credentials } }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: brokerConnectionsKey(userId) }),
+  });
 }
 
 export interface VerifyConnectionResult {

@@ -6,6 +6,7 @@ import { ConfidenceBar, ErrorState, Skeleton, formatRelative } from '@app/ui';
 
 import { DirectionPill, HeroHeadline } from '@/components/bento';
 import { AgentActivity } from '@/components/daybook/AgentActivity';
+import { AgentPipeline } from '@/components/daybook/AgentPipeline';
 import { MarketScan } from '@/components/daybook/AgentProgress';
 import { AccordionCard } from '@/components/daybook/MotionPrimitives';
 import { PaperComparison } from '@/components/daybook/PaperComparison';
@@ -36,6 +37,8 @@ export default function StrategiesScreen() {
         <View style={styles.header}>
           <HeroHeadline>Agents</HeroHeadline>
         </View>
+
+        <AgentPipeline />
 
         {/* Primary overview + collapsible activity sections */}
         <AgentActivity />

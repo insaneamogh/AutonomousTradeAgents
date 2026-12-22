@@ -1,31 +1,15 @@
 import { BlurView } from 'expo-blur';
-import * as Haptics from 'expo-haptics';
 import type { Tabs } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
-import {
-  Keyboard,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type ViewStyle,
-} from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withSequence,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
+import { Keyboard, Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { glass } from '@app/ui/tokens';
 import { useIsWide } from '@/lib/layout';
 import { useIsDark, useReduced } from './daybook/style';
+import { PressScale, SPRING, haptic } from '@app/ui/press';
 
 type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
-const LIQUID_SPRING = { damping: 18, stiffness: 260, mass: 0.85 };
 
 export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: TabBarProps) {
   const dark = useIsDark();
@@ -37,8 +21,6 @@ export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: 
   const hasPlaced = useRef(false);
 
   const offset = useSharedValue(0);
-  const stretchX = useSharedValue(1);
-  const stretchY = useSharedValue(1);
 
   const count = Math.max(1, state.routes.length);
   const safeIndex = Math.max(0, Math.min(count - 1, state.index));
@@ -60,28 +42,13 @@ export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: 
     if (!hasPlaced.current || reduced !== false) {
       hasPlaced.current = true;
       offset.value = targetOffset;
-      stretchX.value = 1;
-      stretchY.value = 1;
       return;
     }
-    // Apple Fitness Liquid Glass slide + elastic surface-tension stretch
-    offset.value = withSpring(targetOffset, LIQUID_SPRING);
-    stretchX.value = withSequence(
-      withTiming(1.04, { duration: 110, easing: Easing.out(Easing.quad) }),
-      withSpring(1, { damping: 14, stiffness: 280, mass: 0.7 }),
-    );
-    stretchY.value = withSequence(
-      withTiming(0.98, { duration: 110, easing: Easing.out(Easing.quad) }),
-      withSpring(1, { damping: 15, stiffness: 300, mass: 0.7 }),
-    );
-  }, [offset, reduced, slot, stretchX, stretchY, targetOffset]);
+    offset.value = withSpring(targetOffset, SPRING);
+  }, [offset, reduced, slot, targetOffset]);
 
   const lensAnimated = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: offset.value },
-      { scaleX: stretchX.value },
-      { scaleY: stretchY.value },
-    ],
+    transform: [{ translateX: offset.value }],
   }));
 
   if (wide || typing) return null;
@@ -173,14 +140,12 @@ export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: 
             const color = focused ? g.activeInk : g.idleInk;
             return (
               <View key={route.key} style={styles.item}>
-                <Pressable
+                <PressScale
                   accessibilityRole="tab"
                   accessibilityLabel={title}
                   accessibilityState={{ selected: focused }}
                   onPress={() => {
-                    if (Platform.OS !== 'web') {
-                      void Haptics.selectionAsync().catch(() => {});
-                    }
+                    haptic('selection');
                     const event = emitter.emit({
                       type: 'tabPress',
                       target: route.key,
@@ -206,7 +171,7 @@ export function TabDock({ state, descriptors, emitter, navigateToTab, insets }: 
                       {title}
                     </Text>
                   </View>
-                </Pressable>
+                </PressScale>
               </View>
             );
           })}

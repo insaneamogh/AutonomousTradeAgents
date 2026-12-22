@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, ReduceMotion, useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 import type { ScorecardMonth } from '@app/shared-types';
@@ -7,6 +7,7 @@ import { cn } from '@app/ui';
 import { HeroHeadline, HeroSub, Tile, TileLabel } from '@/components/bento';
 import { monthAgreement, monthLabel } from '@/lib/calibration';
 import { Paper } from './Paper';
+import { PressScale } from '@app/ui/press';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const RADIUS = 36;
@@ -87,13 +88,14 @@ export function MonthlyCalibration({ months }: { months: ScorecardMonth[] }) {
             const active = month.month === item.month;
             const label = monthLabel(item.month, 'short');
             return (
-              <Pressable
+              <PressScale
                 key={item.month}
                 onPress={() => setSelected(item.month)}
                 accessibilityRole="button"
                 accessibilityLabel={`${item.month}, ${value == null ? 'no score' : `${Math.round(value)} percent agreement`}, ${item.totalReviewed} reviewed`}
                 accessibilityState={{ selected: active }}
-                className="min-h-[44px] min-w-[44px] flex-1 items-center justify-end gap-1"
+                containerStyle={styles.column}
+              className="min-h-[44px] items-center justify-end gap-1"
               >
                 <TileLabel>{value == null ? '—' : `${Math.round(value)}%`}</TileLabel>
                 <View
@@ -104,7 +106,7 @@ export function MonthlyCalibration({ months }: { months: ScorecardMonth[] }) {
                   style={{ height: Math.max(3, (value ?? 0) * 0.75) }}
                 />
                 <Text className="text-[13px] font-medium text-text-primary dark:text-text-primary-dark">{label}</Text>
-              </Pressable>
+              </PressScale>
             );
           })}
         </View>
@@ -115,3 +117,5 @@ export function MonthlyCalibration({ months }: { months: ScorecardMonth[] }) {
     </View>
   );
 }
+
+const styles = StyleSheet.create({ column: { flex: 1, minWidth: 44 } });

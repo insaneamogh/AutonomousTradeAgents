@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { StyleSheet, Pressable, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { OperationsConsole } from './OperationsConsole';
 import { type, useInk } from './style';
+import { PressScale } from '@app/ui/press';
 
 /** Collapsible card form of the console; the full screen is the /admin route. */
 export function Operations() {
@@ -9,7 +10,7 @@ export function Operations() {
   const ink = useInk();
   return (
     <View style={styles.section}>
-      <Pressable
+      <PressScale
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
@@ -18,7 +19,7 @@ export function Operations() {
         <Text style={[type.body, { color: ink.textPrimary }]}>
           {open ? 'Close operations' : 'Open operations'}
         </Text>
-      </Pressable>
+      </PressScale>
       {open && <OperationsConsole />}
     </View>
   );

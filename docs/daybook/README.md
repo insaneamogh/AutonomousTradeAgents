@@ -14,7 +14,23 @@ The implementation lives in [shared components](../../apps/mobile/src/components
 
 Settings opens separate screens for broker connections, trading controls and notifications. The desktop rail stays visible on these routes. Portfolio recycles open and closed position rows. The ledger requests 15 decisions per page.
 
-The proposal deck supports keyboard browsing on web. Opening a decision reveals its timeline over 220 ms. A confirmation shows a pending state until the server replies. A veto appears over 200 ms. Profit updates use a subtle opacity change. Decision dots and funnel bars start 8 ms apart, capped at 240 ms. Respect reduced motion and keep every result readable without animation.
+## Motion
+
+Every movement reports a real change. Animate transform and opacity on the UI thread. The two exceptions are the equity line, whose path morphs between ranges, and the filter chip highlight, which resizes. Springs are critically damped, exits are faster than entrances, and gestures can be caught mid-flight. With reduced motion, state changes at once and nothing is lost.
+
+| Behavior | What happens | Where |
+|---|---|---|
+| Press | Scale 0.97 in 100 ms, spring back. Haptics only for commits and selection changes. | [press.tsx](../../packages/ui/src/press.tsx) |
+| Figures | Changed digits roll over 450 ms, up for a rise and down for a fall. No count-up on first paint. Screen readers get the final value. | [RollingNumber](../../apps/mobile/src/components/daybook/RollingNumber.tsx) |
+| Journal | The sun arcs with the US session and a moon means closed, with the same fact in words. Sun and hills parallax, then a compact header with the portfolio value takes over. | [JournalCover](../../apps/mobile/src/components/daybook/JournalCover.tsx), [session clock](../../apps/mobile/src/lib/marketSession.ts) |
+| Decision deck | The card follows the finger and the next one rises with the drag. Release settles by distance and velocity. Arrows and J/K do the same. Browsing never approves anything. | [DecisionDeck](../../apps/mobile/src/components/daybook/DecisionDeck.tsx) |
+| Equity chart | Draws in once. Press, hold and drag for a crosshair with time and value, one selection tick per snapshot. Arrow keys and VoiceOver adjust step through it. A range change morphs over 240 ms. | [ChartLine](../../apps/mobile/src/components/daybook/ChartLine.tsx) |
+| Pipeline | Stages flow in once in reading order and expand on tap. Each states its window (latest sweep or 30 days). A stage with no recorded count reads "unavailable". | [AgentPipeline](../../apps/mobile/src/components/daybook/AgentPipeline.tsx) |
+| Lists and controls | Expand, insert and remove over 200 ms with 140 ms exits. Segmented controls and filter chips slide one highlight over about 210 ms. | [MotionPrimitives](../../apps/mobile/src/components/daybook/MotionPrimitives.tsx) |
+| Orders | Approve, close and cancel show only what the server said: checking, submitted, accepted or blocked with its rule. There is no optimistic success. | [order states](../../apps/mobile/src/lib/orderState.ts) |
+| Sheets | Follow the finger from the grabber and dismiss by distance or velocity, above the home indicator. | [Sheet](../../apps/mobile/src/components/daybook/Sheet.tsx) |
+
+The server checks risk and sends an order within one request, so the app cannot show those as two separate steps.
 
 ## Morrow on the Home Screen
 
@@ -55,7 +71,7 @@ On web, resolve the saved appearance before drawing the page. Keep the canvas, d
 - Target 16 px body copy, 14 px secondary text, 33–42 px phone titles, 42–62 px desktop titles and 44 px minimum touch areas. Give the phone 21 px side margins, reducing to 14 px on compact screens. Allow wrapping and test at enlarged text settings.
 - Use warm paper (#FAF9F5) and white cards in light mode. Use pure black (#000000) and charcoal cards (#1C1C1E) in dark mode. Use electric lime (#A4FF00) for active controls and key labels in dark mode, with deep leaf green on light surfaces. Reserve illustration and colored paper for the Journal sunrise and decision deck. Reserve green and red for meaningful outcomes, risk and safety. Keep navigation icons aligned and section backgrounds neutral.
 - Use the card stack for sequential decisions. Use rows for comparison and a time-ordered trace for causality. Avoid putting every number inside a separate box.
-- Animate a card leaving for about 340 ms, the next lifting for 410 ms, an overlay entering for 250 ms and chart reveals for 440–575 ms. Animate dots in reading order with 8 ms stagger and 310 ms duration. No ambient loops. Honor reduced motion and never require a swipe to complete an action.
+- Motion follows the rules under [Motion](#motion). No ambient loops. Honor reduced motion and never require a gesture to complete an action.
 - Pair color with text, count, sign and time window. Provide keyboard alternatives, readable focus, a textual chart summary and screen-reader labels for outcome groups. Test both themes on physical devices before release.
 
 ## Accounting and dot semantics

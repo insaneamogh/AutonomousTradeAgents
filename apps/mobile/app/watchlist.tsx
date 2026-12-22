@@ -184,7 +184,6 @@ export default function WatchlistScreen() {
           {/* Back pill */}
           <PressScale
             haptic="selection"
-            scaleTo={0.96}
             onPress={() => goBack(router)}
             accessibilityRole="button"
             accessibilityLabel="Back"
@@ -294,7 +293,6 @@ export default function WatchlistScreen() {
                     <PressScale
                       key={ac}
                       haptic="selection"
-                      scaleTo={0.97}
                       onPress={() => {
                         setAssetClass(ac);
                         setError(null);
@@ -369,7 +367,6 @@ export default function WatchlistScreen() {
                   {draft.length > 0 ? (
                     <PressScale
                       haptic="selection"
-                      scaleTo={0.9}
                       accessibilityRole="button"
                       accessibilityLabel="Clear symbol input"
                       onPress={() => {
@@ -386,7 +383,6 @@ export default function WatchlistScreen() {
 
                 <PressScale
                   haptic="medium"
-                  scaleTo={0.96}
                   accessibilityRole="button"
                   accessibilityLabel={`Add ${draft.trim().toUpperCase() || 'symbol'} to watchlist`}
                   accessibilityState={{
@@ -438,7 +434,6 @@ export default function WatchlistScreen() {
                           ) : null}
                           <PressScale
                             haptic="selection"
-                            scaleTo={0.985}
                             accessibilityRole="button"
                             accessibilityLabel={
                               alreadyAdded
@@ -540,7 +535,6 @@ export default function WatchlistScreen() {
                 {!isDemo && !confirmReset ? (
                   <PressScale
                     haptic="selection"
-                    scaleTo={0.96}
                     accessibilityRole="button"
                     disabled={busy}
                     accessibilityLabel="Reset to Alpaca default symbols"
@@ -573,7 +567,6 @@ export default function WatchlistScreen() {
                   <View style={styles.confirmActions}>
                     <PressScale
                       haptic="selection"
-                      scaleTo={0.97}
                       accessibilityRole="button"
                       disabled={busy}
                       onPress={() => setConfirmReset(null)}
@@ -592,7 +585,6 @@ export default function WatchlistScreen() {
                     </PressScale>
                     <PressScale
                       haptic="medium"
-                      scaleTo={0.97}
                       accessibilityRole="button"
                       disabled={busy}
                       onPress={() => void handleResetDefaults()}
@@ -673,7 +665,6 @@ export default function WatchlistScreen() {
                     <PressScale
                       key={sym}
                       haptic="selection"
-                      scaleTo={0.95}
                       accessibilityRole="button"
                       accessibilityLabel={`Add ${sym} to watchlist`}
                       disabled={isDemo || addSymbol.isPending}
@@ -756,7 +747,6 @@ export default function WatchlistScreen() {
                             ) : (
                               <PressScale
                                 haptic="selection"
-                                scaleTo={0.92}
                                 disabled={isDemo || resetting}
                                 onPress={() => handleRemove(item.symbol)}
                                 accessibilityRole="button"

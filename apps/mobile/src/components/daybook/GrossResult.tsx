@@ -1,9 +1,10 @@
-import { Animated, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { request } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import { formatMoney, type Currency } from '../home/format';
-import { useInk, useReveal } from './style';
+import { useInk } from './style';
+import { RollingNumber } from './RollingNumber';
 
 interface Summary {
   brokers: {
@@ -24,19 +25,10 @@ export function GrossResult() {
     refetchInterval: 60000,
     retry: false,
   });
-  const refresh = useReveal(
-    JSON.stringify(data?.brokers.map((b) => b.profitWindow?.realizedPnl)),
-    200,
-  );
   if (!data?.brokers.some((b) => b.profitWindow)) return null;
 
   return (
-    <Animated.View
-      style={[
-        styles.result,
-        { opacity: refresh.interpolate({ inputRange: [0, 1], outputRange: [0.78, 1] }) },
-      ]}
-    >
+    <View style={styles.result}>
       {data.brokers.map(({ broker, currency, profitWindow: w }) => {
         if (!w) return null;
         const positive = w.realizedPnl > 0;
@@ -46,32 +38,31 @@ export function GrossResult() {
         const formatted = `${sign}${formatMoney(Math.abs(w.realizedPnl), currency, 2)}`;
 
         return (
-          <Text
-            key={broker}
-            accessibilityLabel={`${formatted} realized profit and loss, ${w.completedTrades} closed in 24 hours, ${currency}`}
-            style={[styles.line, { color: ink.textSecondary }]}
-          >
-            <Text style={[styles.figure, { color: tone }]}>{formatted}</Text>
+          <View key={broker} style={styles.line}>
+            <RollingNumber
+              text={formatted}
+              value={w.realizedPnl}
+              accessibilityLabel={`${formatted} realized profit and loss, ${w.completedTrades} closed in 24 hours, ${currency}`}
+              style={[styles.figure, { color: tone }]}
+            />
             <Text style={[styles.meta, { color: ink.textSecondary }]}>
-              {' '}
               realized · {w.completedTrades} closed · 24h {currency}
             </Text>
-          </Text>
+          </View>
         );
       })}
-    </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   result: { gap: 4 },
-  line: { fontFamily: 'Figtree', fontSize: 15, lineHeight: 22 },
+  line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6 },
   figure: {
     fontFamily: 'Figtree',
     fontSize: 22,
     lineHeight: 28,
     fontWeight: '600',
-    fontVariant: ['tabular-nums'],
     letterSpacing: -0.5,
   },
   meta: {

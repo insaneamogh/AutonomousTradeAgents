@@ -1,26 +1,77 @@
-import { useId } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useId } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { useMarketSession } from '@/hooks/useMarketSession';
+import { RollingNumber } from './RollingNumber';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { MessageCircle } from 'lucide-react-native';
 import { PressScale } from './MotionPrimitives';
 import { GrossResult } from './GrossResult';
-import { type, useInk, useIsDark, useReveal } from './style';
+import { type, useInk, useIsDark, useReduced } from './style';
 
-// One moving sun and two cut-paper ridges, entirely decorative. No price data.
+// Cut-paper ridges and a sun whose position is today's US session: it rises
+// after the open, peaks midday and sets at the close. A moon means closed. No
+// price data. The line under the figures says the same thing in words.
+export interface Figure {
+  text: string;
+  value: number;
+}
+
 export function JournalCover({
   equity,
   movement,
   onChat,
+  scrollY,
 }: {
-  equity: string | null;
-  movement: string | null;
+  equity: Figure | null;
+  movement: Figure | null;
   onChat: () => void;
+  /** Scroll offset, for parallax. */
+  scrollY: SharedValue<number>;
 }) {
   const dark = useIsDark(),
     ink = useInk();
   const id = 'sky' + useId().replace(/[^a-z0-9]/gi, '');
-  const sunrise = useReveal('journal', 530);
-  const sky = dark ? '#302B48' : '#ECE7FF';
+  const session = useMarketSession();
+  const reduced = useReduced();
+  const night = !session.open;
+  const sky = night ? (dark ? '#1C1B2E' : '#DEDCEE') : dark ? '#302B48' : '#ECE7FF';
+  const glow = night ? (dark ? '#2C2A47' : '#CBC8E4') : dark ? '#74475F' : '#FFD7B0';
+  // Arc across the right-hand side: low at the bells, high at midday.
+  const sunX = night ? 0 : -44 + 56 * session.progress;
+  const sunY = night ? 34 : 44 - 48 * Math.sin(Math.PI * session.progress);
+  const rise = useSharedValue(0);
+  const settled = useSharedValue(1);
+  useEffect(() => {
+    if (reduced !== false) return;
+    settled.value = 0;
+    settled.value = withTiming(1, { duration: 530 });
+  }, [reduced, settled]);
+  useEffect(() => {
+    rise.value = reduced === false ? withTiming(sunY, { duration: 450 }) : sunY;
+  }, [sunY, reduced, rise]);
+  const depth = reduced === false ? 1 : 0;
+  const sunStyle = useAnimatedStyle(
+    () => ({
+      transform: [
+        { translateX: sunX },
+        {
+          translateY:
+            rise.value + (1 - settled.value) * 32 + depth * 0.4 * Math.max(0, scrollY.value),
+        },
+      ],
+    }),
+    [sunX, depth],
+  );
+  const ridgeStyle = useAnimatedStyle(
+    () => ({ transform: [{ translateY: depth * 0.18 * Math.max(0, scrollY.value) }] }),
+    [depth],
+  );
   const chatFill = dark ? '#FFFFFF20' : '#FFFFFFB8';
   const far = dark ? '#68588F' : '#B3A4ED';
   const near = dark ? '#4B4475' : '#8A7BD1';
@@ -31,34 +82,34 @@ export function JournalCover({
           <Defs>
             <LinearGradient id={id} x1="20%" x2="100%" y1="80%" y2="10%">
               <Stop offset="0" stopColor={sky} />
-              <Stop offset="1" stopColor={dark ? '#74475F' : '#FFD7B0'} />
+              <Stop offset="1" stopColor={glow} />
             </LinearGradient>
           </Defs>
           <Rect height="100%" width="100%" fill={`url(#${id})`} />
         </Svg>
-        <Animated.View
-          style={[
-            styles.sun,
-            {
-              transform: [
-                { translateY: sunrise.interpolate({ inputRange: [0, 1], outputRange: [32, 0] }) },
-              ],
-            },
-          ]}
-        >
+        <Animated.View style={[styles.sun, sunStyle]}>
           <Svg width={90} height={90} aria-hidden>
-            <Circle
-              cx={45}
-              cy={45}
-              r={44}
-              stroke={dark ? '#FFD690' : '#CE705D'}
-              opacity={0.45}
-              fill="none"
-            />
-            <Circle cx={45} cy={45} r={36} fill={dark ? '#FFC388' : '#F28366'} />
+            {night ? (
+              <Path
+                d="M52 22A24 24 0 1 0 69 57A20 20 0 0 1 52 22Z"
+                fill={dark ? '#CFCBEA' : '#FFFFFF'}
+              />
+            ) : (
+              <>
+                <Circle
+                  cx={45}
+                  cy={45}
+                  r={44}
+                  stroke={dark ? '#FFD690' : '#CE705D'}
+                  opacity={0.45}
+                  fill="none"
+                />
+                <Circle cx={45} cy={45} r={36} fill={dark ? '#FFC388' : '#F28366'} />
+              </>
+            )}
           </Svg>
         </Animated.View>
-        <View style={styles.ridges}>
+        <Animated.View style={[styles.ridges, ridgeStyle]}>
           <Svg
             width="100%"
             height="100%"
@@ -79,7 +130,7 @@ export function JournalCover({
               />
             ))}
           </Svg>
-        </View>
+        </Animated.View>
         <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} aria-hidden>
           <Defs>
             <LinearGradient id={id + 'fade'} x1="0%" x2="78%" y1="0%" y2="0%">
@@ -101,17 +152,23 @@ export function JournalCover({
         {equity && (
           <View style={styles.balance}>
             <Text style={[type.label, { color: ink.textSecondary }]}>Portfolio value</Text>
-            <Text
-              adjustsFontSizeToFit
-              numberOfLines={1}
+            <RollingNumber
+              text={equity.text}
+              value={equity.value}
+              accessibilityLabel={`Portfolio value ${equity.text}`}
               style={[type.number, styles.value, { color: ink.textPrimary }]}
-            >
-              {equity}
-            </Text>
-            {movement && <Text style={[type.body, { color: ink.textPrimary }]}>{movement}</Text>}
+            />
+            {movement && (
+              <RollingNumber
+                text={movement.text}
+                value={movement.value}
+                style={[type.body, { color: ink.textPrimary }]}
+              />
+            )}
           </View>
         )}
         <GrossResult />
+        <Text style={[styles.session, { color: ink.textSecondary }]}>{session.label}</Text>
         <PressScale
           onPress={onChat}
           accessibilityRole="button"
@@ -147,6 +204,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     marginTop: 6,
   },
+  session: { fontFamily: 'Figtree', fontSize: 12, lineHeight: 17 },
   sun: { position: 'absolute', right: '11%', top: 16 },
   ridges: { position: 'absolute', width: '65%', right: 0, bottom: 0, height: 110 },
   caption: { width: '70%', gap: 6 },

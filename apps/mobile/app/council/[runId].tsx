@@ -12,7 +12,7 @@ import { MotionReveal } from '@/components/MotionReveal';
 // never green, per DESIGN.md), vetoed shows the named rule.
 
 import { useMemo } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
@@ -22,6 +22,7 @@ import { cn } from '@app/ui';
 import { BentoCTA, HeroHeadline, HeroSub, Tile } from '@/components/bento';
 import { useCouncilProgress } from '@/hooks/useCouncilRun';
 import { runErrorMessage } from '@/lib/api';
+import { PressScale } from '@app/ui/press';
 
 const NODE_ORDER: CouncilNode[] = [
   'selector',
@@ -80,7 +81,7 @@ export default function CouncilTheaterScreen() {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
-        <Pressable
+        <PressScale
           onPress={() => goBack(router)}
           accessibilityRole="button"
           accessibilityLabel="Go back"
@@ -89,7 +90,7 @@ export default function CouncilTheaterScreen() {
           <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
             ← Back
           </Text>
-        </Pressable>
+        </PressScale>
 
         <Tile className="gap-2 overflow-hidden">
           <Paper />

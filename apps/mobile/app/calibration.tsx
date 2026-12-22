@@ -7,7 +7,7 @@ import { MonthlyCalibration } from '@/components/daybook/MonthlyCalibration';
 // override verdict: when you disagreed with the agent and the trade
 // closed, who was right?
 
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
@@ -15,6 +15,7 @@ import { ErrorState, EmptyState, Skeleton, cn } from '@app/ui';
 
 import { HeroHeadline, HeroSub, Tile, TileLabel, TileValue } from '@/components/bento';
 import { useCalibrationScorecard } from '@/hooks/useCalibration';
+import { PressScale } from '@app/ui/press';
 
 export default function CalibrationScreen() {
   const router = useRouter();
@@ -23,7 +24,7 @@ export default function CalibrationScreen() {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
-        <Pressable
+        <PressScale
           onPress={() => goBack(router)}
           accessibilityRole="button"
           accessibilityLabel="Go back"
@@ -32,7 +33,7 @@ export default function CalibrationScreen() {
           <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
             ← Back
           </Text>
-        </Pressable>
+        </PressScale>
 
         <View>
           <HeroHeadline>My grades</HeroHeadline>

@@ -34,7 +34,7 @@ import {
 import { useFonts } from 'expo-font';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
-import { Pressable, Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
@@ -52,6 +52,7 @@ import type { AuthStatus } from '@/stores/authStore';
 import { useThemeStore } from '@/stores/themeStore';
 
 import '../src/global.css';
+import { PressScale } from '@app/ui/press';
 
 // Foreground notification policy — show heads-up banner + play sound. We
 // configure once at module-eval time so the policy is in place before the
@@ -119,14 +120,14 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
         <Text style={[styles.errorBody, { color: ink.textSecondary }]} numberOfLines={4}>
           {error?.message || 'An unexpected error interrupted this screen.'}
         </Text>
-        <Pressable
+        <PressScale
           accessibilityRole="button"
           accessibilityLabel="Try again"
           onPress={() => void retry()}
           style={[styles.errorButton, { backgroundColor: ink.cta }]}
         >
           <Text style={[styles.errorButtonLabel, { color: ink.ctaLabel }]}>Try again</Text>
-        </Pressable>
+        </PressScale>
       </View>
     </SafeAreaView>
   );

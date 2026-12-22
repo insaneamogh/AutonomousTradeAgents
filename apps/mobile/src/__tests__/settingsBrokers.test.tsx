@@ -1,13 +1,4 @@
-import type * as Native from 'react-native';
 
-jest.mock('react-native-reanimated', () => ({
-  __esModule: true,
-  default: { View: jest.requireActual<typeof Native>('react-native').View },
-  useSharedValue: (value: number) => ({ value }),
-  useAnimatedStyle: (style: () => object) => style(),
-  withSpring: (value: number) => value,
-  withTiming: (value: number) => value,
-}));
 /**
  * Phone Settings: broker connect/verify flows and the trading-mode card.
  * Hooks are mocked; the screen's own state logic is what is under test.
@@ -16,7 +7,7 @@ jest.mock('react-native-reanimated', () => ({
 import type * as ButtonModule from '../../../../packages/ui/src/Button';
 import type * as CardModule from '../../../../packages/ui/src/Card';
 import type * as ToggleModule from '../../../../packages/ui/src/Toggle';
-import type * as HapticPressableModule from '../../../../packages/ui/src/HapticPressable';
+import type * as PressModule from '../../../../packages/ui/src/press';
 import type * as EmptyStateModule from '../../../../packages/ui/src/EmptyState';
 import type * as ErrorStateModule from '../../../../packages/ui/src/ErrorState';
 import type * as UtilsModule from '../../../../packages/ui/src/utils';
@@ -34,7 +25,7 @@ jest.mock('@app/ui', () => {
     ...jest.requireActual<typeof ButtonModule>('../../../../packages/ui/src/Button'),
     ...jest.requireActual<typeof CardModule>('../../../../packages/ui/src/Card'),
     ...jest.requireActual<typeof ToggleModule>('../../../../packages/ui/src/Toggle'),
-    ...jest.requireActual<typeof HapticPressableModule>('../../../../packages/ui/src/HapticPressable'),
+    ...jest.requireActual<typeof PressModule>('../../../../packages/ui/src/press'),
     ...jest.requireActual<typeof EmptyStateModule>('../../../../packages/ui/src/EmptyState'),
     ...jest.requireActual<typeof ErrorStateModule>('../../../../packages/ui/src/ErrorState'),
     ...jest.requireActual<typeof UtilsModule>('../../../../packages/ui/src/utils'),
@@ -294,6 +285,34 @@ describe('BrokersCard', () => {
     expect(byId(tree, 'connect-upstox-disabled').props.disabled).toBe(true);
     expect(text(tree)).toContain('Coming later');
     expect(has(tree, 'connect-zerodha')).toBe(false);
+  });
+
+  it('sends pasted Groww credentials once and forgets them', async () => {
+    setConnections([]);
+    const connect = jest.fn((_values: unknown, o: { onSuccess: () => void }) => o.onSuccess());
+    bc.useConnectWithCredentials.mockReturnValue({ mutate: connect, isPending: false, isError: false });
+    const field = (name: string, required: boolean) => ({
+      name, label: name, secret: true, required, helpUrl: 'https://groww.in/trade-api/api-keys',
+    });
+    bc.useBrokerCatalog.mockReturnValue({
+      data: [
+        { id: 'groww', name: 'Groww', market: 'IN', currency: 'INR', auth: 'api_key', status: 'available', supportsPaper: true, supportsOptions: false, note: null, missingConfig: [], connectPath: '/api/v1/broker/connect/groww/credentials', fields: [field('api_key', true), field('api_secret', false)] },
+      ],
+      isError: false,
+    });
+    const tree = render(<BrokersCard />);
+    expect(text(tree)).toContain('no order is sent');
+    expect(byId(tree, 'connect-groww').props.disabled).toBe(true);
+    expect(byId(tree, 'groww-api_key').props.secureTextEntry).toBe(true);
+    act(() => {
+      (byId(tree, 'groww-api_key').props.onChangeText as (text: string) => void)('k');
+    });
+    await act(async () => {
+      await press(tree, 'connect-groww');
+    });
+    expect(connect).toHaveBeenCalledWith({ api_key: 'k' }, expect.anything());
+    expect(bc.useConnectWithCredentials).toHaveBeenCalledWith('/api/v1/broker/connect/groww/credentials');
+    expect(byId(tree, 'groww-api_key').props.value).toBe('');
   });
 
   it('real-money consent toggle appears only for non-paper connections', () => {

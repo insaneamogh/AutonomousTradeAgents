@@ -14,7 +14,9 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+
+import { PressScale } from './press';
 
 import { Button } from './Button';
 import { Card } from './Card';
@@ -150,7 +152,7 @@ export function ApprovalCard({
       </Text>
 
       {/* Expandable bull / bear */}
-      <Pressable
+      <PressScale
         onPress={() => setExpanded((v) => !v)}
         accessibilityRole="button"
         accessibilityLabel={expanded ? 'Hide bull and bear case' : 'Show bull and bear case'}
@@ -158,7 +160,7 @@ export function ApprovalCard({
         <Text className="text-[13px] font-medium text-accent-text dark:text-accent-text-dark">
           {expanded ? '▾ Hide reasoning' : '▸ Why this trade'}
         </Text>
-      </Pressable>
+      </PressScale>
 
       {expanded && (
         <View className="gap-3">

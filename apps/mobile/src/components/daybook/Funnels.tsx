@@ -10,7 +10,7 @@
  */
 import { MotionReveal } from '../MotionReveal';
 import { useState } from 'react';
-import { StyleSheet, Pressable, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { FunnelStageDto, ScanFunnelSweepDto, ScanFunnelUniverseDto } from '@app/shared-types';
 import { Skeleton } from '@app/ui';
 
@@ -18,6 +18,7 @@ import { Tile, TileLabel } from '@/components/bento';
 import { ago, humanize } from '@/lib/format';
 
 import { useInk } from './style';
+import { PressScale } from '@app/ui/press';
 
 export type FunnelScale = 'linear' | 'log';
 
@@ -218,7 +219,7 @@ export function ContractFunnel({
       {!empty && !loading && base > 0 ? (
         <View className="flex-row gap-2" accessibilityRole="tablist">
           {(['linear', 'log'] as const).map((s) => (
-            <Pressable
+            <PressScale
               key={s}
               onPress={() => setScale(s)}
               accessibilityRole="tab"
@@ -233,7 +234,7 @@ export function ContractFunnel({
               >
                 {s === 'linear' ? 'Linear' : 'Log'}
               </Text>
-            </Pressable>
+            </PressScale>
           ))}
         </View>
       ) : null}

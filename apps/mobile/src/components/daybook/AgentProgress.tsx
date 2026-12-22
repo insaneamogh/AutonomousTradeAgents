@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { RotateCcw } from 'lucide-react-native';
 import type { CouncilProgressResponse, ScanFunnelSweepDto } from '@app/shared-types';
@@ -8,6 +8,8 @@ import { useScanFunnel } from '@/hooks/useScanFunnel';
 import { type, useInk, useReduced, useReveal, ease, driver } from './style';
 import { Paper } from './Paper';
 import { councilState } from './progress';
+import { plainHeadline } from '@/lib/autonomyCopy';
+import { PressScale } from '@app/ui/press';
 
 const scanBlue = '#33c2f3';
 const styles = StyleSheet.create({
@@ -93,14 +95,14 @@ function Sweep({ sweep: s }: { sweep: ScanFunnelSweepDto }) {
           </Text>
         </View>
         {!reduced && (
-          <Pressable
+          <PressScale
             accessibilityLabel="Replay scan breakdown"
             accessibilityRole="button"
             onPress={() => setReplay((x) => x + 1)}
             style={styles.button}
           >
             <RotateCcw size={18} color={ink.accentPrimary} />
-          </Pressable>
+          </PressScale>
         )}
       </View>
       <View style={styles.grid}>
@@ -167,7 +169,7 @@ export function MarketScan() {
           {data ? 'Refresh failed. Showing the previous scan.' : 'Unable to load the latest scan.'}
         </Text>
       )}
-      <Pressable
+      <PressScale
         accessibilityRole="button"
         disabled={isFetching}
         onPress={() => void refetch()}
@@ -176,7 +178,7 @@ export function MarketScan() {
         <Text style={[type.body, { color: ink.accentText }]}>
           {isFetching ? 'Checking for scans…' : 'Refresh results'}
         </Text>
-      </Pressable>
+      </PressScale>
     </View>
   );
 }
@@ -190,7 +192,7 @@ function WaitingForScan() {
         No scan recorded since the scanner started.
       </Text>
       <Text style={[type.label, { color: ink.textSecondary }]}>
-        {data?.headline ?? 'The next completed scan will show how many symbols passed screening.'}
+        {data ? plainHeadline(data) : 'The next completed scan will show how many symbols passed screening.'}
       </Text>
       {data?.nextSweepAt && (
         <Text style={[type.label, { color: ink.textSecondary }]}>

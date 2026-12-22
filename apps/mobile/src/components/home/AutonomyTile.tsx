@@ -1,16 +1,16 @@
 // One fact: is the desk trading by itself. A crisp semantic verdict word;
 // tap to open the checklist, where every failing check carries its fix.
 
-import { useEffect, useState } from 'react';
-import { AccessibilityInfo, LayoutAnimation, Platform, Text, UIManager, View } from 'react-native';
+import { useState } from 'react';
+import { Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
-import { HapticPressable, Skeleton, cn } from '@app/ui';
+import { Skeleton, cn } from '@app/ui';
+import { PressScale, useReduced } from '@app/ui/press';
 
+import { collapseOut, expandIn, layoutShift } from '@/components/daybook/MotionPrimitives';
 import { useAutonomy } from '@/hooks/useAutonomy';
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
+import { plainHeadline } from '@/lib/autonomyCopy';
 
 const VERDICT: Record<string, { word: string; tone: string; dot: string }> = {
   running: {
@@ -33,23 +33,7 @@ const VERDICT: Record<string, { word: string; tone: string; dot: string }> = {
 export function AutonomyTile() {
   const { data, isLoading, isError } = useAutonomy();
   const [open, setOpen] = useState(false);
-  const [reduced, setReduced] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled?.()
-      ?.then((v) => {
-        if (active) setReduced(Boolean(v));
-      })
-      .catch(() => {
-        if (active) setReduced(true);
-      });
-    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', setReduced);
-    return () => {
-      active = false;
-      sub?.remove();
-    };
-  }, []);
+  const reduced = useReduced();
 
   if (isLoading) {
     return (
@@ -87,23 +71,20 @@ export function AutonomyTile() {
   const modelRouting = checks.find((c) => c.id === 'llm');
   const failing = checks.filter((c) => !c.ok).length;
 
-  const toggle = () => {
-    if (Platform.OS !== 'web' && !reduced) {
-      LayoutAnimation.configureNext?.(LayoutAnimation.Presets.easeInEaseOut);
-    }
-    setOpen((o) => !o);
-  };
+  const toggle = () => setOpen((o) => !o);
 
   return (
-    <HapticPressable
-      haptic="light"
+    <PressScale
       onPress={toggle}
       accessibilityRole="button"
       accessibilityState={{ expanded: open }}
       accessibilityLabel={`Autonomy ${v.word}. ${open ? 'Hide' : 'Show'} checklist`}
       testID="autonomy-toggle"
     >
-      <View className="gap-1.5 py-2">
+      <Animated.View
+        layout={reduced === false ? layoutShift : undefined}
+        className="gap-1.5 py-2"
+      >
         <View className="flex-row items-center justify-between gap-2">
           <Text className="font-sans text-[12px] font-semibold uppercase tracking-[0.6px] text-text-tertiary dark:text-text-tertiary-dark">
             Autonomy
@@ -116,7 +97,7 @@ export function AutonomyTile() {
           </View>
         </View>
         <Text className="font-sans text-[14px] leading-[20px] text-text-primary dark:text-text-primary-dark">
-          {data.headline}
+          {plainHeadline(data)}
         </Text>
         {!open && modelRouting && (
           <Text className="font-sans text-[13px] leading-[18px] text-text-secondary dark:text-text-secondary-dark">
@@ -137,7 +118,9 @@ export function AutonomyTile() {
           {open ? ' · Hide checklist' : ' · Show checklist'}
         </Text>
         {open && (
-          <View
+          <Animated.View
+            entering={reduced === false ? expandIn : undefined}
+            exiting={reduced === false ? collapseOut : undefined}
             className="mt-2 gap-3 border-t border-hairline pt-3 dark:border-hairline-dark"
             testID="autonomy-checklist"
           >
@@ -168,9 +151,9 @@ export function AutonomyTile() {
                 </View>
               </View>
             ))}
-          </View>
+          </Animated.View>
         )}
-      </View>
-    </HapticPressable>
+      </Animated.View>
+    </PressScale>
   );
 }

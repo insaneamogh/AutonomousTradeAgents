@@ -1,5 +1,6 @@
-import { StyleSheet, Pressable, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { type, useInk } from './style';
+import { PressScale } from '@app/ui/press';
 
 export interface Task {
   key: string;
@@ -139,7 +140,7 @@ export function Action({
 }) {
   const ink = useInk();
   return (
-    <Pressable
+    <PressScale
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
@@ -153,7 +154,7 @@ export function Action({
       <Text style={[type.label, { color: tone === 'danger' ? ink.loss : ink.textPrimary }]}>
         {text}
       </Text>
-    </Pressable>
+    </PressScale>
   );
 }
 

@@ -7,6 +7,7 @@ import { useActivity } from '@/hooks/useActivity';
 import { usePendingApprovals } from '@/hooks/useApprovals';
 import { useAutonomy } from '@/hooks/useAutonomy';
 import { useOpenPositions } from '@/hooks/usePositions';
+import { plainHeadline } from '@/lib/autonomyCopy';
 import { decisionText } from '@/lib/decisionText';
 
 import { CompanyLogo } from './CompanyLogo';
@@ -65,7 +66,6 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
       </Text>
       <View style={styles.row}>
         <PressScale
-          haptic="light"
           accessibilityRole="button"
           accessibilityLabel="View pending approvals"
           onPress={onApprovals}
@@ -104,7 +104,6 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
           </Text>
         </PressScale>
         <PressScale
-          haptic="light"
           accessibilityRole="button"
           accessibilityLabel="View open positions"
           onPress={onPortfolio}
@@ -145,7 +144,6 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
       </View>
       <View className="rounded-[22px] border border-mint-subtle bg-gain-subtle px-4 dark:border-mint-subtle-dark dark:bg-gain-subtle-dark">
         <PressScale
-          haptic="light"
           accessibilityRole="button"
           accessibilityLabel="View agent autonomy and sweep schedule"
           onPress={onAgents}
@@ -156,12 +154,12 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
             <Text className="text-[14px] font-semibold text-text-primary dark:text-text-primary-dark">
               {agent ? `Autonomy · ${stateLabel[agent.state]}` : 'Autonomy'}
             </Text>
-            <Text
-              className="text-[12px] text-text-secondary dark:text-text-secondary-dark"
-              numberOfLines={2}
-            >
-              {agent?.headline ??
-                (autonomy.isLoading ? 'Loading autonomy…' : 'Autonomy unavailable')}
+            <Text className="text-[12px] text-text-secondary dark:text-text-secondary-dark">
+              {agent
+                ? plainHeadline(agent)
+                : autonomy.isLoading
+                  ? 'Loading autonomy…'
+                  : 'Autonomy unavailable'}
             </Text>
             <Text className="text-[12px] text-text-secondary dark:text-text-secondary-dark">
               {nextSweep ? `Next sweep · ${sweepText}` : sweepText}
@@ -210,8 +208,6 @@ export function RecentActivity({
               key={entry.id}
               accessibilityRole="button"
               accessibilityLabel={`${entry.symbol} ${activityLabel[entry.kind]}, ${decisionText(entry.headline)}`}
-              haptic="light"
-              scaleTo={0.985}
               onPress={() =>
                 entry.id.startsWith('act-') ? onDecision(entry.id.slice(4)) : onLedger()
               }
@@ -254,7 +250,6 @@ export function RecentActivity({
         accessibilityRole="button"
         accessibilityLabel="View all agent activity in the ledger"
         onPress={onLedger}
-        haptic="light"
         containerStyle={styles.ledgerLinkWrap}
         style={styles.ledgerLink}
       >

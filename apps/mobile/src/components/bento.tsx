@@ -1,7 +1,8 @@
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 import type { ViewProps } from 'react-native';
 
 import { cn } from '@app/ui';
+import { PressScale } from '@app/ui/press';
 
 /** RiskLevel / conviction (1–5) → caps label for pills. */
 export function levelLabel(level: 1 | 2 | 3 | 4 | 5): string {
@@ -105,14 +106,14 @@ export function BentoCTA({
   accessibilityLabel?: string;
 }) {
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled, busy }}
       className={cn(
-        'min-h-[50px] flex-row gap-2 items-center justify-center rounded-full bg-cta px-4 py-3 active:opacity-85 dark:bg-cta-dark',
+        'min-h-[50px] flex-row gap-2 items-center justify-center rounded-full bg-cta px-4 py-3 dark:bg-cta-dark',
         disabled && 'opacity-40',
       )}
     >
@@ -120,7 +121,7 @@ export function BentoCTA({
       <Text className="text-center font-sans text-[16px] font-semibold text-cta-label dark:text-cta-label-dark">
         {label}
       </Text>
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -137,21 +138,21 @@ export function BentoQuiet({
   accessibilityLabel?: string;
 }) {
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled }}
       className={cn(
-        'min-h-[50px] items-center justify-center rounded-full border border-hairline px-4 py-3 active:opacity-70 dark:border-hairline-dark',
+        'min-h-[50px] items-center justify-center rounded-full border border-hairline px-4 py-3 dark:border-hairline-dark',
         disabled && 'opacity-40',
       )}
     >
       <Text className="text-center font-sans text-[15px] font-medium text-text-secondary dark:text-text-secondary-dark">
         {label}
       </Text>
-    </Pressable>
+    </PressScale>
   );
 }
 

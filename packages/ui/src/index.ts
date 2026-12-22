@@ -1,6 +1,6 @@
 // @app/ui — design tokens + React Native primitives.
 //
-// Phase 0 ships: tokens, Button, Card, PriceDisplay, PnLPill, HapticPressable,
+// Phase 0 ships: tokens, Button, Card, PriceDisplay, PnLPill, PressScale,
 // EmptyState, ErrorState, SkeletonLoader, ApprovalCard.
 // Phase 3 adds: BottomSheet, Input, NumberInput, Chart.
 
@@ -9,7 +9,7 @@ export * from './utils';
 export * from './Button';
 export * from './Card';
 export * from './PriceDisplay';
-export * from './HapticPressable';
+export * from './press';
 export * from './EmptyState';
 export * from './ErrorState';
 export * from './SkeletonLoader';

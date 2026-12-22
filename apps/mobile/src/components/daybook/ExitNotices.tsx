@@ -46,7 +46,6 @@ export function ExitNotices() {
         <PressScale
           accessibilityRole="button"
           accessibilityLabel="Manage exit alerts"
-          haptic="light"
           style={styles.alerts}
           onPress={() => router.push('/settings/notifications')}
         >
@@ -73,7 +72,6 @@ export function ExitNotices() {
               accessibilityRole="button"
               accessibilityState={{ expanded }}
               haptic="selection"
-              scaleTo={0.985}
               onPress={() => show(expanded ? '' : item.id)}
               style={styles.exitRow}
             >
@@ -131,7 +129,6 @@ export function ExitNotices() {
                 </Text>
                 <PressScale
                   accessibilityRole="button"
-                  haptic="light"
                   containerStyle={styles.linkWrap}
                   style={styles.link}
                   onPress={() => {

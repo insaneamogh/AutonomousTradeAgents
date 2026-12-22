@@ -1,15 +1,17 @@
-import * as Haptics from 'expo-haptics';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Clock3 } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Animated,
-  PanResponder,
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { SPRING, haptic } from '@app/ui/press';
 import type { ApprovalProposalDto, DecisionSummaryDto } from '@app/shared-types';
 
 import { usePendingApprovals } from '@/hooks/useApprovals';
@@ -20,7 +22,7 @@ import { CompanyLogo } from './CompanyLogo';
 import { PressScale } from './MotionPrimitives';
 import { DecisionPaper, paperTones, type PaperTone } from './DecisionPaper';
 import { instrument } from './companies';
-import { driver, ease, type, useInk, useIsDark, useReduced } from './style';
+import { type, useInk, useIsDark, useReduced } from './style';
 
 interface Card {
   id: string;
@@ -113,6 +115,45 @@ function decision(d: DecisionSummaryDto): Card {
   };
 }
 
+/** The card waiting underneath: rises in step with the drag toward it. */
+function Underlay({
+  side,
+  drag,
+  owner,
+  topId,
+  width,
+  children,
+}: {
+  /** Which drag direction uncovers this card: -1 leftwards, 1 rightwards. */
+  side: 1 | -1;
+  drag: SharedValue<number>;
+  owner: SharedValue<string>;
+  topId: string;
+  width: number;
+  children: ReactNode;
+}) {
+  // With only one other card it sits under both directions.
+  const style = useAnimatedStyle(() => {
+    const x = owner.value === topId ? drag.value : 0;
+    const shown = Math.max(0, Math.min(1, (x * side) / (width * 0.6)));
+    return {
+      opacity: Math.min(1, shown * 5),
+      transform: [{ translateY: 14 * (1 - shown) }, { scale: 0.94 + 0.06 * shown }],
+    };
+  }, [side, topId, width]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      aria-hidden
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[StyleSheet.absoluteFill, style]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
 interface Props {
   onPick: (id: string) => void;
   onLedger: () => void;
@@ -147,12 +188,7 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
   const ink = useInk();
   const dark = useIsDark();
   const mode = dark ? 'dark' : 'light';
-  const activeTone: PaperTone = card?.tone ?? 'blue';
-  const p = paperTones[mode][activeTone];
   const reduced = useReduced();
-  const x = useRef(new Animated.Value(0)).current;
-  const lift = useRef(new Animated.Value(1)).current;
-  const moving = useRef(false);
   const { width } = useWindowDimensions();
   const large = width > 960;
   const loading = pending.isLoading || history.isLoading || fills.isLoading;
@@ -162,52 +198,69 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
     void pending.refetch();
     void history.refetch();
   };
-  const go = useCallback(
-    (delta: number) => {
-      if (cards.length < 2 || moving.current) return;
-      const next = cards[(index + delta + cards.length) % cards.length];
-      if (!next) return;
-      if (Platform.OS === 'ios' && reduced === false) {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+
+  const length = cards.length;
+  const neighbour = (delta: number) =>
+    length > 1 ? cards[(index + delta + length) % length] : undefined;
+  const after = neighbour(1);
+  const before = neighbour(-1);
+  const topId = card?.id ?? '';
+
+  // The drag belongs to one card: once another is on top it reads as zero, so
+  // committing a swipe never flashes the new card off-screen.
+  const drag = useSharedValue(0);
+  const origin = useSharedValue(0);
+  const owner = useSharedValue('');
+  const commit = (id: string) => {
+    haptic('selection');
+    setKey(id);
+  };
+  /** delta +1 leaves to the left, -1 to the right. */
+  const go = (delta: number, velocity = 0) => {
+    const next = neighbour(delta);
+    if (!next) return;
+    if (reduced !== false) return commit(next.id);
+    if (owner.value !== topId) {
+      owner.value = topId;
+      drag.value = 0;
+    }
+    const distance = -delta * width - drag.value;
+    // A flick finishes sooner; never slower than the 220ms exit.
+    const duration = Math.max(
+      140,
+      Math.min(220, velocity ? Math.abs(distance / velocity) * 1000 : 220),
+    );
+    drag.value = withTiming(-delta * width, { duration }, (finished) => {
+      if (finished) runOnJS(commit)(next.id);
+    });
+  };
+
+  // Browsing only. A swipe changes which card is on top and nothing else.
+  const follow = reduced === false;
+  const pan = Gesture.Pan()
+    .enabled(length > 1)
+    .activeOffsetX([-12, 12])
+    .failOffsetY([-10, 10])
+    .onStart(() => {
+      // Catching a card mid-flight stops it where it is.
+      cancelAnimation(drag);
+      if (owner.value !== topId) {
+        owner.value = topId;
+        drag.value = 0;
       }
-      if (reduced !== false) {
-        setKey(next.id);
-        return;
-      }
-      moving.current = true;
-      Animated.parallel([
-        Animated.timing(x, {
-          toValue: -delta * 145,
-          useNativeDriver: driver,
-          duration: 240,
-          easing: ease,
-        }),
-        Animated.timing(lift, { toValue: 0, useNativeDriver: driver, duration: 200 }),
-      ]).start(({ finished }) => {
-        moving.current = false;
-        if (!finished) {
-          x.setValue(0);
-          lift.setValue(1);
-          return;
-        }
-        setKey(next.id);
-        x.setValue(0);
-        Animated.spring(lift, {
-          toValue: 1,
-          useNativeDriver: driver,
-          stiffness: 340,
-          damping: 26,
-        }).start();
-      });
-    },
-    [cards, index, lift, reduced, x],
-  );
+      origin.value = drag.value;
+    })
+    .onUpdate((e) => {
+      if (follow) drag.value = origin.value + e.translationX;
+    })
+    .onEnd((e) => {
+      const thrown = (follow ? drag.value : e.translationX) + e.velocityX * 0.15;
+      if (Math.abs(thrown) > width * 0.28) runOnJS(go)(thrown < 0 ? 1 : -1, e.velocityX);
+      else drag.value = withSpring(0, { ...SPRING, velocity: e.velocityX });
+    });
+
   const goRef = useRef(go);
-  const countRef = useRef(cards.length);
-  const reducedRef = useRef(reduced);
   goRef.current = go;
-  countRef.current = cards.length;
-  reducedRef.current = reduced;
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -220,7 +273,7 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
         e.defaultPrevented ||
         e.repeat ||
         (e.target as HTMLElement)?.closest?.(
-          'input,textarea,select,[contenteditable=true],[role=dialog]',
+          'input,textarea,select,[contenteditable=true],[role=dialog],[role=slider]',
         )
       )
         return;
@@ -230,45 +283,118 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
     return () => document.removeEventListener('keydown', browse);
   }, []);
 
-  const pan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) =>
-        countRef.current > 1 &&
-        !moving.current &&
-        Math.abs(g.dx) > 12 &&
-        Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
-      onPanResponderMove: (_, g) => {
-        if (reducedRef.current === false) x.setValue(Math.min(110, Math.max(-110, g.dx * 0.65)));
-      },
-      onPanResponderRelease: (_, g) =>
-        Math.abs(g.dx) > 48
-          ? goRef.current(g.dx > 0 ? -1 : 1)
-          : Animated.spring(x, {
-              toValue: 0,
-              overshootClamping: true,
-              useNativeDriver: driver,
-            }).start(),
-      onPanResponderTerminate: () => {
-        Animated.spring(x, {
-          toValue: 0,
-          overshootClamping: true,
-          useNativeDriver: driver,
-        }).start();
-      },
-    }),
-  ).current;
+  const topStyle = useAnimatedStyle(() => {
+    const x = owner.value === topId ? drag.value : 0;
+    return {
+      transform: [{ translateX: x }, { rotate: `${(x / width) * 9}deg` }],
+    };
+  }, [topId, width]);
 
-  const { company } = instrument(card?.symbol ?? '');
-  const length = cards.length;
-  const backTone2: PaperTone = 'lavender';
-  const backTone1: PaperTone = activeTone === 'peach' ? 'cyan' : 'peach';
+  const act = (c: Card | undefined) => {
+    if (!c) return failed ? retry() : onLedger();
+    if (c.review) onPick(c.id);
+    else onDecision(c.id);
+  };
+
+  /** One card's content; underlays are the same face, inert. */
+  const face = (c: Card | undefined, inert = false) => {
+    const tone: PaperTone = c?.tone ?? 'blue';
+    const p = paperTones[mode][tone];
+    const { company } = instrument(c?.symbol ?? '');
+    return (
+      <View
+        style={[styles.card, large ? styles.cardLarge : styles.cardSmall, { borderColor: p.border }]}
+      >
+        <DecisionPaper tone={tone} />
+          {c ? (
+            <View style={type.row}>
+              <CompanyLogo symbol={c.symbol} size={large ? 46 : 42} />
+              <View style={styles.identity}>
+                <Text numberOfLines={1} style={[styles.symbol, { color: p.ink }]}>
+                  {company?.name ?? c.symbol}
+                </Text>
+                <Text numberOfLines={1} style={[styles.subSymbol, { color: p.muted }]}>
+                  {company ? c.symbol : c.review ? 'Proposal' : 'Decision'}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.chip,
+                  { backgroundColor: p.badgeBg, borderColor: p.border },
+                ]}
+              >
+                {c.review ? <Clock3 size={13} color={p.badgeInk} /> : null}
+                <Text style={[styles.status, { color: p.badgeInk }]}>{c.status}</Text>
+              </View>
+            </View>
+          ) : (
+            <Text style={[styles.emptyEyebrow, { color: p.muted }]}>Agent journal</Text>
+          )}
+
+          <View style={styles.copy}>
+            <Text
+              style={[
+                styles.headline,
+                large ? styles.headlineLarge : styles.headlineSmall,
+                { color: p.ink },
+              ]}
+            >
+              {c?.title ??
+                (loading
+                  ? 'Checking decisions…'
+                  : failed
+                    ? 'Journal unavailable'
+                    : 'Your first decision')}
+            </Text>
+            <Text numberOfLines={3} style={[styles.description, { color: p.muted }]}>
+              {c?.copy ??
+                (loading
+                  ? 'Loading recent activity.'
+                  : failed
+                    ? 'Check your connection and try again.'
+                    : 'When agents run, you’ll see their picks, holds and blocked trades here.')}
+            </Text>
+          </View>
+
+          <View style={[type.row, styles.actions]}>
+            {c ? (
+              <View style={styles.metaCol}>
+                <Text style={[styles.metaLabel, { color: p.muted }]}>{c.caption}</Text>
+                <Text
+                  style={[
+                    c.review ? styles.amountReview : styles.amountStandard,
+                    { color: p.ink },
+                  ]}
+                >
+                  {c.value}
+                </Text>
+              </View>
+            ) : null}
+            <PressScale
+              accessibilityRole="button"
+              disabled={loading && !c}
+              // The cards underneath are pictures: nothing in them takes focus.
+              {...(inert ? { focusable: false, tabIndex: -1 as const } : null)}
+              onPress={() => act(c)}
+              style={[styles.ctaBtn, { backgroundColor: ink.cta }]}
+            >
+              <Text style={[styles.ctaLabel, { color: ink.ctaLabel }]}>
+                {c ? (c.review ? 'Review' : 'See why') : failed ? 'Retry' : 'Open ledger'}
+              </Text>
+              <ArrowUpRight size={16} color={ink.ctaLabel} strokeWidth={2.2} />
+            </PressScale>
+          </View>
+      </View>
+    );
+  };
 
   return (
     <View>
       <View style={[styles.stack, length > 1 ? styles.stackStacked : styles.stackSingle]}>
         {[2, 1].map((offset) => {
           if (length <= offset) return null;
-          const bTone = offset === 2 ? backTone2 : backTone1;
+          const bTone: PaperTone =
+            offset === 2 ? 'lavender' : (card?.tone === 'peach' ? 'cyan' : 'peach');
           const bp = paperTones[mode][bTone];
           return (
             <View
@@ -289,113 +415,27 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
           );
         })}
 
-        <Animated.View
-          {...pan.panHandlers}
-          style={[
-            styles.card,
-            large ? styles.cardLarge : styles.cardSmall,
-            {
-              borderColor: p.border,
-              opacity: lift,
-              transform: [
-                { translateX: x },
-                {
-                  rotate: x.interpolate({
-                    inputRange: [-145, 145],
-                    outputRange: ['-4deg', '4deg'],
-                  }),
-                },
-                { translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) },
-                { scale: lift.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) },
-              ],
-            },
-          ]}
-        >
-          <DecisionPaper tone={activeTone} />
-
-          {card ? (
-            <View style={type.row}>
-              <CompanyLogo symbol={card.symbol} size={large ? 46 : 42} />
-              <View style={styles.identity}>
-                <Text numberOfLines={1} style={[styles.symbol, { color: p.ink }]}>
-                  {company?.name ?? card.symbol}
-                </Text>
-                <Text numberOfLines={1} style={[styles.subSymbol, { color: p.muted }]}>
-                  {company ? card.symbol : card.review ? 'Proposal' : 'Decision'}
-                </Text>
-              </View>
-              <View
-                style={[
-                  styles.chip,
-                  { backgroundColor: p.badgeBg, borderColor: p.border },
-                ]}
-              >
-                {card.review ? <Clock3 size={13} color={p.badgeInk} /> : null}
-                <Text style={[styles.status, { color: p.badgeInk }]}>{card.status}</Text>
-              </View>
+        <View>
+          {after ? (
+            <Underlay key={'n' + after.id} side={-1} drag={drag} owner={owner} topId={topId} width={width}>
+              {face(after, true)}
+            </Underlay>
+          ) : null}
+          {before && before.id !== after?.id ? (
+            <Underlay key={'p' + before.id} side={1} drag={drag} owner={owner} topId={topId} width={width}>
+              {face(before, true)}
+            </Underlay>
+          ) : null}
+          <GestureDetector gesture={pan}>
+            {/* The gesture's view stays put; the moving layer is per card, so a
+                new card mounts at rest. */}
+            <View>
+              <Animated.View key={topId} style={topStyle}>
+                {face(card)}
+              </Animated.View>
             </View>
-          ) : (
-            <Text style={[styles.emptyEyebrow, { color: p.muted }]}>Agent journal</Text>
-          )}
-
-          <View style={styles.copy}>
-            <Text
-              style={[
-                styles.headline,
-                large ? styles.headlineLarge : styles.headlineSmall,
-                { color: p.ink },
-              ]}
-            >
-              {card?.title ??
-                (loading
-                  ? 'Checking decisions…'
-                  : failed
-                    ? 'Journal unavailable'
-                    : 'Your first decision')}
-            </Text>
-            <Text numberOfLines={3} style={[styles.description, { color: p.muted }]}>
-              {card?.copy ??
-                (loading
-                  ? 'Loading recent activity.'
-                  : failed
-                    ? 'Check your connection and try again.'
-                    : 'When agents run, you’ll see their picks, holds and blocked trades here.')}
-            </Text>
-          </View>
-
-          <View style={[type.row, styles.actions]}>
-            {card ? (
-              <View style={styles.metaCol}>
-                <Text style={[styles.metaLabel, { color: p.muted }]}>{card.caption}</Text>
-                <Text
-                  style={[
-                    card.review ? styles.amountReview : styles.amountStandard,
-                    { color: p.ink },
-                  ]}
-                >
-                  {card.value}
-                </Text>
-              </View>
-            ) : null}
-            <PressScale
-              accessibilityRole="button"
-              disabled={loading && !card}
-              haptic="medium"
-              onPress={() => {
-                if (moving.current) return;
-                if (!card) return failed ? retry() : onLedger();
-                if (card.review) onPick(card.id);
-                else onDecision(card.id);
-              }}
-              style={[styles.ctaBtn, { backgroundColor: ink.cta }]}
-            >
-              <Text style={[styles.ctaLabel, { color: ink.ctaLabel }]}>
-                {card ? (card.review ? 'Review' : 'See why') : failed ? 'Retry' : 'Open ledger'}
-              </Text>
-              <ArrowUpRight size={16} color={ink.ctaLabel} strokeWidth={2.2} />
-            </PressScale>
-          </View>
-        </Animated.View>
+          </GestureDetector>
+        </View>
       </View>
 
       {length > 1 ? (
@@ -404,7 +444,6 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
             accessibilityRole="button"
             accessibilityLabel="Previous decision"
             onPress={() => go(-1)}
-            haptic="selection"
             style={[
               styles.arrowBtn,
               { backgroundColor: ink.bgTile, borderColor: ink.hairline },
@@ -438,7 +477,6 @@ export function DecisionDeck({ onPick, onLedger, onDecision }: Props) {
             accessibilityRole="button"
             accessibilityLabel="Next decision"
             onPress={() => go(1)}
-            haptic="selection"
             style={[
               styles.arrowBtn,
               { backgroundColor: ink.bgTile, borderColor: ink.hairline },

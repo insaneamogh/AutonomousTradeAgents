@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Check, ChevronsRight, X } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { request } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
@@ -56,7 +56,6 @@ export function Feedback({
               accessibilityRole="button"
               accessibilityState={{ selected }}
               haptic="selection"
-              scaleTo={0.96}
               onPress={() => change({ ...draft, tag: selected ? '' : tag })}
               style={[
                 styles.tag,
@@ -316,7 +315,6 @@ export function Learning() {
                   accessibilityRole="button"
                   accessibilityLabel={label}
                   haptic={v === 'skip' ? 'selection' : 'medium'}
-                  scaleTo={0.95}
                   containerStyle={styles.verdict}
                   style={[
                     styles.action,
@@ -354,7 +352,7 @@ export function Learning() {
             const gradeColor =
               m.grade === 'good' ? ink.gain : m.grade === 'bad' ? ink.rose : ink.textSecondary;
             return (
-              <Pressable
+              <PressScale
                 key={m.id}
                 accessibilityRole="button"
                 onPress={() => router.push('/decision/' + m.id)}
@@ -381,7 +379,7 @@ export function Learning() {
                 {m.notes ? (
                   <Text style={[styles.copy, { color: ink.textSecondary }]}>{m.notes}</Text>
                 ) : null}
-              </Pressable>
+              </PressScale>
             );
           })}
         </Tile>

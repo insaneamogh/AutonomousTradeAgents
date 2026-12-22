@@ -23,6 +23,7 @@ import {
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
 import { confirmAction } from '@/lib/dialog';
 
+import { CredentialsForm } from '@/components/settings/CredentialsForm';
 import { detailFromError } from '@/components/settings/errors';
 import { Page } from '@/components/settings/Page';
 
@@ -83,6 +84,7 @@ export function BrokersCard() {
   const [connectError, setConnectError] = useState<string | null>(null);
   const [pendingState, setPendingState] = useState<string | null>(null);
   const [zerodhaPending, setZerodhaPending] = useState(false);
+  const [reconnecting, setReconnecting] = useState<string | null>(null);
   const waiting = Boolean(pendingState) || zerodhaPending;
 
   // The user may back out of the browser without finishing. When the app
@@ -222,8 +224,25 @@ export function BrokersCard() {
       );
     }
 
+    if (entry.fields?.length && (!active || reconnecting === entry.id)) {
+      return (
+        <Card key={entry.id} variant="default" className="gap-3" testID={`broker-form-${entry.id}`}>
+          <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+            Connect {entry.name}
+          </Text>
+          <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
+            {entry.supportsPaper
+              ? 'Paper mode is on: trades stay in Morrow’s own book at live prices, and no order is sent. '
+              : 'Orders stay blocked until live trading is enabled on the server. '}
+            {entry.note}
+          </Text>
+          <CredentialsForm entry={entry} onConnected={() => setReconnecting(null)} />
+        </Card>
+      );
+    }
+
     // available
-    if (!isAlpaca && !isZerodha) {
+    if (!isAlpaca && !isZerodha && !entry.fields?.length) {
       return (
         <Card
           key={entry.id}
@@ -246,7 +265,13 @@ export function BrokersCard() {
         <ConnectedBrokerCard
           key={entry.id}
           connection={active}
-          onReconnect={isAlpaca ? () => onConnect(active.isPaper) : onConnectZerodha}
+          onReconnect={
+            isAlpaca
+              ? () => onConnect(active.isPaper)
+              : isZerodha
+                ? onConnectZerodha
+                : () => setReconnecting(entry.id)
+          }
           reconnectBusy={isAlpaca ? Boolean(pendingState) : zerodhaPending}
         />
       );
@@ -338,8 +363,15 @@ export function BrokersCard() {
   );
 }
 
+const BROKER_NAMES: Record<string, string> = {
+  alpaca: 'Alpaca',
+  zerodha: 'Zerodha',
+  groww: 'Groww',
+  indmoney: 'INDmoney',
+};
+
 function brokerLabel(connection: BrokerConnection): string {
-  const name = connection.broker === 'zerodha' ? 'Zerodha' : 'Alpaca';
+  const name = BROKER_NAMES[connection.broker] ?? connection.broker;
   return `${name} ${connection.isPaper ? 'paper' : 'live'}`;
 }
 

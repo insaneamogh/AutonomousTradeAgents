@@ -4,7 +4,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
-import { ErrorState, HapticPressable, Skeleton, cn } from '@app/ui';
+import { ErrorState, PressScale, Skeleton, cn } from '@app/ui';
 
 import { useAccount } from '@/hooks/useAccount';
 import { useBrokerConnections } from '@/hooks/useBrokerConnections';
@@ -19,9 +19,8 @@ export function EquityTile() {
   const noBroker = conns.data != null && !conns.data.some((c) => c.status === 'active');
   if (noBroker) {
     return (
-      <HapticPressable
-        haptic="light"
-        onPress={() => router.push('/settings')}
+      <PressScale
+          onPress={() => router.push('/settings')}
         accessibilityRole="button"
         accessibilityLabel="Connect a broker in Settings"
         testID="equity-no-broker"
@@ -41,7 +40,7 @@ export function EquityTile() {
             Open Settings →
           </Text>
         </View>
-      </HapticPressable>
+      </PressScale>
     );
   }
 

@@ -355,6 +355,18 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-22 — feat(app): motion pass and Groww/INDmoney connect screens
+
+- Rolling figures, finger-tracked deck and sheets, chart scrubbing, a sun that
+  follows the US session, an agent pipeline with real counts, and order buttons
+  that show only what the server said. Rebuilt in Reanimated so iPhone and web
+  match; the linked libraries are web only, and motion.dev FX is paid.
+- Event veto and submitted counts now come from the API.
+- Credentials for Groww and INDmoney are sent once and cleared.
+- **Verified:** tsc, lint, jest, web export, and the main screens in a browser at
+  phone and desktop width. **Not verified:** gestures and haptics on a phone.
+  `apps/mobile/ios` is still an SDK 54 project (ignored by git); the app is SDK 58.
+
 ### 2026-12-22 — feat(brokers): Groww and INDmoney beside Zerodha
 
 - Cash equity adapters, connect flow, one India paper book priced from the

@@ -21,7 +21,6 @@ export function Page({ title, children }: { title: string; children: ReactNode }
       >
         <PressScale
           haptic="selection"
-          scaleTo={0.96}
           accessibilityRole="button"
           accessibilityLabel="Back to Settings"
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings'))}

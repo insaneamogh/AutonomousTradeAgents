@@ -3,7 +3,7 @@ import { act, create } from 'react-test-renderer';
 import type * as ButtonModule from '../../../../packages/ui/src/Button';
 import type * as CardModule from '../../../../packages/ui/src/Card';
 import type * as ToggleModule from '../../../../packages/ui/src/Toggle';
-import type * as HapticPressableModule from '../../../../packages/ui/src/HapticPressable';
+import type * as PressModule from '../../../../packages/ui/src/press';
 import type * as EmptyStateModule from '../../../../packages/ui/src/EmptyState';
 import type * as ErrorStateModule from '../../../../packages/ui/src/ErrorState';
 import type * as UtilsModule from '../../../../packages/ui/src/utils';
@@ -16,7 +16,7 @@ jest.mock('@app/ui', () => {
     ...jest.requireActual<typeof ButtonModule>('../../../../packages/ui/src/Button'),
     ...jest.requireActual<typeof CardModule>('../../../../packages/ui/src/Card'),
     ...jest.requireActual<typeof ToggleModule>('../../../../packages/ui/src/Toggle'),
-    ...jest.requireActual<typeof HapticPressableModule>('../../../../packages/ui/src/HapticPressable'),
+    ...jest.requireActual<typeof PressModule>('../../../../packages/ui/src/press'),
     ...jest.requireActual<typeof EmptyStateModule>('../../../../packages/ui/src/EmptyState'),
     ...jest.requireActual<typeof ErrorStateModule>('../../../../packages/ui/src/ErrorState'),
     ...jest.requireActual<typeof UtilsModule>('../../../../packages/ui/src/utils'),

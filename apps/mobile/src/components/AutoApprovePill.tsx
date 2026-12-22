@@ -15,7 +15,7 @@
 // flip here.
 
 import { useMemo, useState } from 'react';
-import { Modal, Pressable, Text, View } from 'react-native';
+import { Modal, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Zap } from 'lucide-react-native';
 
@@ -26,6 +26,7 @@ import { notify } from '@/lib/dialog';
 import { useIsDemoSession } from '@/lib/demoSession';
 import { MotionReveal } from './MotionReveal';
 import { Paper } from './daybook/Paper';
+import { PressScale } from '@app/ui/press';
 
 export function AutoApprovePill({
   compact = false,
@@ -202,7 +203,7 @@ export function AutoApprovePill({
 
   return (
     <>
-      <Pressable
+      <PressScale
         onPress={onPress}
         disabled={busy || isDemo}
         accessibilityRole="button"
@@ -242,7 +243,7 @@ export function AutoApprovePill({
             Failed — try again
           </Text>
         ) : null}
-      </Pressable>
+      </PressScale>
       {dialog}
     </>
   );

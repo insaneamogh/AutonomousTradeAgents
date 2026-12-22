@@ -12,7 +12,7 @@ import { CompanyLogo } from '@/components/daybook/CompanyLogo';
 
 import { useState } from 'react';
 import { FlashList } from '@shopify/flash-list';
-import { StyleSheet, Pressable, RefreshControl, Text, View } from 'react-native';
+import { StyleSheet, RefreshControl, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -31,6 +31,7 @@ import {
   TileValue,
 } from '@/components/bento';
 import { CircuitBreakerBanner } from '@/components/CircuitBreakerBanner';
+import { SlidingSegmentedControl } from '@/components/daybook/MotionPrimitives';
 import { ClosePositionButton } from '@/components/ClosePositionButton';
 import {
   useCloseUnmanagedPosition,
@@ -41,7 +42,9 @@ import {
 import { useCloseReview } from '@/hooks/useCloseReview';
 import { currencyOf, flattenSummary, money as formatMoney, signedMoney } from '@/lib/format';
 import { confirmAction, notify } from '@/lib/dialog';
+import { closePhase } from '@/lib/orderState';
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
+import { PressScale } from '@app/ui/press';
 
 function money(n: number | null): string {
   if (n == null) return '—';
@@ -92,11 +95,14 @@ const CLOSE_ERROR_COPY: Record<string, string> = {
   risk_vetoed: 'A risk rule blocked the close — try again shortly.',
 };
 
+function apiCode(err: unknown): string | null {
+  return err instanceof ApiError && typeof (err.body as { detail?: string })?.detail === 'string'
+    ? (err.body as { detail: string }).detail
+    : null;
+}
+
 function closeErrorDetail(err: unknown): string {
-  const code =
-    err instanceof ApiError && typeof (err.body as { detail?: string })?.detail === 'string'
-      ? (err.body as { detail: string }).detail
-      : null;
+  const code = apiCode(err);
   if (code && CLOSE_ERROR_COPY[code]) return CLOSE_ERROR_COPY[code];
   if (code) return code;
   return runErrorMessage(err);
@@ -207,7 +213,7 @@ export default function PositionsScreen() {
         }
         ListHeaderComponent={
           <View className="gap-4 pb-4">
-            <Pressable
+            <PressScale
               onPress={() => goBack(router)}
               accessibilityRole="button"
               accessibilityLabel="Back"
@@ -216,7 +222,7 @@ export default function PositionsScreen() {
               <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
                 ← Back
               </Text>
-            </Pressable>
+            </PressScale>
 
             <CircuitBreakerBanner />
 
@@ -235,31 +241,14 @@ export default function PositionsScreen() {
               </HeroSub>
             </View>
 
-            <View className="flex-row gap-2">
-              {(['open', 'closed'] as const).map((key) => (
-                <Pressable
-                  key={key}
-                  onPress={() => setTab(key)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: tab === key }}
-                  className={cn(
-                    'min-h-[36px] flex-1 items-center justify-center rounded-lg',
-                    tab === key ? 'bg-bg-tile-inset dark:bg-bg-tile-inset-dark' : 'bg-transparent',
-                  )}
-                >
-                  <Text
-                    className={cn(
-                      'text-[14px] font-semibold',
-                      tab === key
-                        ? 'text-text-primary dark:text-text-primary-dark'
-                        : 'text-text-tertiary dark:text-text-tertiary-dark',
-                    )}
-                  >
-                    {key === 'open' ? 'Open' : 'Closed'}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+            <SlidingSegmentedControl
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'open', label: 'Open' },
+                { value: 'closed', label: 'Closed' },
+              ]}
+            />
 
             {closeReview.result ? (
               <ClosedTradeReview
@@ -289,7 +278,7 @@ export default function PositionsScreen() {
             ) : null}
 
             {tab === 'open' && list.length > 0 ? (
-              <Pressable
+              <PressScale
                 onPress={() => void confirmFlattenAll(list.length)}
                 disabled={flattenAll.isPending || isDemo}
                 accessibilityRole="button"
@@ -306,7 +295,7 @@ export default function PositionsScreen() {
                 <Text className="text-[14px] font-semibold text-rose dark:text-rose-dark">
                   {flattenAll.isPending ? 'Closing everything…' : 'Flatten all'}
                 </Text>
-              </Pressable>
+              </PressScale>
             ) : null}
             {flattenNote ? (
               <Text
@@ -339,6 +328,10 @@ export default function PositionsScreen() {
                   title="Nothing open"
                   description="When you approve a trade, it shows here with its exit plan and a close-now control."
                 />
+                <View className="gap-2">
+                  <BentoQuiet label="Open the ledger" onPress={() => router.push('/approvals')} />
+                  <BentoQuiet label="See the agents" onPress={() => router.push('/strategies')} />
+                </View>
               </Tile>
             ) : null
           ) : closedQuery.isLoading ? (
@@ -372,10 +365,23 @@ export default function PositionsScreen() {
                 : pnl >= 0
                   ? 'text-gain dark:text-gain-dark'
                   : 'text-rose dark:text-rose-dark';
-            const busy =
-              (close.isPending && close.variables === p.decisionId) ||
-              (closeReview.checking && closeReview.submitted?.decisionId === p.decisionId) ||
-              (closeUnmanaged.isPending && closeUnmanaged.variables === p.symbol);
+            // This row's own request, whichever of the two close routes it used.
+            const mine = p.decisionId
+              ? close.variables === p.decisionId
+                ? close
+                : null
+              : closeUnmanaged.variables === p.symbol
+                ? closeUnmanaged
+                : null;
+            const phase = closePhase({
+              action: p.status === 'pending_fill' ? 'cancel' : 'close',
+              pending: mine?.isPending ?? false,
+              response: mine?.data,
+              failed: mine?.isError,
+              errorCode: apiCode(mine?.error),
+              awaitingBroker:
+                closeReview.checking && closeReview.submitted?.decisionId === p.decisionId,
+            });
             // Options are always `side: BUY` (Phase A never sells to open),
             // so the header reads the contract instead of a side that
             // can't tell a call from a put apart.
@@ -473,7 +479,7 @@ export default function PositionsScreen() {
                     symbol={p.symbol}
                     qty={p.qty}
                     pending={p.status === 'pending_fill'}
-                    busy={busy}
+                    phase={phase}
                     disabledForDemo={isDemo}
                     onPress={() =>
                       void confirmClose(
@@ -489,7 +495,7 @@ export default function PositionsScreen() {
                     symbol={p.symbol}
                     qty={p.qty}
                     pending={false}
-                    busy={busy}
+                    phase={phase}
                     disabledForDemo={isDemo}
                     onPress={() =>
                       void confirmClose(

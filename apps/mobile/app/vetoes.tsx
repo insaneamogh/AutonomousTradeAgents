@@ -8,7 +8,7 @@ import { GhostBuckets, TrimList } from '@/components/daybook/GhostBuckets';
 import { useFunnel } from '@/hooks/useFunnel';
 import { useScanFunnel } from '@/hooks/useScanFunnel';
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
@@ -20,6 +20,7 @@ import { ApiError } from '@/lib/api';
 import { humanize, money, signedMoney, wouldHave } from '@/lib/format';
 import { useVetoLedger, useVetoExemplar } from '@/hooks/useInsights';
 import type { InsightsCurrency, InsightsMarket } from '@/hooks/useInsights';
+import { PressScale } from '@app/ui/press';
 
 const MARKETS: { market: InsightsMarket; currency: InsightsCurrency; label: string }[] = [
   { market: 'US', currency: 'USD', label: 'USD' },
@@ -45,7 +46,7 @@ export default function VetoLedgerScreen() {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-bg-canvas dark:bg-bg-canvas-dark">
       <ScrollView contentContainerClassName="px-5 pb-16 pt-4 gap-4">
-        <Pressable
+        <PressScale
           onPress={() => goBack(router)}
           accessibilityRole="button"
           accessibilityLabel="Go back"
@@ -54,7 +55,7 @@ export default function VetoLedgerScreen() {
           <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
             ← Back
           </Text>
-        </Pressable>
+        </PressScale>
 
         <View>
           <HeroHeadline>Ghost P&L</HeroHeadline>
@@ -70,7 +71,8 @@ export default function VetoLedgerScreen() {
           {MARKETS.map((m) => {
             const selected = m.market === market;
             return (
-              <Pressable
+              <PressScale
+                containerStyle={styles.fill}
                 key={m.market}
                 onPress={() => setMarket(m.market)}
                 accessibilityRole="tab"
@@ -78,7 +80,7 @@ export default function VetoLedgerScreen() {
                 accessibilityLabel={`${m.label} ledger`}
                 testID={`veto-market-${m.market}`}
                 className={cn(
-                  'min-h-[44px] flex-1 items-center justify-center rounded-full border',
+                  'min-h-[44px] items-center justify-center rounded-full border',
                   selected
                     ? 'border-text-primary bg-text-primary dark:border-text-primary-dark dark:bg-text-primary-dark'
                     : 'border-hairline dark:border-hairline-dark',
@@ -94,7 +96,7 @@ export default function VetoLedgerScreen() {
                 >
                   {m.label}
                 </Text>
-              </Pressable>
+              </PressScale>
             );
           })}
         </View>
@@ -397,3 +399,5 @@ function GhostSummary({ currency, rules }: { currency: InsightsCurrency; rules: 
     </Tile>
   );
 }
+
+const styles = StyleSheet.create({ fill: { flex: 1 } });

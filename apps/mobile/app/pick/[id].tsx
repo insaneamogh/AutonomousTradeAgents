@@ -9,16 +9,14 @@ import { Paper } from '@/components/daybook/Paper';
 import { Columns } from '@/components/Columns';
 import { useTradingMode } from '@/hooks/useTradingMode';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import * as Haptics from 'expo-haptics';
 
 import type { ApprovalProposalDto, DecisionResponse, ExitMode } from '@app/shared-types';
 import { EmptyState, ErrorState, cn } from '@app/ui';
 
 import {
-  BentoCTA,
   BentoQuiet,
   DirectionPill,
   HeroHeadline,
@@ -28,9 +26,14 @@ import {
   levelLabel,
 } from '@/components/bento';
 import { useInk } from '@/components/daybook/style';
+import { OrderButton } from '@/components/daybook/OrderButton';
+import { Sheet } from '@/components/daybook/Sheet';
+import { haptic } from '@app/ui/press';
+import { approvePhase } from '@/lib/orderState';
 import { useDecideApproval, usePendingApprovals } from '@/hooks/useApprovals';
 import { useBrokerConnections } from '@/hooks/useBrokerConnections';
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
+import { PressScale } from '@app/ui/press';
 
 /** ISO 8601 date ("2026-10-16") -> "Oct 16" for a compact contract label. */
 function formatExpiry(iso: string): string {
@@ -76,6 +79,21 @@ export default function PickDetailScreen() {
   const expired = timeline.data?.status === 'expired';
   const riskBlocked = result?.riskBlocked === true;
   const disabled = isDemo || decide.isPending || window.closed || !current;
+  const phase = approvePhase({
+    pending: decide.isPending && decide.variables?.outcome === 'approved',
+    result,
+    failed: decide.isError && decide.variables?.outcome === 'approved',
+  });
+  // Leave the server's "Accepted" on screen long enough to read before moving on.
+  const accepted = phase.kind === 'accepted';
+  useEffect(() => {
+    if (!accepted) return;
+    const timer = setTimeout(
+      () => (archiveId ? router.replace(`/decision/${archiveId}`) : goBack(router)),
+      900,
+    );
+    return () => clearTimeout(timer);
+  }, [accepted, archiveId, router]);
   if (
     current &&
     (current.id !== reviewed?.id ||
@@ -129,7 +147,7 @@ export default function PickDetailScreen() {
   const decline = () => {
     if (disabled || window.isClosed()) return;
     // Light impact — a low-stakes dismissal (DESIGN.md §9).
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    haptic('light');
     setFeedback(null);
     decide.mutate(
       { proposalId: p.id, outcome: 'declined' },
@@ -151,7 +169,7 @@ export default function PickDetailScreen() {
     setConfirmOpen(false);
     setFeedback(null);
     // Medium impact — committing to a real (paper) order (DESIGN.md §9).
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    haptic('medium');
     try {
       const res = await decide.mutateAsync({
         proposalId: p.id,
@@ -162,7 +180,7 @@ export default function PickDetailScreen() {
       setReviewAgain(false);
       if (res.riskBlocked) {
         // Risk breach → warning haptic (DESIGN.md §9).
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        haptic('warning');
 
         void refetch();
         return;
@@ -173,8 +191,7 @@ export default function PickDetailScreen() {
         );
         return;
       }
-      if (archiveId) router.replace(`/decision/${archiveId}`);
-      else goBack(router);
+      haptic('success');
     } catch {
       setFeedback('Approval could not be confirmed. Check the ledger before retrying.');
     }
@@ -187,7 +204,7 @@ export default function PickDetailScreen() {
       style={{ backgroundColor: ink.bgCanvas }}
     >
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <Pressable
+        <PressScale
           onPress={() => goBack(router)}
           accessibilityRole="button"
           accessibilityLabel="Back to ledger"
@@ -196,7 +213,7 @@ export default function PickDetailScreen() {
           <Text className="font-sans text-[14px] text-text-secondary dark:text-text-secondary-dark">
             ← Ledger
           </Text>
-        </Pressable>
+        </PressScale>
 
         {feedback && (
           <Text
@@ -332,9 +349,11 @@ export default function PickDetailScreen() {
 
         <View className="flex-row gap-3">
           <View className="flex-1">
-            <BentoCTA
-              busy={decide.isPending && decide.variables?.outcome === 'approved'}
-              label={decide.isPending && decide.variables?.outcome === 'approved' ? 'Checking & submitting…' : window.closed ? "Window closed" : riskBlocked && !reviewAgain ? "Review again" : "Approve"}
+            <OrderButton
+              action="approve"
+              // A blocked order can be reviewed again; the refusal stays above.
+              phase={phase.kind === 'blocked' && reviewAgain ? { kind: 'idle' } : phase}
+              idleLabel={window.closed ? 'Window closed' : riskBlocked && !reviewAgain ? 'Review again' : 'Approve'}
               onPress={() => {
                 if (disabled || window.isClosed()) return;
                 setReviewAgain(true);
@@ -373,18 +392,8 @@ export default function PickDetailScreen() {
         ) : null}
       </ScrollView>
 
-      <Modal
-        visible={confirmOpen && !window.closed && !!current}
-        transparent
-        animationType="none"
-        onRequestClose={() => setConfirmOpen(false)}
-      >
-        <View className="flex-1 justify-end bg-black/50">
-          <MotionReveal vertical={24}>
-          <SafeAreaView
-            edges={['bottom']}
-            className="rounded-t-[28px] bg-bg-tile dark:bg-bg-tile-dark"
-          >
+      {confirmOpen && !window.closed && !!current ? (
+        <Sheet onClose={() => setConfirmOpen(false)}>
             <ScrollView style={{ maxHeight: height * 0.88 }} contentContainerStyle={styles.modalContent}>
               <Text className="font-serif text-[30px] text-text-primary dark:text-text-primary-dark">
                 Confirm {p.symbol} order
@@ -458,14 +467,10 @@ export default function PickDetailScreen() {
               </MotionReveal>
 
               <View className="mt-4 gap-2">
-                <BentoCTA
-                  label={
-                    decide.isPending
-                      ? 'Submitting…'
-                      : mode.data?.mode === 'live'
-                        ? 'Confirm live order'
-                        : 'Confirm & execute'
-                  }
+                <OrderButton
+                  action="approve"
+                  phase={decide.isPending ? { kind: 'checking' } : { kind: 'idle' }}
+                  idleLabel={mode.data?.mode === 'live' ? 'Confirm live order' : 'Confirm & execute'}
                   onPress={approveAndExecute}
                   disabled={disabled || mode.isFetching}
                   accessibilityLabel={`Confirm approval of ${p.symbol} order${isDemo ? ` — ${DEMO_DISABLED_REASON}` : ''}`}
@@ -477,10 +482,8 @@ export default function PickDetailScreen() {
                 exit mode.
               </Text>
             </ScrollView>
-          </SafeAreaView>
-          </MotionReveal>
-        </View>
-      </Modal>
+        </Sheet>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -499,13 +502,14 @@ function ExitModeOption({
   accessibilityLabel: string;
 }) {
   return (
-    <Pressable
+    <PressScale
+      containerStyle={styles.fill}
       onPress={onPress}
       accessibilityRole="radio"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected }}
       className={cn(
-        'min-h-[56px] flex-1 justify-center rounded-lg border px-3 py-2',
+        'min-h-[56px] justify-center rounded-lg border px-3 py-2',
         selected
           ? 'border-cta bg-cta/10 dark:border-cta-dark dark:bg-cta-dark/10'
           : 'border-hairline dark:border-hairline-dark',
@@ -524,7 +528,7 @@ function ExitModeOption({
       <Text className="mt-0.5 text-[12px] text-text-tertiary dark:text-text-tertiary-dark">
         {detail}
       </Text>
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -545,6 +549,7 @@ function Row({ k, v }: { k: string; v: string }) {
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   scrollContent: {
     paddingHorizontal: 20,
     paddingBottom: 64,

@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
-import { HapticPressable, cn } from '@app/ui';
+import { PressScale, cn } from '@app/ui';
 
 import { useTradingMode } from '@/hooks/useTradingMode';
 
@@ -13,8 +13,7 @@ export function TradingModeTile() {
   const live = data.mode === 'live';
 
   return (
-    <HapticPressable
-      haptic="light"
+    <PressScale
       onPress={() => router.push('/settings')}
       accessibilityRole="button"
       accessibilityLabel={`Trading mode ${data.mode}. Open Settings`}
@@ -46,6 +45,6 @@ export function TradingModeTile() {
           Settings →
         </Text>
       </View>
-    </HapticPressable>
+    </PressScale>
   );
 }

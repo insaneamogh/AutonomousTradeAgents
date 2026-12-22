@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { StyleSheet, Animated, Pressable, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Animated, Text, TextInput, View } from 'react-native';
 
 import { useSymbolSearch } from '@/hooks/useSymbolSearch';
 import { useBrokerConnections } from '@/hooks/useBrokerConnections';
@@ -8,6 +8,7 @@ import { ApiError, request } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 
 import { type, useInk, useReveal } from './style';
+import { PressScale } from '@app/ui/press';
 
 interface Research {
   symbol: string;
@@ -125,14 +126,14 @@ function Results({ comparison: c }: { comparison: Comparison }) {
         {c.pending} awaiting prices · {c.overlapping} overlapping · {c.unmatched} missing dates
       </Text>
       {(c.pairs > 0 || c.byRiskRule.length > 0) && (
-        <Pressable
+        <PressScale
           accessibilityRole="button"
           accessibilityState={{ expanded: details }}
           onPress={() => toggle(!details)}
           style={[type.button, { backgroundColor: ink.bgTileInset }]}
         >
           <Text style={heading}>{details ? 'Hide attribution' : 'What changed the result?'}</Text>
-        </Pressable>
+        </PressScale>
       )}
       {details && (
         <>
@@ -252,7 +253,7 @@ export function PaperComparison() {
                 { backgroundColor: ink.bgTileInset, color: ink.textPrimary },
               ]}
             />
-            <Pressable
+            <PressScale
               accessibilityRole="button"
               onPress={submit}
               disabled={!valid || result.isFetching}
@@ -265,11 +266,11 @@ export function PaperComparison() {
               <Text style={[type.body, { color: ink.ctaLabel }]}>
                 {result.isFetching ? 'Loading…' : 'Compare'}
               </Text>
-            </Pressable>
+            </PressScale>
           </View>
           {!ticker && draft.trim() && Array.isArray(search.data)
             ? search.data.map((hit) => (
-                <Pressable
+                <PressScale
                   key={hit.symbol}
                   accessibilityRole="button"
                   onPress={() => {
@@ -280,7 +281,7 @@ export function PaperComparison() {
                 >
                   <Text style={[type.body, { color: ink.textPrimary }]}>{hit.symbol}</Text>
                   <Text style={caption}>{hit.name}</Text>
-                </Pressable>
+                </PressScale>
               ))
             : null}
           {draft && !valid ? <Text style={caption}>Enter a valid US stock ticker.</Text> : null}

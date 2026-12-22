@@ -7,7 +7,7 @@
 // clears it — "Acknowledge & resume" flips the breaker to manual_override.
 // Kept prominent + non-dismissable-without-acknowledging on purpose.
 
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 
 import { Paper } from '@/components/daybook/Paper';
@@ -15,6 +15,7 @@ import { DrawdownMeter } from '@/components/daybook/DrawdownMeter';
 import { confirmAction } from '@/lib/dialog';
 import { useIsDemoSession } from '@/lib/demoSession';
 import { useAcknowledgeBreaker, useCircuitBreaker } from '@/hooks/useCircuitBreaker';
+import { PressScale } from '@app/ui/press';
 
 export function CircuitBreakerBanner({ onReviewPositions }: { onReviewPositions?: () => void } = {}) {
   const { data } = useCircuitBreaker();
@@ -55,22 +56,22 @@ export function CircuitBreakerBanner({ onReviewPositions }: { onReviewPositions?
       <DrawdownMeter data={data} />
       {ack.isError ? <Text accessibilityLiveRegion="polite" className="text-white">Could not resume trading. Try again.</Text> : null}
       {onReviewPositions ? (
-        <Pressable accessibilityRole="button" onPress={onReviewPositions}
-          className="mt-1 min-h-[44px] items-center justify-center rounded-full bg-white/15 active:bg-white/25">
+        <PressScale accessibilityRole="button" onPress={onReviewPositions}
+          className="mt-1 min-h-[44px] items-center justify-center rounded-full bg-white/15">
           <Text className="text-[13px] font-semibold text-white">Review positions ↗</Text>
-        </Pressable>
+        </PressScale>
       ) : null}
-      <Pressable
+      <PressScale
         onPress={() => void confirmAck()}
         disabled={ack.isPending || isDemo}
         accessibilityRole="button"
         accessibilityLabel="Acknowledge the drawdown halt and resume trading"
-        className="mt-1 min-h-[44px] items-center justify-center rounded-full bg-white/15 active:bg-white/25"
+        className="mt-1 min-h-[44px] items-center justify-center rounded-full bg-white/15"
       >
         <Text className="text-[13px] font-semibold text-white">
           {isDemo ? 'Resume unavailable in demo' : ack.isPending ? 'Acknowledging…' : 'Acknowledge & resume'}
         </Text>
-      </Pressable>
+      </PressScale>
     </View>
   );
 }

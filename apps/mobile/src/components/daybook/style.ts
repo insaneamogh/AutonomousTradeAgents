@@ -1,6 +1,7 @@
 import { useColorScheme } from 'nativewind';
-import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { Animated, Easing, Platform, StyleSheet } from 'react-native';
+import { useReduced } from '@app/ui/press';
 import { palette } from '@app/ui/tokens';
 import { useThemeStore } from '@/stores/themeStore';
 
@@ -36,25 +37,7 @@ export const type = StyleSheet.create({
     gap: 6,
   },
 });
-export function useReduced() {
-  const [reduced, set] = useState<boolean>();
-  useEffect(() => {
-    let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled()
-      .then((v) => {
-        if (active) set(v);
-      })
-      .catch(() => {
-        if (active) set(true);
-      });
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', set);
-    return () => {
-      active = false;
-      sub?.remove();
-    };
-  }, []);
-  return reduced;
-}
+export { useReduced };
 export const driver = Platform.OS !== 'web';
 export const ease = Easing.bezier(0.2, 0.75, 0.25, 1);
 export function useReveal(key: string, duration: number, linear = false) {

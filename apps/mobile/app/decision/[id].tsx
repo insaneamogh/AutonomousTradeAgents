@@ -209,7 +209,6 @@ export default function DecisionBiographyScreen() {
           onPress={() => goBack(router)}
           accessibilityRole="button"
           accessibilityLabel="Go back"
-          haptic="light"
           containerStyle={styles.backWrap}
           style={styles.backBtn}
         >

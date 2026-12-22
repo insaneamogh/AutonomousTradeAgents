@@ -9,9 +9,10 @@
  * and a capped ~8-row list never needs virtualization anyway.
  */
 
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { SymbolHit } from '@/hooks/useSymbolSearch';
+import { PressScale } from '@app/ui/press';
 
 /**
  * Deliberately not `cn` from `@app/ui`: that package's barrel
@@ -40,7 +41,7 @@ export function SymbolResultsList({
   return (
     <View className="overflow-hidden rounded-[18px] border border-hairline bg-bg-surface-elevated dark:border-hairline-dark dark:bg-bg-surface-elevated-dark">
       {hits.map((hit, i) => (
-        <Pressable
+        <PressScale
           key={hit.symbol}
           onPress={() => onSelect(hit)}
           accessibilityRole="button"
@@ -65,7 +66,7 @@ export function SymbolResultsList({
           >
             {hit.name}
           </Text>
-        </Pressable>
+        </PressScale>
       ))}
     </View>
   );

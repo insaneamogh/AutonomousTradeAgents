@@ -3,7 +3,6 @@ import { ChevronRight, Search } from 'lucide-react-native';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
-  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -11,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { ActivityEntryDto, ApprovalProposalDto, DecisionSummaryDto } from '@app/shared-types';
@@ -31,10 +31,17 @@ import {
 } from '@/components/bento';
 import { CompanyLogo } from '@/components/daybook/CompanyLogo';
 import { RiskExplanation } from '@/components/daybook/DecisionMotion';
-import { PressScale } from '@/components/daybook/MotionPrimitives';
+import {
+  PressScale,
+  SlidingChips,
+  collapseOut,
+  expandIn,
+  layoutShift,
+} from '@/components/daybook/MotionPrimitives';
 import { Paper } from '@/components/daybook/Paper';
+import { Sheet } from '@/components/daybook/Sheet';
 import { instrument } from '@/components/daybook/companies';
-import { useInk } from '@/components/daybook/style';
+import { useInk, useReduced } from '@/components/daybook/style';
 import { useActivity } from '@/hooks/useActivity';
 import { useApprovalWindow } from '@/hooks/useApprovalWindow';
 import { usePendingApprovals } from '@/hooks/useApprovals';
@@ -46,12 +53,13 @@ import { runErrorMessage } from '@/lib/api';
 import { riskVerdict } from '@/lib/decisionMotion';
 import { decisionText, fitReasons, isBlocked, strategyLabel } from '@/lib/decisionText';
 
-const filters = ['Filled', 'All', 'Buy', 'Sell', 'Pending', 'Held', 'Blocked', 'Activity'] as const;
+const filters = ['All', 'Filled', 'Buy', 'Sell', 'Pending', 'Held', 'Blocked', 'Activity'] as const;
 type Filter = (typeof filters)[number];
 
 export default function LedgerScreen() {
   const router = useRouter();
   const ink = useInk();
+  const reduced = useReduced();
   const approvals = usePendingApprovals();
   const activity = useActivity(30);
   const startRun = useStartCouncilRun();
@@ -61,7 +69,7 @@ export default function LedgerScreen() {
     Keyboard.dismiss();
     setBlockedId(id);
   };
-  const [filter, setFilter] = useState<Filter>('Filled');
+  const [filter, setFilter] = useState<Filter>('All');
 
   const [query, setQuery] = useState('');
   const [q, setQ] = useState('');
@@ -171,25 +179,18 @@ export default function LedgerScreen() {
           />
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filtersRow}
-        >
-          {filters.map((f) => (
-            <FilterChip
-              key={f}
-              label={
-                f === 'Pending' && approvals.data?.length ? f + ' · ' + approvals.data.length : f
-              }
-              active={filter === f}
-              onPress={() => {
-                setOffset(0);
-                setFilter(f);
-              }}
-            />
-          ))}
-        </ScrollView>
+        <SlidingChips
+          value={filter}
+          options={filters.map((f) => ({
+            value: f,
+            label:
+              f === 'Pending' && approvals.data?.length ? f + ' · ' + approvals.data.length : f,
+          }))}
+          onChange={(f) => {
+            setOffset(0);
+            setFilter(f);
+          }}
+        />
 
         {showPending &&
           (searching || approvals.isPending || (approvals.isFetching && !pending.length) ? (
@@ -205,9 +206,19 @@ export default function LedgerScreen() {
               <Text style={[styles.sectionEyebrow, { color: ink.textTertiary }]}>
                 NEEDS YOUR APPROVAL
               </Text>
+              {/* Rows animate when the list changes, not when it first appears. */}
+              <LayoutAnimationConfig skipEntering>
               {pending.map((p) => (
-                <PendingTile key={p.id} p={p} onPress={() => router.push(`/pick/${p.id}`)} />
+                <Animated.View
+                  key={p.id}
+                  layout={reduced === false ? layoutShift : undefined}
+                  entering={reduced === false ? expandIn : undefined}
+                  exiting={reduced === false ? collapseOut : undefined}
+                >
+                  <PendingTile p={p} onPress={() => router.push(`/pick/${p.id}`)} />
+                </Animated.View>
               ))}
+              </LayoutAnimationConfig>
             </View>
           ) : filter === 'Pending' ? (
             <EmptyState
@@ -240,16 +251,24 @@ export default function LedgerScreen() {
                     { backgroundColor: ink.bgTile, borderColor: ink.hairline },
                   ]}
                 >
+                  <LayoutAnimationConfig skipEntering>
                   {history.data.decisions.map((d, index) => (
-                    <DecisionRow
+                    <Animated.View
                       key={d.id}
-                      d={d}
-                      first={index === 0}
-                      onPress={() =>
-                        isBlocked(d) ? openBlocked(d.id) : router.push(`/decision/${d.id}`)
-                      }
-                    />
+                      layout={reduced === false ? layoutShift : undefined}
+                      entering={reduced === false ? expandIn : undefined}
+                      exiting={reduced === false ? collapseOut : undefined}
+                    >
+                      <DecisionRow
+                        d={d}
+                        first={index === 0}
+                        onPress={() =>
+                          isBlocked(d) ? openBlocked(d.id) : router.push(`/decision/${d.id}`)
+                        }
+                      />
+                    </Animated.View>
                   ))}
+                  </LayoutAnimationConfig>
                 </View>
               </MotionReveal>
               <View style={styles.paginationRow}>
@@ -263,7 +282,7 @@ export default function LedgerScreen() {
                 ) : null}
               </View>
             </View>
-          ) : (
+          ) : showPending && pending.length && !q && !offset ? null : (
             <View style={styles.sectionStack}>
               <EmptyState
                 title="No matching decisions"
@@ -335,7 +354,6 @@ export default function LedgerScreen() {
                   key={item.id}
                   onPress={() => handleRunCouncil(item.symbol)}
                   disabled={startRun.isPending}
-                  haptic="light"
                   accessibilityRole="button"
                   accessibilityLabel={`Run the council on ${item.symbol}`}
                   style={[
@@ -372,44 +390,6 @@ export default function LedgerScreen() {
   );
 }
 
-function FilterChip({
-  label,
-  active,
-  onPress,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) {
-  const ink = useInk();
-  return (
-    <PressScale
-      onPress={onPress}
-      haptic="selection"
-      scaleTo={0.94}
-      accessibilityRole="button"
-      accessibilityLabel={`Filter: ${label}`}
-      accessibilityState={{ selected: active }}
-      style={[
-        styles.filterChip,
-        {
-          backgroundColor: active ? ink.cta : ink.bgTile,
-          borderColor: active ? ink.cta : ink.hairline,
-        },
-      ]}
-    >
-      <Text
-        style={[
-          styles.filterChipText,
-          { color: active ? ink.ctaLabel : ink.textSecondary },
-        ]}
-      >
-        {label}
-      </Text>
-    </PressScale>
-  );
-}
-
 function PendingTile({ p, onPress }: { p: ApprovalProposalDto; onPress: () => void }) {
   const ink = useInk();
   const window = useApprovalWindow(p.expiresAt);
@@ -419,8 +399,6 @@ function PendingTile({ p, onPress }: { p: ApprovalProposalDto; onPress: () => vo
   return (
     <PressScale
       onPress={onPress}
-      haptic="light"
-      scaleTo={0.985}
       accessibilityRole="button"
       accessibilityLabel={`Open ${p.symbol} pick detail`}
       style={[styles.pendingCard, { borderColor: ink.hairline }]}
@@ -469,34 +447,20 @@ function BlockedDecisionSheet({
   const timeline = useDecisionTimeline(id);
   const verdict = timeline.data ? riskVerdict(timeline.data.events) : undefined;
   return (
-    <Modal visible transparent animationType="none" onRequestClose={onClose}>
-      <View className="flex-1 justify-end bg-black/40">
-        <MotionReveal vertical={24}>
-          <SafeAreaView
-            accessibilityViewIsModal
-            edges={['bottom']}
-            className="rounded-t-[28px] bg-bg-tile px-5 pt-4 dark:bg-bg-tile-dark"
-          >
-            <ScrollView className="max-h-[470px]" contentContainerClassName="gap-3 pb-4">
-              <BentoQuiet label="Close risk explanation" onPress={onClose} />
-              {timeline.isLoading ? (
-                <Skeleton className="h-32 w-full rounded-[22px]" />
-              ) : timeline.isError ? (
-                <ErrorState
-                  title="Couldn’t load the risk verdict"
-                  onRetry={() => timeline.refetch()}
-                />
-              ) : verdict && timeline.data ? (
-                <RiskExplanation symbol={timeline.data.symbol} verdict={verdict} />
-              ) : (
-                <HeroSub>Risk explanation unavailable for this decision.</HeroSub>
-              )}
-              <BentoCTA label="Open decision trace" onPress={onTrace} />
-            </ScrollView>
-          </SafeAreaView>
-        </MotionReveal>
-      </View>
-    </Modal>
+    <Sheet onClose={onClose}>
+      <ScrollView className="max-h-[470px]" contentContainerClassName="gap-3 px-5 pb-4">
+        {timeline.isLoading ? (
+          <Skeleton className="h-32 w-full rounded-[22px]" />
+        ) : timeline.isError ? (
+          <ErrorState title="Couldn’t load the risk verdict" onRetry={() => timeline.refetch()} />
+        ) : verdict && timeline.data ? (
+          <RiskExplanation symbol={timeline.data.symbol} verdict={verdict} />
+        ) : (
+          <HeroSub>Risk explanation unavailable for this decision.</HeroSub>
+        )}
+        <BentoCTA label="Open decision trace" onPress={onTrace} />
+      </ScrollView>
+    </Sheet>
   );
 }
 
@@ -513,8 +477,6 @@ function VetoTile({
   return (
     <PressScale
       onPress={onPress}
-      haptic="light"
-      scaleTo={0.99}
       accessibilityRole="button"
       style={[
         styles.ledgerRow,
@@ -598,8 +560,6 @@ function DecisionRow({
   return (
     <PressScale
       onPress={onPress}
-      haptic="light"
-      scaleTo={0.99}
       accessibilityRole="button"
       style={[
         styles.ledgerRow,
@@ -665,24 +625,6 @@ const styles = StyleSheet.create({
     fontFamily: 'Figtree',
     fontSize: 15,
     lineHeight: 20,
-  },
-  filtersRow: {
-    gap: 8,
-    paddingVertical: 2,
-  },
-  filterChip: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 999,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterChipText: {
-    fontFamily: 'Figtree',
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '600',
   },
   sectionStack: { gap: 10 },
   sectionEyebrow: {

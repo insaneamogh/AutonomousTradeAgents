@@ -97,7 +97,6 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
                   <PressScale
                     key={label}
                     haptic="selection"
-                    scaleTo={0.96}
                     accessibilityRole="button"
                     accessibilityState={{ selected: filter === label }}
                     onPress={() => {
@@ -166,7 +165,6 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
 
       {isError ? (
         <PressScale
-          haptic="light"
           accessibilityRole="button"
           onPress={() => void refetch()}
           style={styles.detail}
@@ -175,8 +173,6 @@ export function AgentDots({ onPress }: { onPress: () => void }) {
         </PressScale>
       ) : (
         <PressScale
-          haptic="light"
-          scaleTo={0.985}
           accessibilityRole="button"
           onPress={onPress}
           style={[styles.detail, { borderTopColor: ink.hairline }]}

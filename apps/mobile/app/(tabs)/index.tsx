@@ -1,15 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  UIManager,
-  View,
-  Animated,
-  Easing,
-  LayoutAnimation,
-} from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -24,10 +20,12 @@ import { ModeBadges } from '@/components/ModeBadges';
 import { MotionReveal } from '@/components/MotionReveal';
 import { DirectionPill } from '@/components/bento';
 import { AgentDots, DecisionDeck, EquityChart, PressScale } from '@/components/daybook';
+import { collapseOut, expandIn, layoutShift } from '@/components/daybook/MotionPrimitives';
+import { RollingNumber } from '@/components/daybook/RollingNumber';
 import { ExitNotices } from '@/components/daybook/ExitNotices';
 import { JournalCover } from '@/components/daybook/JournalCover';
 import { JournalOverview, RecentActivity } from '@/components/daybook/JournalOverview';
-import { driver, useInk, useIsDark, useReduced } from '@/components/daybook/style';
+import { useInk, useIsDark, useReduced } from '@/components/daybook/style';
 import { AutonomyTile } from '@/components/home/AutonomyTile';
 import { TradingModeTile } from '@/components/home/TradingModeTile';
 import { formatMoney } from '@/components/home/format';
@@ -46,10 +44,6 @@ import { signedMoney } from '@/lib/format';
 import { useIsWide } from '@/lib/layout';
 import { useAuthStore } from '@/stores/authStore';
 import { useThemeStore } from '@/stores/themeStore';
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 
 interface PaperExitPreview {
   id: string;
@@ -113,6 +107,21 @@ export default function HomeScreen() {
   const movement = snapshot && Number.isFinite(snapshot.todayPnl)
     ? (snapshot.todayPnl > 0 ? '+' : snapshot.todayPnl < 0 ? '−' : '') +
       formatMoney(Math.abs(snapshot.todayPnl), snapshot.currency ?? 'USD', 2) + ' today' : null;
+  const equityFigure = equity && snapshot ? { text: equity, value: snapshot.equity } : null;
+  const movementFigure = movement && snapshot ? { text: movement, value: snapshot.todayPnl } : null;
+
+  // ── Collapsing header ────────────────────────────────────────────────
+  const reduced = useReduced();
+  const scrollY = useSharedValue(0);
+  const coverEnd = useSharedValue(Number.MAX_SAFE_INTEGER);
+  const onScroll = useAnimatedScrollHandler((e) => {
+    scrollY.value = e.contentOffset.y;
+  });
+  const compact = useAnimatedStyle(() => {
+    const t = Math.min(1, Math.max(0, (scrollY.value - coverEnd.value + 72) / 32));
+    const shown = reduced === false ? t : t > 0.5 ? 1 : 0;
+    return { opacity: shown, transform: [{ translateY: (shown - 1) * 10 }] };
+  }, [reduced]);
   const portfolioSummary = (() => {
     if (account.isLoading) return 'Loading account…';
     if (account.isError) return 'Account unavailable';
@@ -225,7 +234,6 @@ export default function HomeScreen() {
           <PressScale
             accessibilityRole="button"
             onPress={() => router.push('/positions')}
-            haptic="light"
             containerStyle={styles.inlineLinkWrap}
             style={styles.inlineLink}
           >
@@ -265,7 +273,6 @@ export default function HomeScreen() {
           <PressScale
             accessibilityRole="button"
             onPress={() => router.push('/vetoes')}
-            haptic="light"
             containerStyle={styles.inlineLinkWrap}
             style={styles.inlineLink}
           >
@@ -328,9 +335,12 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: ink.bgCanvas }]}>
-      <ScrollView
+      <View style={styles.safe}>
+      <Animated.ScrollView
         contentContainerStyle={[styles.scroll, wide && styles.scrollWide]}
         showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
       >
         {/* Calm editorial header */}
         <View style={styles.header}>
@@ -346,7 +356,6 @@ export default function HomeScreen() {
                   accessibilityLabel="Toggle appearance"
                   onPress={() => setTheme(dark ? 'light' : 'dark')}
                   haptic="selection"
-                  scaleTo={0.92}
                   style={[
                     styles.iconButton,
                     {
@@ -361,8 +370,6 @@ export default function HomeScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="Open settings"
                   onPress={() => router.push('/settings')}
-                  haptic="light"
-                  scaleTo={0.92}
                   style={[
                     styles.iconButton,
                     {
@@ -382,9 +389,18 @@ export default function HomeScreen() {
 
         <CircuitBreakerBanner onReviewPositions={() => router.push('/positions')} />
 
-        <MotionReveal delay={0} duration={240} vertical={6}>
-          <JournalCover equity={equity} movement={movement} onChat={() => router.push('/chat')} />
-        </MotionReveal>
+        <View
+          onLayout={(e) => {
+            coverEnd.value = e.nativeEvent.layout.y + e.nativeEvent.layout.height;
+          }}
+        >
+          <JournalCover
+            equity={equityFigure}
+            movement={movementFigure}
+            scrollY={scrollY}
+            onChat={() => router.push('/chat')}
+          />
+        </View>
 
         <Columns
           gap={24}
@@ -411,7 +427,6 @@ export default function HomeScreen() {
                       accessibilityRole="button"
                       accessibilityLabel="Open full ledger"
                       onPress={() => router.push('/approvals')}
-                      haptic="light"
                       style={styles.headerLink}
                     >
                       <Text style={[styles.headerLinkText, { color: ink.accentText }]}>
@@ -433,7 +448,29 @@ export default function HomeScreen() {
           }
           evidence={wide ? disclosures : null}
         />
-      </ScrollView>
+      </Animated.ScrollView>
+      {equityFigure ? (
+        // A visual echo of the cover; screen readers already have the value.
+        <Animated.View
+          pointerEvents="none"
+          aria-hidden
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[
+            styles.compact,
+            { backgroundColor: ink.bgCanvas, borderBottomColor: ink.hairline },
+            compact,
+          ]}
+        >
+          <Text style={[styles.compactTitle, { color: ink.textPrimary }]}>Journal</Text>
+          <RollingNumber
+            text={equityFigure.text}
+            value={equityFigure.value}
+            style={[styles.compactValue, { color: ink.textPrimary }]}
+          />
+        </Animated.View>
+      ) : null}
+      </View>
     </SafeAreaView>
   );
 }
@@ -463,37 +500,16 @@ function DisclosureSection({
 }) {
   const ink = useInk();
   const reduced = useReduced();
-  const rotation = useRef(new Animated.Value(open ? 1 : 0)).current;
+  const turn = useSharedValue(open ? 180 : 0);
 
   useEffect(() => {
-    if (reduced) {
-      rotation.setValue(open ? 1 : 0);
-      return;
-    }
-    const anim = Animated.timing(rotation, {
-      toValue: open ? 1 : 0,
-      duration: 200,
-      easing: Easing.bezier(0.22, 1, 0.36, 1),
-      useNativeDriver: driver,
-    });
-    anim.start();
-    return () => anim.stop();
-  }, [open, reduced, rotation]);
-
-  const handlePress = () => {
-    if (Platform.OS !== 'web' && reduced === false) {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    }
-    onToggle();
-  };
-
-  const rotate = rotation.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '180deg'],
-  });
+    turn.value = reduced === false ? withTiming(open ? 180 : 0, { duration: 200 }) : open ? 180 : 0;
+  }, [open, reduced, turn]);
+  const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value}deg` }] }));
 
   return (
-    <View
+    <Animated.View
+      layout={reduced === false ? layoutShift : undefined}
       style={
         divider ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ink.hairline } : undefined
       }
@@ -502,9 +518,8 @@ function DisclosureSection({
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={`${title}. ${summary}. ${open ? 'Collapse' : 'Expand'}`}
-        onPress={handlePress}
+        onPress={onToggle}
         haptic="selection"
-        scaleTo={0.99}
         style={styles.disclosureTrigger}
       >
         <View style={styles.disclosureCopy}>
@@ -522,16 +537,20 @@ function DisclosureSection({
             </Text>
           </View>
         </View>
-        <Animated.View style={{ transform: [{ rotate }] }}>
+        <Animated.View style={chevron}>
           <ChevronDown size={18} color={ink.textTertiary} strokeWidth={1.8} />
         </Animated.View>
       </PressScale>
       {open ? (
-        <MotionReveal duration={200} vertical={4}>
-          <View style={styles.disclosureContent}>{children}</View>
-        </MotionReveal>
+        <Animated.View
+          entering={reduced === false ? expandIn : undefined}
+          exiting={reduced === false ? collapseOut : undefined}
+          style={styles.disclosureContent}
+        >
+          {children}
+        </Animated.View>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -553,8 +572,6 @@ function AgreementRow() {
       onPress={() => router.push('/calibration')}
       accessibilityRole="button"
       accessibilityLabel="Open the calibration scorecard"
-      haptic="light"
-      scaleTo={0.99}
       style={[styles.subSection, styles.agreementRow, { borderTopColor: ink.hairline }]}
     >
       <View style={styles.agreementCopy}>
@@ -679,6 +696,21 @@ function ScannerSection() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
+  compact: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 20,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  compactTitle: { fontFamily: 'Newsreader', fontSize: 20 },
+  compactValue: { fontFamily: 'Figtree', fontSize: 17, lineHeight: 22, fontWeight: '600' },
   scroll: {
     paddingHorizontal: 20,
     paddingTop: 6,

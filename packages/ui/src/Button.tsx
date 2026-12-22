@@ -14,8 +14,9 @@
  * background — green is reserved for fills + P&L per DESIGN.md.
  */
 
-import { ActivityIndicator, Pressable, Text } from 'react-native';
+import { ActivityIndicator, Text } from 'react-native';
 
+import { PressScale } from './press';
 import { cn } from './utils';
 
 type Variant = 'primary' | 'secondary' | 'tertiary' | 'destructive';
@@ -34,11 +35,11 @@ interface ButtonProps {
 }
 
 const VARIANT_CLASSES: Record<Variant, string> = {
-  primary: 'bg-cta active:opacity-80 dark:bg-cta-dark',
+  primary: 'bg-cta dark:bg-cta-dark',
   secondary:
     'bg-bg-surface-elevated border border-border-strong dark:bg-bg-surface-elevated-dark dark:border-border-strong-dark',
   tertiary: 'bg-transparent',
-  destructive: 'bg-[#FA114F] active:opacity-80',
+  destructive: 'bg-[#FA114F]',
 };
 
 const VARIANT_LABEL_CLASSES: Record<Variant, string> = {
@@ -73,8 +74,9 @@ export function Button({
 }: ButtonProps) {
   const isDisabled = disabled || loading;
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
+      containerStyle={fullWidth ? { alignSelf: 'stretch' } : undefined}
       disabled={isDisabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
@@ -104,6 +106,6 @@ export function Button({
           {label}
         </Text>
       )}
-    </Pressable>
+    </PressScale>
   );
 }

@@ -1,7 +1,8 @@
-import { StyleSheet, Pressable, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Link } from 'expo-router';
 
 import { useInk } from '@/components/daybook/style';
+import { PressScale } from '@app/ui/press';
 
 /** An address that matches no route (an old bookmark, a mistyped path). */
 export default function NotFound() {
@@ -15,9 +16,9 @@ export default function NotFound() {
         Nothing lives at this address.
       </Text>
       <Link href="/" asChild>
-        <Pressable accessibilityRole="link" style={styles.back}>
+        <PressScale accessibilityRole="link" style={styles.back}>
           <Text style={[styles.body, { color: ink.accentPrimary }]}>Back to the journal</Text>
-        </Pressable>
+        </PressScale>
       </Link>
     </View>
   );

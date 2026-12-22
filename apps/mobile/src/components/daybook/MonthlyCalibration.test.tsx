@@ -6,15 +6,6 @@ import type { ScorecardMonth } from '@app/shared-types';
 import { MonthlyCalibration } from './MonthlyCalibration';
 
 // Native animation and svg modules cannot load under jest.
-jest.mock('react-native-reanimated', () => ({
-  __esModule: true,
-  default: { createAnimatedComponent: (component: unknown) => component },
-  Easing: { out: () => 0, cubic: 0 },
-  ReduceMotion: { System: 0 },
-  useAnimatedProps: () => ({}),
-  useSharedValue: (value: number) => ({ value }),
-  withTiming: (value: number) => value,
-}));
 jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Circle: 'Circle' }));
 jest.mock('./Paper', () => ({ Paper: () => null }));
 jest.mock('@app/ui', () => ({

@@ -1,103 +1,31 @@
-import * as Haptics from 'expo-haptics';
 import { ChevronDown } from 'lucide-react-native';
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import {
   Platform,
-  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
-  type PressableProps,
-  type StyleProp,
-  type ViewStyle,
 } from 'react-native';
 import Animated, {
   Easing,
-  FadeInDown,
+  FadeIn,
+  FadeOut,
+  LinearTransition,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { useInk, useReduced } from './style';
+import { PressScale, SPRING, haptic, useReduced } from '@app/ui/press';
+import { useInk } from './style';
 
-export const SPRING_SNAPPY = { damping: 20, stiffness: 360, mass: 0.75 };
-export const SPRING_FLUID = { damping: 22, stiffness: 250, mass: 0.85 };
-export const SPRING_PRESS = { damping: 16, stiffness: 420, mass: 0.55 };
+export { PressScale };
 
-function triggerHaptic(kind: 'light' | 'selection' | 'medium') {
-  if (Platform.OS === 'web') return;
-  try {
-    if (kind === 'selection') {
-      void Haptics.selectionAsync().catch(() => {});
-    } else if (kind === 'medium') {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    } else {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    }
-  } catch {
-    // Ignore unsupported platforms.
-  }
-}
-
-/**
- * PressScale — RN 0.88 Fabric-safe pressable with Emil-Kowalski spring scale.
- * NEVER passes a callback to Pressable's `style` prop, so flexDirection,
- * padding, alignItems, and justifyContent always render faithfully on iOS.
- */
-export function PressScale({
-  children,
-  style,
-  containerStyle,
-  scaleTo = 0.972,
-  haptic,
-  onPress,
-  onPressIn,
-  onPressOut,
-  disabled,
-  ...rest
-}: Omit<PressableProps, 'style' | 'children'> & {
-  children: ReactNode;
-  style?: StyleProp<ViewStyle>;
-  containerStyle?: StyleProp<ViewStyle>;
-  scaleTo?: number;
-  haptic?: 'light' | 'selection' | 'medium';
-}) {
-  const reduced = useReduced();
-  const scale = useSharedValue(1);
-  const opacity = useSharedValue(1);
-
-  const animated = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-    opacity: opacity.value,
-  }));
-
-  return (
-    <Pressable
-      disabled={disabled}
-      style={containerStyle}
-      onPressIn={(e) => {
-        if (reduced === false && !disabled) {
-          scale.value = withSpring(scaleTo, SPRING_PRESS);
-          opacity.value = withTiming(0.88, { duration: 90 });
-        }
-        onPressIn?.(e);
-      }}
-      onPressOut={(e) => {
-        scale.value = withSpring(1, SPRING_PRESS);
-        opacity.value = withTiming(1, { duration: 150 });
-        onPressOut?.(e);
-      }}
-      onPress={(e) => {
-        if (haptic && !disabled) triggerHaptic(haptic);
-        onPress?.(e);
-      }}
-      {...rest}
-    >
-      <Animated.View style={[style, animated]}>{children}</Animated.View>
-    </Pressable>
-  );
-}
+/** Shared list and disclosure transitions. Exits are faster than entrances. */
+export const layoutShift = LinearTransition.duration(200);
+export const expandIn = FadeIn.duration(220);
+export const collapseOut = FadeOut.duration(140);
 
 /** Soft-tinted rounded-square icon badge used across Daybook rows & traces. */
 export function IconSquircle({
@@ -217,7 +145,7 @@ export function SlidingSegmentedControl<T extends string>({
       x.value = target;
       return;
     }
-    x.value = withSpring(target, SPRING_FLUID);
+    x.value = withSpring(target, SPRING);
   }, [activeIndex, reduced, segWidth, x]);
 
   const pillStyle = useAnimatedStyle(() => ({
@@ -253,13 +181,13 @@ export function SlidingSegmentedControl<T extends string>({
         const Icon = opt.icon;
         return (
           <View key={opt.value} style={styles.segSlot}>
-            <Pressable
+            <PressScale
               accessibilityRole="button"
               accessibilityLabel={opt.label}
               accessibilityState={{ selected }}
               testID={testIDPrefix ? `${testIDPrefix}-${opt.value}` : undefined}
               onPress={() => {
-                triggerHaptic('selection');
+                if (!selected) haptic('selection');
                 onChange(opt.value);
               }}
               style={styles.segBtn}
@@ -277,11 +205,83 @@ export function SlidingSegmentedControl<T extends string>({
               >
                 {opt.label}
               </Text>
-            </Pressable>
+            </PressScale>
           </View>
         );
       })}
     </View>
+  );
+}
+
+/** Scrolling filter chips of unequal width with one highlight that glides. */
+export function SlidingChips<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (next: T) => void;
+}) {
+  const ink = useInk();
+  const reduced = useReduced();
+  const [slots, setSlots] = useState<Partial<Record<T, { x: number; width: number }>>>({});
+  const x = useSharedValue(0);
+  const width = useSharedValue(0);
+  const slot = slots[value];
+
+  useEffect(() => {
+    if (!slot) return;
+    const glide = reduced === false && width.value > 0;
+    x.value = glide ? withTiming(slot.x, { duration: 210 }) : slot.x;
+    width.value = glide ? withTiming(slot.width, { duration: 210 }) : slot.width;
+  }, [slot, reduced, x, width]);
+
+  const pill = useAnimatedStyle(() => ({
+    width: width.value,
+    transform: [{ translateX: x.value }],
+  }));
+
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <View style={styles.chips}>
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.chipPill, { backgroundColor: ink.cta }, pill]}
+        />
+        {options.map((o) => {
+          const selected = o.value === value;
+          return (
+            <View
+              key={o.value}
+              onLayout={(e) => {
+                const { x: left, width: w } = e.nativeEvent.layout;
+                setSlots((prev) =>
+                  prev[o.value]?.x === left && prev[o.value]?.width === w
+                    ? prev
+                    : { ...prev, [o.value]: { x: left, width: w } },
+                );
+              }}
+            >
+              <PressScale
+                accessibilityRole="button"
+                accessibilityLabel={`Filter: ${o.label}`}
+                accessibilityState={{ selected }}
+                haptic={selected ? undefined : 'selection'}
+                onPress={() => onChange(o.value)}
+                style={[styles.chip, selected ? styles.chipOn : { borderColor: ink.hairline }]}
+              >
+                <Text
+                  style={[styles.chipText, { color: selected ? ink.ctaLabel : ink.textSecondary }]}
+                >
+                  {o.label}
+                </Text>
+              </PressScale>
+            </View>
+          );
+        })}
+      </View>
+    </ScrollView>
   );
 }
 
@@ -317,7 +317,7 @@ export function AccordionCard({
       rotation.value = target;
       return;
     }
-    rotation.value = withSpring(target, SPRING_SNAPPY);
+    rotation.value = withSpring(target, SPRING);
   }, [open, reduced, rotation]);
 
   const chevronStyle = useAnimatedStyle(() => ({
@@ -325,10 +325,11 @@ export function AccordionCard({
   }));
 
   return (
-    <View style={[styles.gradCard, { borderColor: border, backgroundColor: surface }]}>
+    <Animated.View
+      layout={reduced === false ? layoutShift : undefined}
+      style={[styles.gradCard, { borderColor: border, backgroundColor: surface }]}
+    >
       <PressScale
-        haptic="selection"
-        scaleTo={0.985}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={`${title}. ${summary}`}
@@ -365,19 +366,31 @@ export function AccordionCard({
 
       {open ? (
         <Animated.View
-          entering={
-            reduced === false ? FadeInDown.duration(220).springify().damping(22) : undefined
-          }
+          entering={reduced === false ? expandIn : undefined}
+          exiting={reduced === false ? collapseOut : undefined}
           style={[styles.gradBody, { borderTopColor: border, backgroundColor: surface }]}
         >
           {children}
         </Animated.View>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
+  chips: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
+  chipPill: { position: 'absolute', left: 0, top: 2, bottom: 2, borderRadius: 999 },
+  chip: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // The gliding pill is this chip's fill, so its own outline steps back.
+  chipOn: { borderColor: 'transparent' }, // eslint-disable-line react-native/no-color-literals
+  chipText: { fontFamily: 'Figtree', fontSize: 14, fontWeight: '600' },
   squircle: {
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',

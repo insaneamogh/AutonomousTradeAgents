@@ -183,7 +183,6 @@ export function TradeSummary({
         <PressScale
           accessibilityRole="button"
           accessibilityLabel="Full decision"
-          haptic="light"
           onPress={() => router.push('/decision/' + item.decisionId)}
           style={[styles.fullBtn, { backgroundColor: ink.bgTileInset, borderColor: ink.hairline }]}
         >
@@ -346,7 +345,6 @@ function GradeButton({
       disabled={disabled}
       onPress={onPress}
       haptic={grade === 'skip' ? 'selection' : 'medium'}
-      scaleTo={0.95}
       containerStyle={styles.verdict}
       style={[
         styles.action,

@@ -1,3 +1,4 @@
+import { PressScale, type PressScaleProps } from '@app/ui/press';
 jest.mock('@app/ui', () => ({ cn: jest.fn() }));
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { PaperPerformance } from './PaperPerformance';
@@ -48,12 +49,9 @@ it('separates the new baseline from history and handles incomplete exit and comp
   const tap = (i: number) =>
     act(() => {
       (
-        tree.root.findAll(
-          (node) =>
-            typeof node.props.onPress === 'function' &&
-            node.props.accessibilityRole === 'tab' &&
-            node.parent?.props.accessibilityRole !== 'tab',
-        )[i].props as { onPress: () => void }
+        tree.root
+          .findAllByType(PressScale)
+          .filter((node) => (node.props as PressScaleProps).accessibilityRole === 'tab')[i].props as { onPress: () => void }
       ).onPress();
     });
   expect(content()).toContain('SMA crossover');

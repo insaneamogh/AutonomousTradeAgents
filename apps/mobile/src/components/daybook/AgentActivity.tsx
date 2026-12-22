@@ -36,9 +36,11 @@ interface Call {
   closed: string | null;
   pnl: number | null;
 }
-interface Summary {
+export interface Summary {
   scanned: number;
   cleared: number;
+  event_passed?: number;
+  submitted?: number;
   blocked: number;
   filled: number;
   models: {
@@ -71,24 +73,27 @@ const exitLabel = (reason: string | null) =>
         ? 'Manual close'
         : strategyLabel(reason) || 'Other exit';
 
-export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
+export function useAgentSummary() {
   const user = useAuthStore((s) => (s.status === 'authenticated' ? s.user?.userId : null));
-  const router = useRouter();
-  const ink = useInk();
-
-  const { data, isError, refetch } = useQuery({
+  return useQuery({
     queryKey: ['agent-activity', user],
     enabled: !!user,
     queryFn: ({ signal }) => request<Summary>('/api/v1/decisions/agent-activity', { signal }),
     staleTime: 15000,
     refetchInterval: 60000,
   });
+}
+
+export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
+  const router = useRouter();
+  const ink = useInk();
+
+  const { data, isError, refetch } = useAgentSummary();
 
   if (!data) {
     if (isError) {
       return (
         <PressScale
-          haptic="light"
           accessibilityRole="button"
           onPress={() => void refetch()}
           style={[styles.retryCard, { backgroundColor: ink.bgTile, borderColor: ink.hairline }]}
@@ -153,7 +158,6 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
                 <PressScale
                   key={g.id}
                   haptic="selection"
-                  scaleTo={0.985}
                   accessibilityRole="button"
                   onPress={() => router.push(`/decision/${g.id}`)}
                   style={[
@@ -292,8 +296,6 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
             Models may flag event risk, never place orders on their own.
           </Text>
           <PressScale
-            haptic="light"
-            scaleTo={0.96}
             hitSlop={4}
             accessibilityRole="button"
             accessibilityLabel="Open ledger"
@@ -358,8 +360,6 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
           </View>
         )}
         <PressScale
-          haptic="light"
-          scaleTo={0.985}
           accessibilityRole="button"
           onPress={() => router.push('/positions')}
           style={[styles.accordionLink, { borderTopColor: ink.hairline }]}
@@ -440,7 +440,6 @@ export function AgentActivity({ reviews = false }: { reviews?: boolean }) {
               <PressScale
                 key={`${c.id}-${i}`}
                 haptic="selection"
-                scaleTo={0.985}
                 accessibilityRole="button"
                 onPress={() => router.push(`/decision/${c.id}`)}
                 style={[

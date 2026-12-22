@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { StyleSheet, Animated, Pressable, Text, View } from 'react-native';
+import { StyleSheet, Animated, Text, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 
 import { decisionText } from '@/lib/decisionText';
 import { type, useInk, useReveal } from './style';
+import { PressScale } from '@app/ui/press';
 
 function labels(list: unknown) {
   return Array.isArray(list) ? list.filter((v): v is string => typeof v === 'string') : [];
@@ -31,7 +32,7 @@ export function InputCoverage({ data }: { data: Record<string, unknown> }) {
     .join(' · ');
   return (
     <View style={[styles.container, { backgroundColor: ink.bgSurfaceMuted }]}>
-      <Pressable
+      <PressScale
         onPress={() => toggle(!open)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
@@ -53,7 +54,7 @@ export function InputCoverage({ data }: { data: Record<string, unknown> }) {
           ))}
           <Arrow size={17} color={ink.textSecondary} />
         </View>
-      </Pressable>
+      </PressScale>
       {open && (
         <Animated.View style={[styles.detail, { opacity }]}>
           <Text style={caption}>Available · {available.map(decisionText).join(', ') || 'None'}</Text>

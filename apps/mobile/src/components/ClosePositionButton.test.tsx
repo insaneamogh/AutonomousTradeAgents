@@ -20,7 +20,7 @@ function renderButton(
         symbol="NVDA"
         qty={10}
         pending={false}
-        busy={false}
+        phase={{ kind: 'idle' }}
         disabledForDemo={false}
         onPress={jest.fn()}
         {...props}
@@ -60,10 +60,9 @@ describe('ClosePositionButton', () => {
   });
 
   it('is disabled while its own mutation is in flight, independent of demo status', () => {
-    const tree = renderButton({ busy: true });
+    const tree = renderButton({ phase: { kind: 'checking' } });
 
-    const button = tree.root.findByProps({ accessibilityLabel: 'Close 10 NVDA now' });
+    const button = tree.root.findAllByProps({ accessibilityLabel: 'Checking risk & submitting…' })[0];
     expect(button.props.disabled).toBe(true);
-    expect(JSON.stringify(tree.toJSON())).toContain('Closing…');
   });
 });

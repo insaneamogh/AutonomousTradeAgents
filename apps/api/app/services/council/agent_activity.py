@@ -10,9 +10,19 @@ async def agent_activity(user_id: str) -> dict:
         async def rows(sql):
             return [dict(r) for r in (await session.execute(text(sql), params)).mappings()]
 
+        # An event veto runs after risk passed, so it counts as cleared but not
+        # as event_passed. `submitted` needs the broker's own order id.
         totals = await rows("""
-            SELECT count(*) AS scanned, count(*) FILTER (WHERE risk_approved) AS cleared,
-                   count(*) FILTER (WHERE risk_veto_rule IS NOT NULL AND NOT risk_approved) AS blocked,
+            SELECT count(*) AS scanned,
+                   count(*) FILTER (WHERE risk_approved
+                     OR risk_veto_rule IN ('event_veto','event_check_failed')) AS cleared,
+                   count(*) FILTER (WHERE risk_approved) AS event_passed,
+                   count(*) FILTER (WHERE EXISTS (
+                     SELECT 1 FROM orders o WHERE o.agent_decision_id = agent_decisions.id
+                     AND o.user_id = agent_decisions.user_id AND o.broker_order_id IS NOT NULL
+                   )) AS submitted,
+                   count(*) FILTER (WHERE risk_veto_rule IS NOT NULL AND NOT risk_approved
+                     AND risk_veto_rule NOT IN ('event_veto','event_check_failed')) AS blocked,
                    count(*) FILTER (WHERE fill_qty > 0) AS filled
             FROM agent_decisions WHERE user_id = CAST(:uid AS uuid)
             AND triggered_at >= now() - interval '30 days'

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Animated, Pressable, Text, View } from 'react-native';
+import { Animated, Text, View } from 'react-native';
 import { request } from '@/lib/api';
 import { strategyLabel } from '@/lib/decisionText';
 import { signedMoney, money } from '@/lib/format';
@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { Tile, TileLabel, BentoQuiet } from '@/components/bento';
 import { AnimatedBar } from './MotionPrimitives';
 import { useInk, useReveal } from './style';
+import { PressScale } from '@app/ui/press';
 
 const title = 'font-sans text-[16px] font-semibold text-text-primary dark:text-text-primary-dark';
 const detail =
@@ -83,7 +84,7 @@ function Switch({
   return (
     <View className="flex-row flex-wrap gap-1">
       {labels.map((label, i) => (
-        <Pressable
+        <PressScale
           key={label}
           accessibilityRole="tab"
           accessibilityState={{ selected: i === selected }}
@@ -99,7 +100,7 @@ function Switch({
           >
             {label}
           </Text>
-        </Pressable>
+        </PressScale>
       ))}
     </View>
   );
