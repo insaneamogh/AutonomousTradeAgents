@@ -115,15 +115,14 @@ async def manage_positions_for_user(
             for d in open_decisions
         )
         option_pl_pct = await _option_pl_pct_by_symbol(user_id, broker) if has_option else {}
-        # A Zerodha equity has no broker bracket; its broker-side exit is a
-        # GTT OCO (exit_oco.py). When that is not working, this pass's
-        # software stop/target needs the current price.
-        has_in_equity = any(
-            market_of(d.symbol) == "IN"
-            and not bool((d.proposal or {}).get("isOption", (d.proposal or {}).get("is_option")))
+        # When a share trade's exits are not working at the broker (a Zerodha
+        # GTT, an Alpaca bracket), this pass's software stop/target needs
+        # the current price.
+        has_equity = any(
+            not bool((d.proposal or {}).get("isOption", (d.proposal or {}).get("is_option")))
             for d in open_decisions
         )
-        equity_marks = await _equity_marks(user_id, broker) if has_in_equity else {}
+        equity_marks = await _equity_marks(user_id, broker) if has_equity else {}
 
         escalation_candidates = []
         closes = 0
@@ -1051,7 +1050,9 @@ async def _exit_reason(
     # or Kite rejected the leg when it triggered): the disclosed stop and
     # target, checked here while the app runs. Never while a GTT works,
     # so the broker's exit and this one cannot both sell.
-    elif equity_marks and market_of(decision.symbol) == "IN":
+    # The same for an Alpaca bracket: selling one of two lots of a stock
+    # cancels every resting order on it, the other lot's stop included.
+    elif equity_marks:
         reason = await _software_stop_or_target(session, decision, equity_marks)
         if reason is not None:
             return reason
@@ -1122,11 +1123,41 @@ async def _software_stop_or_target(session, decision, equity_marks: dict[str, fl
     if working is not None:
         return None
     long = str(proposal.get("side", "BUY")).upper() == "BUY"
+    reason = None
     if stop is not None and (mark <= float(stop) if long else mark >= float(stop)):
-        return "agent_stop"
-    if target is not None and (mark >= float(target) if long else mark <= float(target)):
-        return "agent_target"
-    return None
+        reason = "agent_stop"
+    elif target is not None and (mark >= float(target) if long else mark <= float(target)):
+        reason = "agent_target"
+    if reason and market_of(decision.symbol) == "US" and not await _bracket_is_gone(session, decision):
+        return None
+    return reason
+
+
+async def _bracket_is_gone(session, decision) -> bool:
+    """Every exit leg of this trade's entry was canceled without a fill. Asked only
+    once a price is through a level. Anything unclear is False: the broker's own
+    order may be about to sell, and both selling would open a short."""
+    from broker.types import OrderStatus
+    from engine.db.models import Order
+
+    entry_side = str((decision.proposal or {}).get("side", "BUY")).upper()
+    entry = (await session.execute(
+        select(Order.broker_order_id)
+        .where(Order.agent_decision_id == decision.id, Order.side == entry_side,
+               Order.broker_order_id.is_not(None))
+        .order_by(Order.submitted_at.desc()).limit(1)
+    )).scalar_one_or_none()
+    if entry is None:
+        return False
+    try:
+        async with with_broker_client(str(decision.user_id), broker="alpaca") as (broker, _conn):
+            legs = (await broker.get_order(entry)).legs
+    except Exception:
+        logger.warning("position_manager: could not read the exits of %s", decision.symbol, exc_info=True)
+        return False
+    return bool(legs) and all(
+        leg.status in (OrderStatus.CANCELED, OrderStatus.EXPIRED, OrderStatus.REJECTED) and not leg.filled_qty
+        for leg in legs)
 
 
 async def _equity_marks(user_id: str, broker: str) -> dict[str, float]:

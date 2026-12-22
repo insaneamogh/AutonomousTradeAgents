@@ -40,7 +40,6 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.core.config import get_settings
-from app.services.notifications import iphone
 from app.routers import (
     account,
     activity,
@@ -70,10 +69,13 @@ from app.routers import (
 from app.routers import (
     watchlist as watchlist_router,
 )
+from app.services.notifications import iphone
 from engine.env import env_flag
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level)
+# httpx logs whole request URLs at INFO, and FRED takes its key in the URL.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger("api.main")
 
 

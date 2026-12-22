@@ -355,6 +355,19 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-22 — fix(exits): watch a trade whose broker stop was cancelled, keep keys out of logs
+
+- `_close_position` cancels every resting order on a symbol. Closing one lot of AVGO and DRAM at 14:31
+  UTC therefore cancelled the stop and target of the other lot (10 and 65 shares), and the software stop
+  ran for Indian stocks only. It now runs for US shares too, but only when every leg of the entry's
+  bracket was cancelled or expired unfilled. Anything unclear holds.
+- httpx logged full request URLs, and FRED takes its key in the URL. httpx now logs warnings only.
+  The FRED key is in older Railway logs, so the owner should replace it.
+- First working desk run, 14:44 UTC: 340 scanned, 4 offered, model bought IEF and shorted XLK, passed on
+  QQQ and VNQ. Cash fund bought 46 SPY. All filled, with stops resting at the broker.
+- VERIFIED: 2,386 tests pass; three rules broken one at a time were caught. Real brackets read back as
+  cancelled for AVGO and DRAM only. NOT verified: a live software-stop sale.
+
 ### 2026-12-22 — fix(desk): the first live run crashed before asking the model
 
 - At 14:40 UTC the first real desk run raised `TypeError: SweepTally.__init__() missing

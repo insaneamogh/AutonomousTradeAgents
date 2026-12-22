@@ -78,9 +78,9 @@ async def test_a_close_the_server_never_confirmed_cannot_strand_the_position(
     later tick read "a close is in flight", and four positions never exited."""
     from datetime import UTC, datetime, timedelta
 
-    from broker.types import OrderRequest, OrderType, Side, TimeInForce
     from sqlalchemy import update
 
+    from broker.types import OrderRequest, OrderType, Side, TimeInForce
     from engine.db.models import AgentDecision, Order
     from engine.db.session import async_session_factory
 
@@ -113,6 +113,47 @@ async def test_a_close_the_server_never_confirmed_cannot_strand_the_position(
     assert (await decision_row(pid)).closed_at is not None
     sells = [o for o in sim.orders.values() if o.side is Side.SELL and o.filled_qty]
     assert len(sells) == 1, "the position must be sold exactly once"
+
+
+@pytest.mark.parametrize(("price", "reason"), [(195.0, None), (189.0, "agent_stop"), (221.0, "agent_target")])
+async def test_a_trade_whose_broker_stop_was_cancelled_is_still_watched(
+    monkeypatch: pytest.MonkeyPatch, outbox: list[dict], price: float, reason: str | None,
+) -> None:
+    """Production, 2026-12-22: selling one lot of AVGO and DRAM cancelled the resting
+    stop of the other lot, and nothing else watched its price."""
+    sim = SimBroker()
+    pid = await _buy_aapl(monkeypatch, sim)
+    await sim.cancel_open_orders("AAPL")
+    sim.set_price("AAPL", price)
+    for _ in range(3):
+        await fleet_tick(monkeypatch)
+    d = await decision_row(pid)
+    assert d.close_reason == reason and ("AAPL" in sim.held) == (reason is None)
+
+
+@pytest.mark.parametrize("trouble", ["leg still working", "broker unreadable"])
+async def test_the_app_never_sells_beside_a_broker_stop_that_may_still_work(
+    monkeypatch: pytest.MonkeyPatch, outbox: list[dict], trouble: str,
+) -> None:
+    from app.services.orders import order_sync
+
+    sim = SimBroker()
+    pid = await _buy_aapl(monkeypatch, sim)
+    sim.prices["AAPL"] = 185.0  # through the stop, which has not elected yet
+    if trouble == "broker unreadable":
+        await sim.cancel_open_orders("AAPL")
+
+        async def unreadable(_order_id: str) -> None:
+            raise TimeoutError
+
+        async def no_sync(*_a: object, **_k: object) -> None:
+            return None
+
+        monkeypatch.setattr(sim, "get_order", unreadable)
+        monkeypatch.setattr(order_sync, "sync_user_orders_and_positions", no_sync)
+    await fleet_tick(monkeypatch)
+    assert sim.held["AAPL"].qty == 10
+    assert (await decision_row(pid)).close_reason is None
 
 
 async def test_stock_sold_by_hand_at_the_broker_is_an_external_close(
