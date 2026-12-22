@@ -48,6 +48,29 @@ Re-implemented from their stated rules.
 | Betting against beta | 0.07 | -0.37 |
 | Statistical arbitrage | 0.32 | -0.09 |
 
+## Aggressive, switching with the market (2026-12-22)
+
+Asked for by the owner instead of a defensive strategy. Tuned on 2017-2021, then the pick
+was run once on 2022-2026. Mark set first: beat SPY's return and QQQ's Sharpe.
+
+Switching between momentum stocks, dip buying, hedges and shorts: nine versions, returns of
+-0.3% to +9.4% a year in 2017-21 against SPY's +18.0%. Dropped. Stock picking lost in every
+ordinary year; the switching itself did not hurt.
+
+**Nasdaq switch:** hold QQQ while it is above its 200-day average (2% band), sized to 30%
+volatility and at most 2x. Below it, hold the top three rising of TLT, IEF, GLD, DBC, EFA and
+EEM at 30% each.
+
+| 2022-01 to 2026-12 | Return a year | Sharpe | Worst fall |
+|---|---:|---:|---:|
+| SPY | +10.5% | 0.44 | -24.5% |
+| QQQ | +12.1% | 0.44 | -34.7% |
+| Nasdaq switch, after borrowing costs | +15.0% | 0.51 | -29.0% |
+
+It passes the mark but **not** the acceptance bar: t of its extra return is 0.7, and about
+2 is needed. It trailed SPY in 2025 and 2026. QQQ was chosen knowing it led the decade, and
+this was the pick of about 16 versions.
+
 ## The signals trading on paper today
 
 23,350 signals, 57 symbols, against holding the same basket, net of 10 bps a round trip:
