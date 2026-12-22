@@ -362,6 +362,19 @@ class AlpacaBroker(BrokerInterface):
 
     # ── Positions ────────────────────────────────────────────────────
 
+    async def wait_for_exit_shares(self, symbol: str, held_qty: float, qty: float) -> bool:
+        """Alpaca may acknowledge cancellation before releasing reserved shares."""
+        for delay in (0, 0.15, 0.35, 0.5, 1.0):
+            if delay:
+                await asyncio.sleep(delay)
+            position = await asyncio.to_thread(self._client.get_open_position, symbol)
+            if isinstance(position, dict) or position.qty_available is None or float(position.qty) != held_qty:
+                return False
+            available = float(position.qty_available)
+            if held_qty * available > 0 and 0 < qty <= abs(available) <= abs(held_qty):
+                return True
+        return False
+
     async def list_positions(self) -> list[Position]:
         raw = await asyncio.to_thread(self._client.get_all_positions)
         return [self._position_from_alpaca(p) for p in raw]

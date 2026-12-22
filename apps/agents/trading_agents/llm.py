@@ -1087,12 +1087,13 @@ async def complete_json(
     user: str,
     model: str = Model.SONNET,
     max_tokens: int = 800,
+    retry_malformed: bool = True,
     cache_system: bool = True,
     council_run_id: str | None = None,
     agent_decision_id: str | None = None,
     user_id: str | None = None,
 ) -> tuple[dict[str, Any] | None, bool]:
-    """``llm.complete()`` + parse, with ONE re-ask on malformed output.
+    """Parse one response. Only re-ask if the caller can use a degraded result.
 
     Returns ``(data, degraded)``:
       - ``(dict, False)``  first response parsed.
@@ -1124,6 +1125,9 @@ async def complete_json(
             gen.succeed(output=data, usage=_usage_of(resp), cost=_cost_of(resp))
             return data, False
         except Exception as exc:  # malformed output, not a bug
+            if not retry_malformed:
+                gen.fail(status="invalid JSON", usage=_usage_of(resp), cost=_cost_of(resp))
+                return None, True
             logger.warning("complete_json: parse failed (%s) — re-asking once", exc)
 
         retry_user = (

@@ -41,6 +41,8 @@ def _features(*, mixed: bool = False) -> dict:
 
 @pytest.fixture(autouse=True)
 def _local_environment(monkeypatch):
+    for key in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("USE_POSTGRES", "0")
     monkeypatch.delenv("ALLOW_SHORTS", raising=False)
     quant._review_cache.clear()
@@ -374,3 +376,49 @@ async def test_hosted_quant_cannot_bypass_full_review(monkeypatch):
     monkeypatch.setattr("trading_agents.graph.hosted", lambda: True)
     result = await run_council(**_NO_CALL_RUN, feature_provider=lambda *_: _features())
     assert result["proposal"] is None and result["risk_veto_rule"] == "entry_review_unavailable"
+
+
+@pytest.mark.parametrize("broken_role", ["router", "technical", "fundamental", "macro"])
+async def test_incomplete_review_holds_without_paying_for_unusable_retry(hybrid, broken_role):
+    from trading_agents.cost_ledger import infer_role_from_system_prompt
+
+    class Truncated(_ReviewModel):
+        async def complete(self, **kwargs):
+            if infer_role_from_system_prompt(kwargs["system"]) == broken_role:
+                self.roles.append(broken_role)
+                return LLMResponse(model="fake-model", text='{"score":')
+            return await super().complete(**kwargs)
+
+    model = Truncated()
+    result = await run_council(**_NO_CALL_RUN, llm=model, feature_provider=lambda *_: _features())
+    assert model.roles.count(broken_role) == 1
+    assert result["proposal"] is None
+    assert result["risk_veto_rule"] == "entry_review_unavailable"
+    assert broken_role in result["risk_reason"].lower()
+
+
+async def test_hybrid_uses_full_specialist_ceiling_and_directional_scores(hybrid):
+    from trading_agents.nodes._specialist import MAX_TOKENS
+
+    requests = []
+
+    class Capture(_ReviewModel):
+        async def complete(self, **kwargs):
+            if "Analyst" in kwargs["system"]:
+                requests.append(kwargs)
+            return await super().complete(**kwargs)
+
+    await run_council(**_NO_CALL_RUN, llm=Capture(), feature_provider=lambda *_: _features())
+    assert len(requests) == 3
+    for request in requests:
+        assert request["max_tokens"] == MAX_TOKENS
+        assert "support for the proposed direction" in request["system"]
+        assert request["system"].count('"score":') == 1
+        if "Fundamental Analyst" in request["system"]:
+            assert "oppose a short" in request["system"]
+
+
+def test_event_review_tag():
+    from trading_agents.cost_ledger import infer_role_from_system_prompt
+
+    assert infer_role_from_system_prompt(quant._VETO_PROMPT) == "event_veto"

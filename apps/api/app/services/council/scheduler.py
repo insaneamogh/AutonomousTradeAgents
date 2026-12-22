@@ -185,6 +185,20 @@ async def _watchlist_with_instruments() -> tuple[list[str], dict[str, str]]:
     return [sym for sym, _ in curated], {sym: ac for sym, ac in curated}
 
 
+def _scheduled_candidates(symbols: list[str] | tuple[str, ...], instruments: dict[str, str]) -> list[str]:
+    """Only the demo supports option proposals in scheduled runs.
+
+    Keep every underlying in the scanner. Never turn an option preference
+    into a share order or spend an equity review slot on an unsupported run.
+    """
+    from trading_agents.mode import council_mode
+
+    equities = [s for s in symbols if instruments.get(s) != "option"]
+    if council_mode() == "demo":
+        return [s for s in symbols if instruments.get(s) == "option"] + equities
+    return equities
+
+
 async def _account_watchlist(user_id: str) -> tuple[list[str], dict[str, str]]:
     from trading_agents.jobs.daily_cron import _load_user_watchlist
 
@@ -927,23 +941,17 @@ class CouncilScheduler:
             )
             return
 
-        # Budget stop. A violent open can trip many rules at once; cap the
-        # spend rather than trusting the thresholds to stay conservative.
-        #
-        # OPTIONS FIRST. Before this, `triggered[:max_runs]` handed the
-        # budget out in scan order, so a handful of option underlyings
-        # competed with ~37 equities for 3 slots and usually lost. Options
-        # are the timing-sensitive instrument AND the one the contest
-        # requires, so they get the budget first; equities take what is
-        # left. Stable ordering within each group keeps scan-to-scan
-        # behaviour comparable.
-        opts = [s for s in triggered if instruments.get(s) == "option"]
-        eqs = [s for s in triggered if instruments.get(s) != "option"]
-        selected = (opts + eqs)[:max_runs]
-        if len(triggered) > max_runs:
+        candidates = _scheduled_candidates(triggered, instruments)
+        selected = candidates[:max_runs]
+        if not selected:
+            self.last_council_run_symbols = ()
+            if user_id is not None:
+                status.last_council_run_symbols = ()
+            return
+        if len(candidates) > max_runs:
             logger.warning(
-                "%d symbols triggered (%d options), running %d (SCANNER_MAX_COUNCIL_RUNS): %s",
-                len(triggered), len(opts), max_runs, ", ".join(selected),
+                "%d eligible triggers, running %d (SCANNER_MAX_COUNCIL_RUNS): %s",
+                len(candidates), len(selected), ", ".join(selected),
             )
 
         # Hand the council WHY it was woken, so the analysts see the named
@@ -1005,6 +1013,8 @@ class CouncilScheduler:
                 try:
                     symbols, instruments = await _account_watchlist(conn.user_id)
                     symbols = _for_market(symbols, "US")
+                    if max_runs is None:
+                        symbols = _scheduled_candidates(symbols, instruments)
                     if not symbols:
                         continue
                     async with council_account(

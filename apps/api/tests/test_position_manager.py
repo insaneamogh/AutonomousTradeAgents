@@ -1653,3 +1653,28 @@ async def test_an_unmanaged_close_whose_submit_raises_is_marked_terminal(
             user_id="00000000-0000-0000-0000-000000000001", symbol="NVDA"
         )
     assert marked == [row_id]
+
+
+
+async def test_managed_exit_does_not_submit_while_shares_are_reserved(monkeypatch):
+    class Reserved(_FakeCloseBroker):
+        async def wait_for_exit_shares(self, symbol, held_qty, qty):
+            assert self.canceled == ["NVDA"]
+            assert (symbol, held_qty, qty) == ("NVDA", 10, 10)
+            return False
+
+    broker = Reserved(positions=[
+        _FakePosition(symbol="NVDA", qty=10, avg_entry_price=100, market_value=1000)
+    ])
+
+    @asynccontextmanager
+    async def connection(*args, **kwargs):
+        yield broker, SimpleNamespace(id="conn-1", is_paper=True)
+
+    monkeypatch.setattr(position_manager_mod, "with_broker_client", connection)
+    submitted = await _close_position(
+        _FakeSessionCM, user_id="00000000-0000-0000-0000-000000000001",
+        decision=_short_decision(), reason="agent_time",
+    )
+    assert not submitted
+    assert not broker.requests

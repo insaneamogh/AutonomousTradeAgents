@@ -1345,6 +1345,18 @@ async def _close_position(
                 canceled, symbol,
             )
 
+        # A bracket can fill or keep shares reserved during cancellation.
+        # Let the next tick rebuild risk from fresh holdings if this close is stale.
+        wait_for_shares = getattr(broker, "wait_for_exit_shares", None)
+        if (
+            conn.is_paper
+            and not is_option
+            and wait_for_shares is not None
+            and (held is None or not await wait_for_shares(wire_symbol, held.qty, qty))
+        ):
+            logger.warning("position_manager: %s changed or shares still reserved", wire_symbol)
+            return False
+
         order_row_id = await persist_linked_order_submit(
             user_id=user_id,
             broker_connection_id=conn.id,

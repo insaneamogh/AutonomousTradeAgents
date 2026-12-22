@@ -216,11 +216,14 @@ async def _review_entry(
             await emit(name, "completed", state)
         if any(isinstance(report, BudgetBlocked) for report in reports):
             return await hold("Insufficient model budget for a complete entry review.")
-        if len(completed) != 4:
-            return await hold("A specialist report was unavailable or incomplete.")
+        missing = [name for name in names if name not in completed]
+        if missing:
+            return await hold("Missing or incomplete review from " + ", ".join(missing) + ".")
     except BudgetBlocked:
         return await hold("Insufficient model budget for a complete entry review.")
     except Exception:
+        if "router" not in completed:
+            return await hold("Missing or incomplete review from router.")
         return await hold("The full entry review could not be verified.")
     votes = {name: state[name]["decision"] for name in names}
     vetoes = [name for name, vote in votes.items() if vote == "VETO"]

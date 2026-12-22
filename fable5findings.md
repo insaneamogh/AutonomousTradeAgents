@@ -355,6 +355,20 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-22 — fix(council): complete directional reviews and verify paper exits
+
+- Scheduled equity reviews now exclude unsupported options before allocating
+  trigger slots. The scanner still sees all underlyings. No option is converted
+  into a share order.
+- Hybrid reports use the shared specialist ceiling. Reject incomplete reports
+  immediately since a retry could never authorize an entry. Label event costs
+  and name missing reviewers. Score fundamentals for the proposed side.
+- Recheck Alpaca paper quantities after canceling resting orders, before a
+  managed exit. Verify reserved, partially released and reversed positions in tests.
+- Agent, API, broker and simulated end-to-end suites passed. The five-session
+  historical replay did not validate fit as a win probability. Keep the current
+  thresholds and measure review completion and rejected exits next session.
+
 ### 2026-12-17 — Daybook follow-up
 
 - Tested Journal, Ledger, Portfolio and Settings in Chrome with an isolated

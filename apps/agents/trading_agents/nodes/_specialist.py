@@ -109,11 +109,20 @@ async def run_specialist(
     """
     hybrid = state.get("council_mode") == "hybrid"
     if hybrid:
+        # Retain each calibration rubric but give all roles one compact schema.
+        before, marker, rest = system.partition("Return strict JSON ONLY:")
+        if marker and "\n}" in rest:
+            system = before + rest.partition("\n}")[2]
         system += (
-            "\nAlso include a JSON field decision, exactly APPROVE or VETO for this entry. "
-            "Veto if evidence is insufficient or contradicts the proposed direction. "
-            "Keep your thesis to two sentences, citing supplied data only. "
-            "Score support for the direction, including for a short."
+            "\nReturn strict JSON ONLY: "
+            '{"decision":<"APPROVE" or "VETO">,"score":<0-100>,"confidence":<0-1>,'
+            '"thesis":"one supporting fact and the strongest counterargument",'
+            '"citations":["field name","field name"]}. '
+            "Choose exactly APPROVE or VETO. Score 0-100 for support for the proposed direction, "
+            "not company quality or bullishness. For shorts, evidence of strength weighs against "
+            "the trade. Confidence is separate (0-1). Veto insufficient or conflicting evidence. "
+            "Use only supplied facts. Keep the thesis under 55 words and cite only two input "
+            "names. No extra fields."
         )
         header += (
             f"Review {proposed_direction(state)} via {state.get('selected_strategy')}, "
@@ -121,7 +130,7 @@ async def run_specialist(
         )
     data, degraded = await complete_json(
         llm, system=system, user=header + body, model=Model.HAIKU if hybrid else model,
-        max_tokens=384 if hybrid else MAX_TOKENS,
+        max_tokens=MAX_TOKENS, retry_malformed=not hybrid,
         council_run_id=state.get("council_run_id"), user_id=state.get("user_id"),
     )
     if hybrid and (

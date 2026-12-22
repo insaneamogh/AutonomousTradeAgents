@@ -413,3 +413,37 @@ async def test_a_txse_symbol_is_not_reported_untradable(
     assert info is not None
     assert info.symbol == "TXCO"
     assert info.tradable is True
+
+
+@pytest.mark.parametrize(("held", "available", "expected"), [
+    (10, [0, 10], True),
+    (-10, [0, -10], True),
+    (10, [0, 0, 0, 0, 0], False),
+    (10, [None], False),
+    (10, [5, 5, 5, 5, 5], False),
+])
+async def test_wait_for_paper_exit_shares(monkeypatch, held, available, expected):
+    from broker.alpaca import AlpacaBroker
+
+    async def no_delay(_seconds):
+        pass
+
+    def position(symbol):
+        return types.SimpleNamespace(qty=str(held), qty_available=available.pop(0))
+
+    monkeypatch.setattr("broker.alpaca.asyncio.sleep", no_delay)
+    broker = object.__new__(AlpacaBroker)
+    broker._client = types.SimpleNamespace(get_open_position=position)
+    assert await broker.wait_for_exit_shares("AAPL", held, 10) is expected
+    assert not available
+
+
+@pytest.mark.parametrize("new_qty", [0, 5, -10, 20])
+async def test_position_change_during_cancel_blocks_exit(new_qty):
+    from broker.alpaca import AlpacaBroker
+
+    broker = object.__new__(AlpacaBroker)
+    broker._client = types.SimpleNamespace(
+        get_open_position=lambda symbol: types.SimpleNamespace(qty=new_qty, qty_available=new_qty)
+    )
+    assert not await broker.wait_for_exit_shares("AAPL", 10, 10)

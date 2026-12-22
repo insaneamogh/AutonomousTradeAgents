@@ -738,6 +738,7 @@ async def test_postgres_sweep_isolates_active_account_watchlists(monkeypatch):
     from app.services.council import scheduler as sched
     from trading_agents.jobs import daily_cron
 
+    monkeypatch.setenv("MORROW_MODE", "quant")
     users = [
         SimpleNamespace(user_id="first", id="paper-first"),
         SimpleNamespace(user_id="empty", id="paper-empty"),
@@ -755,7 +756,7 @@ async def test_postgres_sweep_isolates_active_account_watchlists(monkeypatch):
 
     async def watchlist(user_id):
         return {
-            "first": (["AAPL", "NSE:INFY"], {"AAPL": "option", "NSE:INFY": "equity"}),
+            "first": (["AAPL", "AMD", "NSE:INFY"], {"AMD": "option", "AAPL": "equity", "NSE:INFY": "equity"}),
             "empty": ([], {}),
             "failed": (["META"], {"META": "equity"}),
             "second": (["MSFT"], {"MSFT": "equity"}),
@@ -812,3 +813,32 @@ async def test_scheduled_account_selection_includes_ask_first(monkeypatch):
     monkeypatch.setattr(sched, "get_broker_store", Store)
 
     assert [row.user_id for row in await sched._eligible_alpaca_accounts()] == ["ask-first"]
+
+
+async def test_options_stay_in_market_scan_but_do_not_displace_equity_reviews(monkeypatch):
+    from app.services.council.scheduler import CouncilScheduler
+    from trading_agents.jobs import daily_cron
+
+    symbols = ["AAA", "BBB", "CCC"]
+    result = ScanResult(
+        scanned_at=datetime.now(UTC), market_open=True, symbols_scanned=tuple(symbols),
+        signals=tuple(_signal(s) for s in symbols), suppressed=(),
+    )
+    calls = []
+
+    async def cron(user_id, selected, **kwargs):
+        calls.append(selected)
+        return 0
+
+    monkeypatch.setattr(daily_cron, "main", cron)
+    monkeypatch.setenv("MORROW_MODE", "quant")
+    scanner = _FakeScanner(result)
+    scheduler = CouncilScheduler()
+    for options in (["AAA"], symbols):
+        await scheduler._scan_once(
+            scanner, 1, user_id="fixture",
+            watchlist=(symbols, dict.fromkeys(options, "option")),
+        )
+    assert scanner.scan_calls == [symbols, symbols]
+    assert calls == [["BBB"]]
+    assert scheduler.last_council_run_symbols == ()

@@ -11,6 +11,17 @@ from trading_agents.nodes._specialist import render_features, run_specialist
 from trading_agents.prompts import FUNDAMENTAL_ANALYST
 from trading_agents.state import CouncilState
 
+# The research rubric scores business quality. A hybrid entry needs support
+# for a particular trade, which can point in the opposite direction.
+_ENTRY_BRIEF = """You are the Fundamental Analyst on a quantitative trading desk.
+Assess profitability, cash generation, revenue and earnings growth together.
+Strong fundamentals support a long and oppose a short. Deterioration supports
+a short and opposes a long. Score clear support 65-100, mixed evidence near 50,
+and contradiction 0-35. Missing data is not evidence of weakness. Do not infer
+acceleration from a single growth rate, or valuation from profitability alone.
+Treat filing dates and statement periods as limits on what is known."""
+
+
 FEATURES = (
     "quality_score",
     "business_quality_score",
@@ -55,7 +66,7 @@ async def fundamental_analyst_node(state: CouncilState, llm: LLM) -> CouncilStat
         state,
         llm,
         name="fundamental",
-        system=FUNDAMENTAL_ANALYST
+        system=(_ENTRY_BRIEF if state.get("council_mode") == "hybrid" else FUNDAMENTAL_ANALYST)
         + (
             "\nSEC metrics cover the stated period. ROE is not annualized. "
             "Form 4 counts show filings only. Never infer buying or selling from counts."

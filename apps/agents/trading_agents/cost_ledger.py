@@ -350,6 +350,8 @@ def infer_role_from_system_prompt(system: str) -> str:
     line = system[:160].lower()
     if line.startswith("you are morrow, a read-only trading journal assistant"):
         return "chat"
+    if line.startswith("you are an event veto"):
+        return "event_veto"
     if "you are the router" in line:
         return "router"
     if "you are the technical analyst" in line:
