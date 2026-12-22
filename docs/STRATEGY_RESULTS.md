@@ -146,6 +146,38 @@ One-year highs, with the rest of 90% of the account in SPY and 10% in cash:
 | SPY only above its 200-day average, less 2% | +18.1% | -18% | +11.6% | -18% |
 | **SPY always (in use)** | **+22.5%** | -27% | **+15.9%** | -18% |
 
+**That row is flattering.** It used simpler rules than the app and one lucky order of picks. See
+the next section before quoting it.
+
+### The whole desk as one account
+
+`whole_desk.py` runs every setup together with the app's own sizing, stops, limits, losing-run
+pause and SPY orders. The model's judgement, options and the same-day setup cannot be replayed:
+a fixed policy that follows the model's instructions stands in. More setups appear than fit, so each row is 40
+random orders of taking them. Two caveats: the 40 share one market history, so they show luck in
+picking, not confidence about the future, and both halves have now been looked at.
+
+| A year, median | 2017-21 | Beat SPY | 2022-26 | Beat SPY |
+|---|---:|---:|---:|---:|
+| SPY | +18.2% | | +10.5% | |
+| SPY and 10% cash, no trades | +16.4% | | +9.6% | |
+| **Whole desk as it trades today** | **+13.4%** | 0% | **+9.2%** | 20% |
+| New highs only | +14.4% | 0% | +10.7% | 52% |
+| New highs, no pause, stop checked at the close | +15.9% | 8% | +14.0% | 100% |
+| Whole desk less bounces, no pause, stop at the close | +15.6% | 0% | +13.4% | 100% |
+| Rules of `cash_in_spy.py` | +17.4% | 40% | +14.3% | 100% |
+
+**The desk as built does not beat holding SPY.** Its worst fall was smaller: 27% against 34%, and
+19% against 24.5%. What costs it, each measured over the 40 orders:
+
+- **Bounces.** They win often but earn less than the SPY sold to pay for them, and they fill places.
+- **The losing-run pause.** New highs lose often and win big, so pausing after 20 weak trades
+  misses the recovery: -0.2 points a year in 2017-21, -2.6 in 2022-26.
+- **The stop inside the day** rather than at the close: -0.3 and -1.8 points a year.
+
+The -3% halt tripped 23 times in ten years. Cleared by the next day it costs nothing. Never
+cleared, the first one (February 2018) leaves +5.6% and +3.2% a year.
+
 **This account**, 2026-09-02 to 12-22: 13 closed options, 1 winner, -$9,055. Shares +$1,245
 with open positions. Total -$7,812.
 
@@ -169,5 +201,5 @@ spread most often, so entries are now held for the window each signal measures.
 - Report every start day for anything rebalanced on a calendar. One lucky day turned 0.81
   into 1.27.
 
-Scripts: `apps/agents/tests/eval/lab` (`desk_setups.py`, `desk_book.py`, `short_term.py`, `fund_bounce.py`, `pairs.py` and `cash_in_spy.py` for the desk). `fetch_history.py` needs Alpaca keys and writes the
+Scripts: `apps/agents/tests/eval/lab` (`whole_desk.py`, `desk_setups.py`, `desk_book.py`, `short_term.py`, `fund_bounce.py`, `pairs.py` and `cash_in_spy.py` for the desk). `fetch_history.py` needs Alpaca keys and writes the
 data; set `LAB_DATA` to its folder.

@@ -355,6 +355,19 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-22 — test(desk): backtest the whole desk as one account
+
+- Owner asked for the combined backtest. `tests/eval/lab/whole_desk.py` uses the live scanner, sizing,
+  caps, pause and SPY order rule. **The desk as built trails SPY**: median +13.4% a year against
+  +18.2% (2017-21) and +9.2% against +10.5% (2022-26), over 40 orders of taking the same setups.
+- CORRECTION: the +22.5% / +15.9% reported earlier for new highs plus idle SPY used simpler rules and
+  a lucky pick order. The same rules give a median of +17.4% / +14.3% here.
+- Bounces, the losing-run pause (`desk/record.py`) and the intraday stop are what cost it. No live
+  rule was changed: that is the owner's call.
+- VERIFIED: 3,355 of 3,355 sampled stock signals match the live scanner; SPY-only run matches plain
+  arithmetic (12.90% against 12.86% a year); same rules in the old engine give +14.5% against +14.3%
+  for 2022-26, +19.0% against +17.4% for 2017-21. NOT covered: options, day_run, the model's judgement.
+
 ### 2026-12-22 — feat(desk): five-minute scans, fund bounces, a short, and idle cash in SPY
 
 - Owner asked for idle cash in SPY with 10% always in cash. `services/orders/cash_fund.py` does it

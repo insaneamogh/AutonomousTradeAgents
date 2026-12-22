@@ -3,8 +3,8 @@
 The owner asked for this on 2026-12-22. SPY is the only symbol allowed past the
 per-position limit, only through this module, and only on a paper account that
 allowed automatic trades. Every order still passes the risk engine, so a halt
-stops buying. In ten years of tests it earned more than SPY alone in both halves
-(docs/STRATEGY_RESULTS.md, "Idle cash").
+stops buying. docs/STRATEGY_RESULTS.md, "The whole desk as one account", has what
+this earned in tests.
 
 Whatever SPY the account holds is treated as cash: it takes no trade's place and
 is sold when trades need the money.
