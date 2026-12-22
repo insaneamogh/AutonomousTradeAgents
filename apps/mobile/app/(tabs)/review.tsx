@@ -215,7 +215,7 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
 const styles = StyleSheet.create({
   canvas: { flex: 1 },
   desktop: { paddingHorizontal: 32, paddingTop: 30 },
-  phone: { paddingHorizontal: 16, paddingTop: 14 },
+  phone: { paddingHorizontal: 20, paddingTop: 18 },
   page: { width: '100%', maxWidth: 1140, alignSelf: 'center', paddingBottom: 120, gap: 20 },
   emptyCard: {
     borderRadius: 22,

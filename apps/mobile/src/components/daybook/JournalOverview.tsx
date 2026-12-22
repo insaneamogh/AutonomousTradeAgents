@@ -41,6 +41,7 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
     : positions.data?.filter((position) => position.status === 'open');
   const pending = approvals.isError ? undefined : approvals.data;
   const agent = autonomy.isError ? undefined : autonomy.data;
+  const blocked = agent?.state === 'blocked';
   const nextSweep = agent?.nextSweepAt ? new Date(agent.nextSweepAt) : null;
   const sweepText =
     nextSweep && Number.isFinite(nextSweep.getTime())
@@ -142,14 +143,21 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
           </Text>
         </PressScale>
       </View>
-      <View className="rounded-[22px] border border-mint-subtle bg-gain-subtle px-4 dark:border-mint-subtle-dark dark:bg-gain-subtle-dark">
+      <View
+        style={[
+          styles.autonomyCard,
+          blocked
+            ? { backgroundColor: ink.roseSubtle, borderColor: ink.roseSubtle }
+            : { backgroundColor: ink.gainSubtle, borderColor: ink.mintSubtle },
+        ]}
+      >
         <PressScale
           accessibilityRole="button"
           accessibilityLabel="View agent autonomy and sweep schedule"
           onPress={onAgents}
           style={styles.autonomy}
         >
-          <Clock3 size={19} color={ink.accentPrimary} />
+          <Clock3 size={19} color={blocked ? ink.rose : ink.accentPrimary} />
           <View className="flex-1 gap-0.5">
             <Text className="text-[14px] font-semibold text-text-primary dark:text-text-primary-dark">
               {agent ? `Autonomy · ${stateLabel[agent.state]}` : 'Autonomy'}
@@ -162,11 +170,11 @@ export function JournalOverview({ onPortfolio, onApprovals, onAgents }: JournalO
                   : 'Autonomy unavailable'}
             </Text>
             <Text className="text-[12px] text-text-secondary dark:text-text-secondary-dark">
-              {nextSweep ? `Next sweep · ${sweepText}` : sweepText}
+              {nextSweep ? `Next look · ${sweepText}` : sweepText}
             </Text>
           </View>
-          <View style={[styles.pill, { backgroundColor: ink.mintSubtle }]}>
-            <ArrowUpRight size={15} color={ink.accentPrimary} />
+          <View style={[styles.pill, { backgroundColor: blocked ? ink.bgTile : ink.mintSubtle }]}>
+            <ArrowUpRight size={15} color={blocked ? ink.rose : ink.accentPrimary} />
           </View>
         </PressScale>
       </View>
@@ -261,6 +269,7 @@ export function RecentActivity({
 }
 
 const styles = StyleSheet.create({
+  autonomyCard: { borderRadius: 22, borderWidth: 1, paddingHorizontal: 16 },
   row: { flexDirection: 'row', gap: 12 },
   flex: { flex: 1 },
   autonomy: {

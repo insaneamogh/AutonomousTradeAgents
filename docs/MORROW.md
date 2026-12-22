@@ -41,7 +41,7 @@ AUTO_APPROVE_ENABLED=0
 
 ## Desk agent
 
-`MORROW_DESK=agent` replaces the US watchlist sweep and the trigger loop with one autonomous desk. It runs only in paper mode with live trading off, on a paper Alpaca connection. Unset, nothing changes.
+`MORROW_DESK=agent` replaces the US watchlist sweep and the trigger loop with one autonomous desk. It runs only in paper mode with live trading off, on a paper Alpaca connection whose owner allowed automatic trades. Other accounts keep the watchlist sweep, and with the variable unset nothing changes.
 
 Every `DESK_INTERVAL_MINUTES` (default 30, minimum 10) while the US market is open, except the first and last ten minutes:
 

@@ -1,4 +1,4 @@
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -56,6 +56,11 @@ export function JournalCover({
     rise.value = reduced === false ? withTiming(sunY, { duration: 450 }) : sunY;
   }, [sunY, reduced, rise]);
   const depth = reduced === false ? 1 : 0;
+  // On iOS an Svg keeps drawing its fills at its first size, and the card grows
+  // when the figures load. The size in the key redraws the sky.
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const width = size?.width ?? '100%';
+  const height = size?.height ?? '100%';
   const sunStyle = useAnimatedStyle(
     () => ({
       transform: [
@@ -77,8 +82,16 @@ export function JournalCover({
   const near = dark ? '#4B4475' : '#8A7BD1';
   return (
     <View style={[styles.cover, { backgroundColor: sky }]}>
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Svg width="100%" height="100%" aria-hidden>
+      <View
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+        onLayout={(e) => {
+          const next = e.nativeEvent.layout;
+          // A point over, so rounding never leaves a sliver of ridge uncovered.
+          setSize({ width: next.width, height: next.height + 1 });
+        }}
+      >
+        <Svg key={`sky-${height}`} width={width} height={height} style={styles.sky} aria-hidden>
           <Defs>
             <LinearGradient id={id} x1="20%" x2="100%" y1="80%" y2="10%">
               <Stop offset="0" stopColor={sky} />
@@ -131,7 +144,7 @@ export function JournalCover({
             ))}
           </Svg>
         </Animated.View>
-        <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} aria-hidden>
+        <Svg key={`fade-${height}`} width={width} height={height} style={styles.sky} aria-hidden>
           <Defs>
             <LinearGradient id={id + 'fade'} x1="0%" x2="78%" y1="0%" y2="0%">
               <Stop offset="0.42" stopColor={sky} />
@@ -185,6 +198,7 @@ export function JournalCover({
 }
 
 const styles = StyleSheet.create({
+  sky: { position: 'absolute', top: 0, left: 0 },
   cover: {
     overflow: 'hidden',
     borderRadius: 24,

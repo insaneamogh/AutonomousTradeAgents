@@ -7,6 +7,7 @@ import { ConfidenceBar, ErrorState, Skeleton, formatRelative } from '@app/ui';
 import { DirectionPill, HeroHeadline } from '@/components/bento';
 import { AgentActivity } from '@/components/daybook/AgentActivity';
 import { AgentPipeline } from '@/components/daybook/AgentPipeline';
+import { DeskCard } from '@/components/daybook/DeskCard';
 import { MarketScan } from '@/components/daybook/AgentProgress';
 import { AccordionCard } from '@/components/daybook/MotionPrimitives';
 import { PaperComparison } from '@/components/daybook/PaperComparison';
@@ -37,6 +38,8 @@ export default function StrategiesScreen() {
         <View style={styles.header}>
           <HeroHeadline>Agents</HeroHeadline>
         </View>
+
+        <DeskCard />
 
         <AgentPipeline />
 
@@ -81,7 +84,7 @@ export default function StrategiesScreen() {
           <AccordionCard
             icon={BarChart3}
             title="Paper performance"
-            summary="Alpaca strategies, entries, exits & Gemini pairs"
+            summary="Results by strategy, entry and exit"
           >
             <PaperPerformance />
           </AccordionCard>

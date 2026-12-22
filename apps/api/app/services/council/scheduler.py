@@ -527,7 +527,8 @@ class CouncilScheduler:
         from engine.db.session import async_session_factory
 
         async with self._sweep_lock:
-            for conn in await _eligible_alpaca_accounts():
+            # The desk trades unattended, so it is only for accounts that agreed to that.
+            for conn in [c for c in await _eligible_alpaca_accounts() if c.auto_approve_consent]:
                 try:
                     async with council_account(
                         conn.user_id, broker="alpaca", expected_connection_id=conn.id
@@ -1051,11 +1052,12 @@ class CouncilScheduler:
         from engine.scanner import scanner_from_env
         from trading_agents.jobs.daily_cron import main as cron_main
 
-        # The desk replaces the watchlist sweep and the trigger loop.
-        if await desk_enabled() or not is_us_trading_day(datetime.now(UTC).date()):
+        if not is_us_trading_day(datetime.now(UTC).date()):
             return
         async with self._sweep_lock:
             accounts = await _eligible_alpaca_accounts()
+            if await desk_enabled():  # It replaces both passes for the accounts it trades.
+                accounts = [c for c in accounts if not c.auto_approve_consent]
             for conn in accounts:
                 try:
                     symbols, instruments = await _account_watchlist(conn.user_id)

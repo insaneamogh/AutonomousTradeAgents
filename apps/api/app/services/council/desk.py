@@ -70,6 +70,37 @@ def minutes_left(now: datetime) -> int | None:
     return int((bounds[1] - now).total_seconds() // 60)
 
 
+def next_run(now: datetime, last: datetime | None) -> datetime | None:
+    """When the desk looks at the market next, if nothing delays it."""
+    if minutes_left(now) is not None:
+        return max(now, last + timedelta(minutes=interval_minutes())) if last else now
+    today = now.astimezone(_NY).date()
+    for ahead in range(10):
+        bounds = us_market_session_bounds(today + timedelta(days=ahead))
+        if bounds is not None and bounds[0] + EDGE > now:
+            return bounds[0] + EDGE
+    return None
+
+
+async def status(user_id: str, now: datetime | None = None) -> dict[str, Any]:
+    """What the app shows: is it on for this person, when it runs, what it last did."""
+    from app.services.council.scheduler import _eligible_alpaca_accounts
+
+    now = now or datetime.now(UTC)
+    saved = await get_setting_store().get(latest_key(user_id))
+    latest = json.loads(saved.value) if saved else None
+    on = await desk_enabled() and any(
+        c.user_id == user_id and c.auto_approve_consent for c in await _eligible_alpaca_accounts())
+    following = next_run(now, datetime.fromisoformat(latest["at"]) if latest else None) if on else None
+    return {"enabled": on, "everyMinutes": interval_minutes(),
+            "nextAt": following.isoformat() if following else None, "latest": latest}
+
+
+async def _save(user_id: str, run: dict[str, Any]) -> dict[str, Any]:
+    await get_setting_store().set(latest_key(user_id), json.dumps(run), changed_by="desk")
+    return run
+
+
 def latest_key(user_id: str) -> str:
     return f"desk.latest.{user_id}"
 
@@ -193,7 +224,8 @@ async def run_desk(
     spy = bars.get("SPY") or []
     market = opp.market_state(spy)
     if market is None or (now.astimezone(_NY).date() - market.as_of).days > 5:
-        return {**run, "problem": "SPY history is missing or old, so the desk did not run."}
+        return await _save(user_id, {
+            **run, "problem": "SPY history is missing or old, so the desk did not run."})
     run["market"] = {"state": market.mode, "spy_vs_200_day_pct": market.spy_vs_200d_pct,
                      "spy_volatility_pct": market.spy_vol_pct}
 
@@ -298,7 +330,7 @@ async def run_desk(
         "passed": [{"symbol": names[i], "reason": why} for i, why in choice.passed],
         "resting": [{"kind": k, "form": f, "until": until.isoformat()} for (k, f), until in rest.items()],
     }
-    await get_setting_store().set(latest_key(user_id), json.dumps(run), changed_by="desk")
+    await _save(user_id, run)
     logger.info("desk: %s market, %d found, %d offered, %d picked, %d closed%s", market.mode, len(found),
                 len(offered), len(picks), len(run["exits"]), f" ({choice.problem})" if choice.problem else "")
     return run

@@ -371,3 +371,86 @@ async def test_the_loop_survives_an_error_and_tries_again(monkeypatch) -> None:
     with pytest.raises(asyncio.CancelledError):
         await CouncilScheduler()._desk_loop()
     assert len(calls) == 3
+
+
+@pytest.mark.parametrize(("flag", "desk_runs", "sweep_runs"), [
+    ("agent", ["yes"], ["no"]), ("", [], ["yes", "no"]),
+])
+async def test_each_account_gets_the_desk_or_the_sweep_never_both(
+    monkeypatch, flag, desk_runs, sweep_runs,
+) -> None:
+    """The desk trades unattended, so only for accounts that allowed it."""
+    import contextlib
+
+    import engine.features
+    from app.services.council import scheduler
+
+    monkeypatch.setenv("MORROW_DESK", flag)
+    monkeypatch.delenv("LIVE_TRADING_ENABLED", raising=False)
+    monkeypatch.delenv("TRADING_MODE", raising=False)
+    ran: dict[str, list[str]] = {"desk": [], "sweep": []}
+
+    async def accounts() -> list:
+        return [SimpleNamespace(user_id=u, id=u, auto_approve_consent=u == "yes") for u in ("yes", "no")]
+
+    async def run_desk(conn: Any, *_a: Any, **_k: Any) -> None:
+        ran["desk"].append(conn.user_id)
+
+    async def watchlist(user_id: str) -> tuple:
+        ran["sweep"].append(user_id)
+        return [], {}
+
+    @contextlib.asynccontextmanager
+    async def account(*_a: Any, **_k: Any):
+        yield None, None
+
+    monkeypatch.setattr(scheduler, "_eligible_alpaca_accounts", accounts)
+    monkeypatch.setattr(scheduler, "_account_watchlist", watchlist)
+    monkeypatch.setattr(scheduler, "council_account", account)
+    monkeypatch.setattr(desk, "run_desk", run_desk)
+    monkeypatch.setattr(engine.features, "is_us_trading_day", lambda _d: True)
+    s = scheduler.CouncilScheduler()
+    if await desk.desk_enabled():
+        await s._run_desk_accounts()
+    await s._run_alpaca_accounts()
+    assert ran == {"desk": desk_runs, "sweep": sweep_runs}
+
+
+@pytest.mark.parametrize(("now", "last", "expected"), [
+    ("2026-12-22T09:00", None, "2026-12-22T14:40"),  # before the open
+    ("2026-12-22T15:00", "2026-12-22T14:40", "2026-12-22T15:10"),  # mid-session
+    ("2026-12-22T15:00", "2026-12-21T20:40", "2026-12-22T15:00"),  # overdue: now
+    ("2026-12-22T20:55", "2026-12-22T20:40", "2026-12-23T14:40"),  # last ten minutes
+    ("2026-12-24T20:00", None, "2026-12-28T14:40"),  # early close, Christmas, weekend
+])
+def test_the_next_run_follows_the_market_calendar(now, last, expected, monkeypatch) -> None:
+    monkeypatch.delenv("DESK_INTERVAL_MINUTES", raising=False)
+
+    def at(text: str) -> datetime:
+        return datetime.fromisoformat(text).replace(tzinfo=UTC)
+
+    assert desk.next_run(at(now), at(last) if last else None) == at(expected)
+
+
+async def test_the_app_sees_the_desk_only_on_an_account_that_allows_it(world, monkeypatch) -> None:
+    from app.services.council import scheduler
+
+    agreed = {"value": True}
+
+    async def accounts() -> list:
+        return [SimpleNamespace(user_id=FIXTURE_USER, auto_approve_consent=agreed["value"])]
+
+    monkeypatch.setattr(scheduler, "_eligible_alpaca_accounts", accounts)
+    async with api_client() as api:
+        on = (await api.get("/api/v1/agent/desk")).json()
+        agreed["value"] = False
+        off = (await api.get("/api/v1/agent/desk")).json()
+    assert on["enabled"] and on["nextAt"] and on["latest"] is None
+    assert not off["enabled"] and off["nextAt"] is None
+
+
+async def test_old_market_data_is_reported_not_hidden(world, outbox) -> None:
+    result, model = await world.run(take("shares"))
+    assert "SPY" in result["problem"] and model.prompts == []
+    async with api_client() as api:
+        assert "SPY" in (await api.get("/api/v1/agent/desk")).json()["latest"]["problem"]

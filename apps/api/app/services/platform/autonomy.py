@@ -412,6 +412,13 @@ async def build_report(user_id: str) -> AutonomyReport:
     state = "blocked" if blocked else ("running" if armed and market else "idle")
     try:
         last, nxt = _sweep_times(now, user_id)
+        if armed:
+            from app.services.council import desk
+
+            on = await desk.status(user_id, now)
+            if on["enabled"]:
+                last = datetime.fromisoformat(on["latest"]["at"]) if on["latest"] else None
+                nxt = datetime.fromisoformat(on["nextAt"]) if on["nextAt"] else None
     except Exception:
         logger.exception("autonomy: sweep times unreadable")
         last, nxt = None, None

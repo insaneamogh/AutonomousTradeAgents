@@ -355,6 +355,19 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-22 — feat(app): show the desk's choices and fix what the iPhone run found
+
+- Agents tab opens with "The desk": next look, market view, picks with form, hold and
+  reason, trades being closed, and what it passed on. `GET /agent/desk` returns the state too,
+  and the autonomy card's next run follows the desk.
+- The desk runs only for accounts that allowed automatic trades. Production has a second
+  paper account without that; it keeps the watchlist sweep.
+- Fixed: Journal sky cut off mid-card on iOS (an Svg keeps its first size), a blocked state
+  drawn in green, uneven margins on Trade review.
+- VERIFIED on an iPhone 17 Pro simulator with Expo Go 58.0.9, light and dark. SDK 58 does not
+  compile on Xcode 26.3, but Expo Go is prebuilt, so no downgrade is needed. Simulator has
+  no Face ID, so approving a trade there is not tested.
+
 ### 2026-12-22 — feat(agents): autonomous desk that picks the trade, its form and its hold
 
 - New `trading_agents/desk/` (scanner, data, one-call agent, trade memory) and
