@@ -45,17 +45,21 @@ AUTO_APPROVE_ENABLED=0
 
 Every `DESK_INTERVAL_MINUTES` (default 30, minimum 10) while the US market is open, except the first and last ten minutes:
 
-1. Code scans the 300 most traded stocks and a few index, bond and gold funds on completed daily bars, plus today's quotes. It looks for ten setups: dip, gap run, breakout, leader, steady, macro, bounce, breakdown, day run and day drop. SPY against its 200-day average sets the market state. Within 2% either way counts as choppy, where long and bearish setups are both offered. Below that, no long stock setup is offered.
-2. One model call sees up to 24 setups, the open desk trades, the desk's own closed-trade record and recent headlines. It picks at most four, and for each the form (shares, bought call or bought put) and the hold, from five minutes to the setup's limit (up to two years). It can also close an open desk trade.
+1. Code scans the 300 most traded stocks and a few index, bond and gold funds on completed daily bars, plus today's quotes. It looks for six setups: new one-year high on heavy volume (the core), strong gap, index bounce, index trend, rising macro fund, and a strong move today. SPY against its 200-day average sets the market state. Within 2% either way counts as choppy. Below that, no stock setup is offered.
+2. One model call sees up to 24 setups, the open desk trades, the desk's own closed-trade record and recent headlines. It picks at most four, and for each the form (shares, or a bought call on a new high) and the hold, from five minutes to the setup's limit (up to two years). It can also close an open desk trade.
 3. Each pick goes through the normal drafting, risk, news veto, automatic approval and execution path. The model cannot set a symbol outside the list, a direction, a size, a price or a stop. An unreadable reply opens and closes nothing.
 
-Bearish trades are bought puts. The desk never shorts shares and never writes options. Total shares held stay within account equity, and no risk cap was raised for it. `AUTO_APPROVE_MAX_PER_DAY` still limits new trades.
+The desk only buys. Puts, dips and short-dated calls lost in ten years of tests and were removed. Calls are chosen 35 to 60 days out, at or in the money, and held at most 20 sessions. Total shares held stay within account equity, and no risk cap was raised for it. `AUTO_APPROVE_MAX_PER_DAY` still limits new trades.
 
 A setup and form with 20 closed trades and a negative average return rests for 28 days, then gets five trial trades.
 
 `GET /api/v1/agent/desk` returns the latest run. `python -m trading_agents.desk.dry_run [--agent]` scans the real market and places nothing.
 
-No setup has a proven edge. The daily ones were tested in [STRATEGY_RESULTS.md](STRATEGY_RESULTS.md) and none passed; the two intraday ones are untested; the model's judgement cannot be backtested. The paper record is the test.
+What each setup did in tests is in [STRATEGY_RESULTS.md](STRATEGY_RESULTS.md) and is shown to the model. The model's own judgement cannot be backtested, so the paper record is the test.
+
+## Trade grades
+
+`GET /api/v1/review/report` grades every finished US trade from prices: against SPY over the same days (40), timing (20), exit (40). A is 80 and up, B 65, C 50, D 35. An option left to expire or exercise scores zero for its exit. Without prices, a trade is graded on result and exit alone. The user's own verdict stays separate.
 
 ## Research and rollback
 

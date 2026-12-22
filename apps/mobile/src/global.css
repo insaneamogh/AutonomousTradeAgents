@@ -39,6 +39,15 @@ body {
   }
 }
 
+/* iOS zooms the page into any smaller text box and never zooms back out. */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
 /* The search pill draws its own rounded focus ring, including keyboard focus. */
 #watchlist-symbol-search:focus {
   outline: none;

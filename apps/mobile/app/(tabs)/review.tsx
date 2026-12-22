@@ -7,6 +7,7 @@ import { Card, EmptyState, ErrorState, SkeletonCardStack } from '@app/ui';
 import { DEMO_DISABLED_REASON, useIsDemoSession } from '@/lib/demoSession';
 import { BentoQuiet, HeroHeadline, Tile, TileLabel } from '@/components/bento';
 import { Feedback, blank, feedback } from '@/components/daybook/Learning';
+import { ReportCard } from '@/components/daybook/ReportCard';
 import { GradeButtons, Progress, Receipt, TradeSummary } from '@/components/daybook/TradeReview';
 import { type, useInk, useReveal } from '@/components/daybook/style';
 import { useGradeDecision, useReviewQueue, type Grade } from '@/hooks/useReview';
@@ -32,6 +33,10 @@ export default function ReviewScreen() {
           <HeroHeadline>Trade review</HeroHeadline>
           <BentoQuiet label="My grades & learning" onPress={() => router.push('/calibration')} />
         </View>
+        <ReportCard />
+        <Text accessibilityRole="header" style={[styles.ownVerdict, { color: ink.textPrimary }]}>
+          Your own verdict
+        </Text>
         <Progress graded={data?.gradedInWindow ?? 0} total={data?.totalInWindow ?? 0} />
         <Body wide={wide} onSaved={() => scroll.current?.scrollTo({ y: 0, animated: false })} />
       </ScrollView>
@@ -213,6 +218,7 @@ function Body({ wide, onSaved }: { wide: boolean; onSaved: () => void }) {
 }
 
 const styles = StyleSheet.create({
+  ownVerdict: { fontFamily: 'Newsreader', fontSize: 25, marginTop: 4 },
   canvas: { flex: 1 },
   desktop: { paddingHorizontal: 32, paddingTop: 30 },
   phone: { paddingHorizontal: 20, paddingTop: 18 },

@@ -383,6 +383,10 @@ def draft_equity_proposal(
 # ─────────────────────────────────────────────────────────────────────
 
 
+# About seven weeks out, at or in the money: the least bad contract in the desk's tests.
+_DESK_CONTRACT: dict[str, Any] = {"dte_window": (35, 60), "delta_band": (0.45, 0.85)}
+
+
 async def draft_option_proposal(
     state: CouncilState,
     data: dict[str, Any],
@@ -421,6 +425,7 @@ async def draft_option_proposal(
             now=datetime.now(UTC),
             days_to_earnings=int(raw_days_to_earnings) if raw_days_to_earnings is not None else None,
             realized_vol_pct=float(raw_realized_vol_pct) if raw_realized_vol_pct is not None else None,
+            **(_DESK_CONTRACT if ctx.get("desk_pick") else {}),
         )
     )
 

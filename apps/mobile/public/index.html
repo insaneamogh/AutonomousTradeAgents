@@ -8,27 +8,7 @@
     <title>%WEB_TITLE%</title>
     <script>
       if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) {
-        const root = document.documentElement;
-        root.classList.add('installed');
-        // Cover-mode iPhone launches can report a viewport one status bar
-        // shorter than the screen. Only correct a full-width portrait window.
-        if (navigator.standalone && /iPhone/.test(navigator.userAgent)) {
-          const fitPhone = () => {
-            const { width, height } = window.screen;
-            const gap = height - window.innerHeight;
-            const fullWidth = Math.abs(width - window.innerWidth) <= 1;
-            const portrait = height > width && window.innerHeight > window.innerWidth;
-            if (fullWidth && portrait && gap >= 0 && gap <= 110) {
-              root.style.setProperty('--phone-height', height + 'px');
-            } else {
-              root.style.removeProperty('--phone-height');
-            }
-          };
-          fitPhone();
-          window.addEventListener('resize', fitPhone);
-          window.addEventListener('pageshow', fitPhone);
-          window.visualViewport?.addEventListener('resize', fitPhone);
-        }
+        document.documentElement.classList.add('installed');
       }
       try {
         const preference = localStorage.getItem('autotrader.prefs.theme');
@@ -66,10 +46,12 @@
       @supports (height: 100dvh) {
         html, body, #root { height: 100dvh; }
       }
-      /* Installed iOS can subtract both safe areas from dvh. Let the
-         fixed viewport own the full frame. Native safe-area views pad it once. */
-      html.installed, html.installed body { height: 100%; }
-      html.installed #root { position: fixed; inset: 0; height: var(--phone-height, auto); }
+      /* From the Home Screen, iOS lays the page out one status bar short and clips
+         it there, which cut the tab bar in half. It uses the whole screen once the
+         page itself is a full screen tall and the body does not clip. */
+      html.installed, html.installed body, html.installed #root { height: 100vh; }
+      html.installed body { overflow: visible; }
+      html.installed #root { flex: none; overflow: hidden; }
       ::view-transition-old(root), ::view-transition-new(root) {
         animation-duration: 180ms;
         animation-timing-function: ease-out;

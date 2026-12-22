@@ -355,6 +355,21 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-22 — feat(desk): setups chosen by test, automatic trade grades, Home Screen bar
+
+- Ran every desk setup through ten years (docs/STRATEGY_RESULTS.md "The desk's setups"). Dropped dips,
+  breakdown puts, leaders and steady risers. New one-year highs on heavy volume is now the core.
+- Calls: 35 to 60 days out, at or in the money, held at most 20 sessions. No puts.
+- Every closed trade gets an automatic A to F with a reason (`/review/report`, Review tab).
+- Five options that expired worthless ($5,103) had no result recorded, so learning never saw them.
+  `_settle_unexplained_options` corrects them from the broker's activities.
+- GILD: the app's own two September calls, never sold because closes were stuck, were exercised into 200 shares.
+- Home Screen app: the tab bar was cut in half because index.html forced a height taller than the
+  area iOS draws. Reproduced and fixed on an iPhone 17 Pro simulator, iOS 26.3. Inputs are now 16px on
+  touch screens, which stops iOS zooming in and staying there.
+- VERIFIED: live scanner equals the lab on 2,943 of 2,943 stock-days; grader run on the real account.
+- NOT verified: a live desk fill.
+
 ### 2026-12-22 — feat(app): show the desk's choices and fix what the iPhone run found
 
 - Agents tab opens with "The desk": next look, market view, picks with form, hold and

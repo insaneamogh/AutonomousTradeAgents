@@ -1,6 +1,6 @@
 # What we have tested, and what it showed
 
-Updated 2026-12-22. **No strategy tested so far beats holding SPY after costs.**
+Updated 2026-12-22. **New one-year highs on heavy volume is the first setup ahead of SPY per trade in both halves. It is promising, not proven.**
 
 Data: 2.47 million daily bars, 1,029 US listings, 2016-01 to 2026-12, from Alpaca. The
 universe is the 300 most traded names as ranked in the quarter before use, funds removed,
@@ -71,7 +71,52 @@ It passes the mark but **not** the acceptance bar: t of its extra return is 0.7,
 2 is needed. It trailed SPY in 2025 and 2026. QQQ was chosen knowing it led the decade, and
 this was the pick of about 16 versions.
 
-## The signals trading on paper today
+## The desk's setups (2026-12-22)
+
+Each of the desk's own rules, entered at the next open, 5 bps a side, best two a day. "Extra" is
+per trade against SPY over the same days.
+
+| Setup | 2017-21 extra | 2022-26 extra | Verdict |
+|---|---:|---:|---|
+| New one-year high, volume above 1.5x | +0.32% | +1.07% | **Kept, the core** |
+| Gap of 4 to 15% held to the close | +0.30% | +0.09% | Kept |
+| QQQ or SPY with RSI(2) under 5 | +0.56%, +0.16% net | +0.99%, +0.75% net | Kept |
+| New 55-day high | +0.17% | +0.64% | Replaced by the one-year high |
+| 12-month leader | -0.15% | +0.09% | Dropped |
+| Calm steady riser | +0.05% | -1.04% | Dropped |
+| Sharp dip in an uptrend | -0.24% | -0.23% | Dropped, though it wins 58% of the time |
+| Weak stock in a weak market (short) | -0.37% | -0.54% | Dropped |
+
+360 variants of the breakout, gap and leader ideas: 24% beat SPY in 2017-21.
+
+**New one-year highs alone**, 15 places of 5%, 20 sessions, 10% stop, out below the 50-day average:
+
+| | Return a year | Sharpe | Worst fall | Invested |
+|---|---:|---:|---:|---:|
+| 2017-21 | +13.3% (SPY +18.2%) | 1.05 (0.95) | -12% (-34%) | 57% |
+| 2022-26 | +12.7% (SPY +10.5%) | 0.73 (0.44) | -14% (-25%) | 45% |
+| 2017-21, idle cash in SPY | +19.1% | 1.11 | -21% | 93% |
+| 2022-26, idle cash in SPY | +11.8% | 0.53 | -20% | 85% |
+
+Alpha t is 2.1 over the decade. Twenty changes (6 or 9-month highs, volume 1.2x or 2x, holds of 10
+to 60, stops of 7 or 15%, other rankings, 15 bps a side, a day late) all kept positive alpha in both
+halves. Against it: random uptrend stocks did as well in 2017-21, without the best 5% of trades the
+average is negative, it trailed badly in 2019 and 2023, and 2022-26 had been looked at before. The
+live scanner matched the lab on 2,943 of 2,943 sampled stock-days.
+
+**Same day** (60 stocks, 2026, half-hour bars). A strong move bought and sold the same day: -0.04%
+to -0.09%, t about -2 against SPY. A sharp fall sold short: -0.06% to -0.08%, t about -3.5. Strong
+moves held five days: +0.38% against SPY, t 1.0.
+
+**Options** (Black-Scholes at 1.1x realised volatility, 2% of premium each way, so approximate).
+Stock calls 30 days out mostly lost, up to 12% of premium a trade. At 52 days, only new highs came near break-even (-0.5%
+and +4.5%). Bought puts on SPY or QQQ lost in 15 of 16 versions. In-the-money index calls 3 to 6 months out gained,
+but one contract is over the premium limit at this account's size.
+
+**This account**, 2026-09-02 to 12-22: 13 closed options, 1 winner, -$9,055. Shares +$1,245
+with open positions. Total -$7,812.
+
+## The signals trading on paper before the desk
 
 23,350 signals, 57 symbols, against holding the same basket, net of 10 bps a round trip:
 
@@ -91,5 +136,5 @@ spread most often, so entries are now held for the window each signal measures.
 - Report every start day for anything rebalanced on a calendar. One lucky day turned 0.81
   into 1.27.
 
-Scripts: `apps/agents/tests/eval/lab`. `fetch_history.py` needs Alpaca keys and writes the
+Scripts: `apps/agents/tests/eval/lab` (`desk_setups.py` and `desk_book.py` for the desk). `fetch_history.py` needs Alpaca keys and writes the
 data; set `LAB_DATA` to its folder.

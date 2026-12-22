@@ -67,7 +67,7 @@ def test_cold_start_returns_one_row_per_registry_id(client: TestClient) -> None:
         "breakout",
         "vol_regime_switch",
     }
-    assert {"desk_dip", "desk_leader", "desk_breakdown"} <= ids
+    assert {"desk_high_year", "desk_index"} <= ids
     for s in body["strategies"]:
         assert s["confidence"] == 0.5
         assert s["decisionsInWindow"] == 0

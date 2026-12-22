@@ -129,33 +129,42 @@ async def _bars(today: date) -> dict[str, list[Any]]:
 
 
 async def _desk_decisions(session_factory: Any, user_id: str) -> tuple[list[Any], list[Any], set[str]]:
-    """(open desk trades, closed desk trades, symbols already looked at today)."""
+    """(open desk trades, every closed trade in the account, symbols already looked at today)."""
     from engine.db.models import AgentDecision as D
 
     uid = uuid.UUID(user_id)
     midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     async with session_factory() as session:
         rows = (await session.execute(select(D).where(
-            D.user_id == uid, D.selected_strategy.like("desk\\_%"), D.fill_qty > 0,
+            D.user_id == uid, D.fill_qty > 0,
         ).order_by(D.triggered_at))).scalars().all()
         today = (await session.execute(select(D.symbol).where(
             D.user_id == uid, D.triggered_at >= midnight,
             D.selected_strategy.like("desk\\_%")))).scalars().all()
     return (
-        [d for d in rows if d.closed_at is None],
+        [d for d in rows if d.closed_at is None and _is_desk(d)],
         [d for d in rows if d.closed_at is not None and d.realized_pnl is not None], set(today),
     )
 
 
+def _is_desk(decision: Any) -> bool:
+    return (decision.selected_strategy or "").startswith("desk_")
+
+
 def _form(decision: Any) -> str:
-    return str((decision.reasoning.get("desk_pick") or {}).get("form", "shares"))
+    """shares, call or put, from what was really bought."""
+    proposal = decision.proposal or {}
+    if not proposal.get("isOption", proposal.get("is_option")):
+        return "shares"
+    return str(proposal.get("contractType") or proposal.get("contract_type") or "call").lower()
 
 
 def _closed(decision: Any) -> record.Closed:
     multiplier = int((decision.proposal or {}).get("multiplier") or 1) if _form(decision) != "shares" else 1
     paid = float(decision.fill_avg_price) * decision.fill_qty * multiplier
     return record.Closed(
-        decision.selected_strategy.removeprefix("desk_"), _form(decision),
+        decision.selected_strategy.removeprefix("desk_") if _is_desk(decision) else "before the desk",
+        _form(decision),
         100.0 * float(decision.realized_pnl) / paid if paid else 0.0, decision.closed_at)
 
 

@@ -1,7 +1,7 @@
 """What the desk may trade right now. Pure functions: no I/O and no model.
 
 Every number a model later sees is computed here. docs/STRATEGY_RESULTS.md has
-what each idea did on ten years of data: none is a proven edge.
+what each idea did on ten years of data, and what was dropped for losing.
 """
 
 from __future__ import annotations
@@ -22,32 +22,49 @@ Mode = Literal["rising", "choppy", "falling"]
 YEAR = 252
 STORMY_VOL = 0.25
 MACRO_ETFS = ("TLT", "IEF", "GLD", "DBC", "EFA", "EEM", "VNQ")
-INDEX_ETFS = ("SPY", "QQQ", "IWM")
+INDEX_ETFS = ("SPY", "QQQ")
 
 
 @dataclass(frozen=True)
 class Kind:
     label: str
     hold: int
-    """Typical hold in sessions; 0 means inside the day. The agent may choose
-    any length up to `max_hold`."""
+    """Typical hold in sessions. The agent may choose any length up to `max_hold`."""
     max_hold: int
     stop_pct: float
     forms: tuple[Form, ...]
     direction: Literal["long", "short"] = "long"
+    tested: str = "Untested."
+    """What docs/STRATEGY_RESULTS.md measured. The agent and the app both see it."""
 
 
 KINDS: dict[str, Kind] = {
-    "dip": Kind("Sharp dip in a strong stock", 5, 20, 8.0, ("shares", "call")),
-    "gap_run": Kind("Strong gap on heavy volume", 15, 40, 8.0, ("shares", "call")),
-    "breakout": Kind("New 55-day high on volume", 20, 120, 10.0, ("shares", "call")),
-    "leader": Kind("Market leader", 60, 750, 15.0, ("shares",)),
-    "steady": Kind("Calm steady riser", 60, 1250, 15.0, ("shares",)),
-    "macro": Kind("Rising bond, gold or foreign ETF", 40, 750, 12.0, ("shares",)),
-    "bounce": Kind("Index bounce after a panic", 3, 10, 6.0, ("shares", "call")),
-    "breakdown": Kind("Weak stock in a falling market", 10, 30, 8.0, ("put",), "short"),
-    "day_run": Kind("Running up today", 0, 5, 3.0, ("shares", "call")),
-    "day_drop": Kind("Selling off today", 0, 5, 3.0, ("put",), "short"),
+    "high_year": Kind(
+        "New one-year high on heavy volume", 20, 60, 10.0, ("shares", "call"),
+        tested="The strongest setup. 1,891 past trades: +1.3% each after costs, 50% won, ahead of SPY "
+               "in both halves of ten years. Profits came from a few big winners, so breadth helps.",
+    ),
+    "gap_run": Kind(
+        "Strong gap on heavy volume", 15, 40, 8.0, ("shares",),
+        tested="426 past trades: +0.7% each, 46% won, about level with SPY.",
+    ),
+    "bounce": Kind(
+        "Index bounce after a panic", 3, 10, 6.0, ("shares",),
+        tested="118 past trades on SPY and QQQ: +0.6% each in about three days, 71% won.",
+    ),
+    "index": Kind(
+        "Hold the index while its trend is up", 60, 1250, 15.0, ("shares",),
+        tested="Earns what the market earns. Better than idle cash in both halves of ten years.",
+    ),
+    "macro": Kind(
+        "Rising bond, gold or foreign ETF", 40, 750, 12.0, ("shares",),
+        tested="Trend-following ETFs earned less than SPY with half its worst fall.",
+    ),
+    "day_run": Kind(
+        "Strong move today with the market", 5, 10, 8.0, ("shares",),
+        tested="1,081 past trades in one year: lost when sold the same day, +0.4% better than SPY when "
+               "held five days. Weak evidence.",
+    ),
 }
 
 
@@ -130,42 +147,25 @@ def daily_setups(symbol: str, bars: Sequence[DailyBar], market: Market) -> list[
     """Every daily setup one stock shows at its last completed close."""
     if len(bars) < YEAR + 1 or bars[-1].day != market.as_of or bars[-1].close <= 5:
         return []
+    if market.mode == "falling":
+        return []
     last, before = bars[-1], bars[-2]
-    ma20, ma50, ma100, ma200 = (sma(bars, n) or 0.0 for n in (20, 50, 100, 200))
-    year = change_pct(bars, YEAR, skip=21) or 0.0
-    vol = volatility(bars, 63) or 0.0
-    rsi2 = rsi_wilder([b.close for b in bars[-100:]], 2)
-    where = close_position(last)
+    ma50, ma200 = sma(bars, 50) or 0.0, sma(bars, 200) or 0.0
     usual = fmean(b.volume for b in bars[-21:-1])
     surge = last.volume / usual if usual > 0 else 0.0
     above200 = (last.close / ma200 - 1.0) * 100.0
-    out: list[Opportunity] = []
-    if market.mode != "falling":
-        if last.close > ma200 and last.close > 15 and rsi2 is not None and rsi2 < 10 \
-                and where is not None and where < 0.2:
-            out.append(_found("dip", symbol, 10 - rsi2, rsi_2=rsi2, close_in_range=where,
-                              above_200d_pct=above200, change_5d_pct=change_pct(bars, 5)))
-        if last.close > ma100 and year > 0 and vol > 0:
-            out.append(_found("leader", symbol, year / vol, return_12m_pct=year,
-                              volatility_pct=vol * 100, above_200d_pct=above200))
-        if last.close > ma200 and year > 0 and vol > 0.08:
-            out.append(_found("steady", symbol, -vol, volatility_pct=vol * 100,
-                              return_12m_pct=year, above_200d_pct=above200))
-        high55 = max(b.high for b in bars[-56:-1])
-        if last.close > high55 and surge > 1.5 and last.close > ma200:
-            out.append(_found("breakout", symbol, surge, above_55d_high_pct=(last.close / high55 - 1) * 100,
-                              volume_multiple=surge, above_200d_pct=above200))
+    high = max(b.high for b in bars[-YEAR - 1 : -1])
+    if last.close > high and surge > 1.5 and last.close > ma200:
+        return [_found("high_year", symbol, surge, above_year_high_pct=(last.close / high - 1) * 100,
+                       volume_multiple=surge, above_200d_pct=above200,
+                       return_12m_pct=change_pct(bars, YEAR))]
     gap = (last.open / before.close - 1.0) * 100.0
+    where = close_position(last)
     if 4 <= gap <= 15 and surge > 2.5 and where is not None and where > 0.65 \
-            and last.close > last.open and last.close > ma50 and market.mode != "falling":
-        out.append(_found("gap_run", symbol, surge, gap_pct=gap, volume_multiple=surge,
-                          close_in_range=where))
-    if market.mode != "rising" and last.close < ma20 < ma50 < ma200 \
-            and ma50 < (sma(bars[:-10], 50) or 0.0):
-        month = change_pct(bars, 21) or 0.0
-        out.append(_found("breakdown", symbol, -month, change_1m_pct=month,
-                          below_50d_pct=(last.close / ma50 - 1) * 100, volatility_pct=vol * 100))
-    return out
+            and last.close > last.open and last.close > ma50:
+        return [_found("gap_run", symbol, surge, gap_pct=gap, volume_multiple=surge,
+                       close_in_range=where, above_200d_pct=above200)]
+    return []
 
 
 def fund_setups(symbol: str, bars: Sequence[DailyBar], market: Market) -> list[Opportunity]:
@@ -179,6 +179,10 @@ def fund_setups(symbol: str, bars: Sequence[DailyBar], market: Market) -> list[O
     rsi2 = rsi_wilder([b.close for b in bars[-100:]], 2)
     if symbol in INDEX_ETFS and rsi2 is not None and rsi2 < 5:
         return [_found("bounce", symbol, 5 - rsi2, rsi_2=rsi2, change_5d_pct=change_pct(bars, 5))]
+    if symbol in INDEX_ETFS and market.mode != "falling":
+        above = (bars[-1].close / (sma(bars, 200) or bars[-1].close) - 1) * 100
+        if above > -MARKET_BAND_PCT:
+            return [_found("index", symbol, above, above_200d_pct=above, change_3m_pct=quarter)]
     return []
 
 
@@ -196,9 +200,6 @@ def day_setups(
     if 2.5 <= day <= 12 and quote.price > quote.open and where > 0.8 and spy_day_pct > 0 \
             and quote.price > ma50:
         return [_found("day_run", symbol, day, **facts)]
-    if -12 <= day <= -3 and quote.price < quote.open and where < 0.2 and spy_day_pct < 0 \
-            and quote.price < ma50:
-        return [_found("day_drop", symbol, -day, **facts)]
     return []
 
 
@@ -230,14 +231,14 @@ def exit_rule(kind: str, bars: Sequence[DailyBar]) -> str | None:
         average = sma(bars, n)
         return average is not None and (close > average if above else close < average)
 
-    if kind in ("dip", "bounce") and crossed(5, above=True):
+    if kind == "bounce" and crossed(5, above=True):
         return "Recovered above its 5-day average"
-    if kind in ("leader", "macro", "breakout") and crossed(100 if kind != "breakout" else 50, above=False):
-        return "Closed below its trend average"
-    if kind == "steady" and crossed(200, above=False):
+    if kind == "high_year" and crossed(50, above=False):
+        return "Closed below its 50-day average"
+    if kind == "macro" and crossed(100, above=False):
+        return "Closed below its 100-day average"
+    if kind == "index" and close < (sma(bars, 200) or 0.0) * (1 - MARKET_BAND_PCT / 100):
         return "Closed below its 200-day average"
-    if kind == "breakdown" and crossed(20, above=True):
-        return "Closed back above its 20-day average"
     return None
 
 
@@ -245,5 +246,5 @@ def as_prompt(o: Opportunity, forms: Sequence[Form]) -> dict[str, Any]:
     r = o.rules
     return {"id": o.id, "symbol": o.symbol, "setup": r.label,
             "direction": "up" if r.direction == "long" else "down",
-            "typical_hold": "hours" if r.hold == 0 else f"{r.hold} sessions",
-            "forms": list(forms), "evidence": o.evidence}
+            "typical_hold": f"{r.hold} sessions",
+            "forms": list(forms), "tested": r.tested, "evidence": o.evidence}

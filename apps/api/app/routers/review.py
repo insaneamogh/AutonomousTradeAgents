@@ -54,6 +54,18 @@ async def queue(
     return await build_queue(operator_user_id=user.id, window_days=window_days)
 
 
+@router.get("/report")
+async def report(
+    days: int = Query(default=365, ge=1, le=730),
+    user: AuthedUser = Depends(require_real_auth),
+) -> dict:
+    """Every finished US trade with its automatic grade and lesson."""
+    from app.services.council.trade_grades import build_report
+    from engine.db.session import async_session_factory
+
+    return await build_report(user.id, async_session_factory(), days=days)
+
+
 @router.post(
     "/{decision_id}",
     response_model=GradeResponse,

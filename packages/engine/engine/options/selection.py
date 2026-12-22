@@ -309,6 +309,12 @@ class ContractSelectionInputs:
     starts changing outcomes.
     """
 
+    dte_window: tuple[int, int] = (_DTE_MIN, _DTE_MAX)
+    delta_band: tuple[float, float] | None = None
+    """``None`` keeps the conviction bands. The desk passes a longer window and
+    in-the-money strikes: short, cheap contracts lost in ten years of tests and
+    in the account (docs/STRATEGY_RESULTS.md)."""
+
     min_liquid_chain_depth: int = _MIN_LIQUID_CHAIN_DEPTH
     """How many contracts must survive the liquidity stage before any of
     them is tradeable — see ``_MIN_LIQUID_CHAIN_DEPTH`` for the measured
@@ -451,12 +457,13 @@ def select_contract(inputs: ContractSelectionInputs) -> ContractSelectionResult:
 
     if remaining:
         remaining = [
-            c for c in remaining if _DTE_MIN <= _dte(c.expiry, inputs.now) <= _DTE_MAX
+            c for c in remaining
+            if inputs.dte_window[0] <= _dte(c.expiry, inputs.now) <= inputs.dte_window[1]
         ]
     funnel["dte_window"] = len(remaining)
 
     if remaining:
-        lo, hi = _delta_band(inputs.conviction)
+        lo, hi = inputs.delta_band or _delta_band(inputs.conviction)
         remaining = [
             c for c in remaining if c.delta is not None and lo <= abs(c.delta) <= hi
         ]

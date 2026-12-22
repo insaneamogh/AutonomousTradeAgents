@@ -56,16 +56,12 @@ class StrategyMetadata:
 
 
 _DESK: dict[str, tuple[str, Horizon, str]] = {
-    "dip": ("Desk: dip", "short", "Buy a sharp fall in a strong stock."),
+    "high_year": ("Desk: new one-year high", "mid", "Buy a new one-year high on heavy volume."),
     "gap_run": ("Desk: gap", "mid", "Follow a strong gap on heavy volume."),
-    "breakout": ("Desk: breakout", "mid", "Buy a new 55-day high on volume."),
-    "leader": ("Desk: leader", "long", "Hold the strongest 12-month risers."),
-    "steady": ("Desk: steady", "long", "Hold calm stocks in long uptrends."),
-    "macro": ("Desk: macro", "long", "Hold rising bond, gold or foreign funds."),
     "bounce": ("Desk: bounce", "short", "Buy an index after a panic."),
-    "breakdown": ("Desk: breakdown", "mid", "Put on a weak stock in a falling market."),
-    "day_run": ("Desk: running today", "intraday", "Follow a strong move today."),
-    "day_drop": ("Desk: selling off today", "intraday", "Put on a sharp fall today."),
+    "index": ("Desk: index", "long", "Hold the index while its trend is up."),
+    "macro": ("Desk: macro", "long", "Hold rising bond, gold or foreign funds."),
+    "day_run": ("Desk: strong today", "short", "Follow a strong move for a few days."),
 }
 
 STRATEGY_REGISTRY: dict[str, StrategyMetadata] = {

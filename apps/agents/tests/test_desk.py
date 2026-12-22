@@ -48,55 +48,45 @@ def test_a_hair_from_the_average_does_not_flip_the_book(last: float, mode: str) 
     assert opp.market_state(series([100.0] * 299 + [last])).mode == mode
 
 
-def test_an_undecided_market_offers_both_sides() -> None:
-    down = series([200 - 0.4 * i for i in range(300)])
-    assert kinds(down, "choppy") == {"breakdown"} and kinds(down, "rising") == set()
-    assert "dip" in kinds(dip(), "choppy")
-
-
-def dip() -> list[DailyBar]:
+def new_high() -> list[DailyBar]:
     bars = series(climb())
-    for back, drop in ((3, 2.0), (2, 4.0), (1, 7.0)):
-        c = bars[-back].close - drop
-        bars[-back] = replace(bars[-back], open=c + 2, high=c + 2.5, low=c - 0.1, close=c)
-    return bars
+    last = bars[-1].close
+    return [*bars, DailyBar(bars[-1].day + timedelta(days=1), last, last * 1.04, last, last * 1.03, 4e6)]
 
 
-def test_a_dip_needs_an_uptrend_a_washed_out_close_and_a_live_market() -> None:
-    bars = dip()
-    assert "dip" in kinds(bars) and "dip" in kinds(bars, "choppy")
-    assert "dip" not in kinds(bars, "falling")
-    assert "dip" not in kinds([*bars[:-1], replace(bars[-1], low=bars[-1].low - 20)])
-    assert "dip" not in kinds(series(climb()))
+def test_a_new_high_needs_a_year_volume_and_a_live_market() -> None:
+    bars = new_high()
+    assert kinds(bars) == kinds(bars, "choppy") == {"high_year"}
+    assert kinds(bars, "falling") == set()
+    assert kinds([*bars[:-1], replace(bars[-1], volume=1.4e6)]) == set()
+    earlier = replace(bars[60], high=bars[-1].close * 1.01)
+    assert kinds([*bars[:60], earlier, *bars[61:]]) == set(), "a higher price within the year"
 
 
-def test_leader_and_steady_want_a_rising_year() -> None:
-    assert {"leader", "steady"} <= kinds(series([c * (1 + 0.012 * (i % 2)) for i, c in enumerate(climb())]))
-    assert not {"leader", "steady"} & kinds(series(climb()[::-1]))
-
-
-def test_gap_and_breakout_need_volume() -> None:
+def test_a_gap_needs_to_hold_its_gain() -> None:
     bars = series(climb())
+    peak = replace(bars[-40], high=bars[-1].close * 1.5)
+    bars = [*bars[:-40], peak, *bars[-39:]]
     prev = bars[-1].close
-    day = bars[-1].day + timedelta(days=1)
-    jump = DailyBar(day, prev * 1.06, prev * 1.10, prev * 1.05, prev * 1.09, 4e6)
-    assert {"gap_run", "breakout"} <= kinds([*bars, jump])
-    assert not {"gap_run", "breakout"} & kinds([*bars, replace(jump, volume=1e6)])
-    assert "gap_run" not in kinds([*bars, replace(jump, open=prev * 1.2, high=prev * 1.3, close=prev * 1.29)])
+    jump = DailyBar(bars[-1].day + timedelta(days=1), prev * 1.06, prev * 1.10, prev * 1.05, prev * 1.09, 4e6)
+    assert kinds([*bars, jump]) == {"gap_run"}
+    assert kinds([*bars, replace(jump, close=prev * 1.065)]) == set()
+    assert kinds([*bars, replace(jump, open=prev * 1.2, high=prev * 1.3, close=prev * 1.29)]) == set()
 
 
-def test_a_falling_market_offers_no_long_stock_only_puts_and_macro() -> None:
-    down = series([200 - 0.4 * i for i in range(300)])
-    assert kinds(down, "falling") == {"breakdown"}
-    assert opp.KINDS["breakdown"].forms == ("put",)
-    assert kinds(series(climb()), "falling") == set()
-    gold = opp.fund_setups("GLD", series(climb()), market(series(climb()), "falling"))
-    assert [o.kind for o in gold] == ["macro"]
+def funds(symbol: str, bars: list[DailyBar], mode: opp.Mode) -> list[str]:
+    return [o.kind for o in opp.fund_setups(symbol, bars, market(bars, mode))]
 
 
-def test_every_bearish_kind_is_a_put_and_nothing_shorts_shares() -> None:
-    for kind in opp.KINDS.values():
-        assert (kind.direction == "short") == (kind.forms == ("put",))
+def test_a_falling_market_leaves_only_bonds_gold_and_the_panic_bounce() -> None:
+    up, down = series(climb()), series([200 - 0.4 * i for i in range(300)])
+    assert funds("GLD", up, "falling") == ["macro"] and funds("GLD", down, "rising") == []
+    assert funds("SPY", up, "rising") == ["index"] and funds("SPY", up, "falling") == []
+    assert funds("SPY", down, "falling") == ["bounce"]
+
+
+def test_the_desk_never_shorts() -> None:
+    assert {k.direction for k in opp.KINDS.values()} == {"long"}
 
 
 def test_moves_during_the_day_need_the_market_on_their_side() -> None:
@@ -105,40 +95,35 @@ def test_moves_during_the_day_need_the_market_on_their_side() -> None:
     up = opp.Quote(last * 1.05, last * 1.01, last * 1.051, last * 1.0, 1e6)
     assert [o.kind for o in opp.day_setups("X", bars, up, 0.4)] == ["day_run"]
     assert opp.day_setups("X", bars, up, -0.4) == []
-    falling = series([200 - 0.4 * i for i in range(300)])
-    last = falling[-1].close
-    down = opp.Quote(last * 0.95, last * 0.99, last, last * 0.949, 1e6)
-    assert [o.kind for o in opp.day_setups("X", falling, down, -0.8)] == ["day_drop"]
-    assert opp.day_setups("X", falling, down, 0.8) == []
 
 
 def test_stale_or_short_history_offers_nothing() -> None:
-    bars = dip()
+    bars = new_high()
+    assert opp.daily_setups("X", bars, market(bars)) != []
     assert opp.daily_setups("X", bars[:-1], market(bars)) == []
     assert opp.daily_setups("X", bars[-200:], market(bars)) == []
 
 
 def test_later_prices_cannot_change_an_earlier_scan() -> None:
-    bars = dip()
+    bars = new_high()
     before = opp.daily_setups("X", bars, market(bars))
     longer = [*bars, *series([1.0] * 50)]
     assert opp.daily_setups("X", longer[: len(bars)], market(bars)) == before
 
 
 def test_one_crowded_kind_cannot_hide_the_rest() -> None:
-    found = [opp.Opportunity(f"leader:L{i}", f"L{i}", "leader", i) for i in range(100)]
-    found += [opp.Opportunity("dip:D", "D", "dip", 1), opp.Opportunity("steady:L99", "L99", "steady", 1)]
+    found = [opp.Opportunity(f"high_year:L{i}", f"L{i}", "high_year", i) for i in range(100)]
+    found += [opp.Opportunity("gap_run:D", "D", "gap_run", 1), opp.Opportunity("day_run:L99", "L99", "day_run", 1)]
     out = opp.balance(found, 10)
-    assert len(out) == 10 and "dip:D" in {o.id for o in out}
+    assert len(out) == 10 and "gap_run:D" in {o.id for o in out}
     assert len({o.symbol for o in out}) == 10
 
 
 @pytest.mark.parametrize(("kind", "bars", "leaves"), [
-    ("dip", series(climb()), True), ("dip", dip(), False),
-    ("leader", series(climb()), False), ("leader", series(climb()[::-1]), True),
-    ("steady", series(climb()[::-1]), True), ("macro", series(climb()[::-1]), True),
-    ("breakdown", series(climb()), True), ("breakdown", series(climb()[::-1]), False),
-    ("day_run", series(climb()[::-1]), False),
+    ("bounce", series(climb()), True), ("bounce", series(climb()[::-1]), False),
+    ("high_year", series(climb()), False), ("high_year", series(climb()[::-1]), True),
+    ("macro", series(climb()[::-1]), True), ("index", series(climb()[::-1]), True),
+    ("index", series([100.0] * 299 + [98.5]), False), ("day_run", series(climb()[::-1]), False),
 ])
 def test_each_kind_leaves_on_its_own_rule(kind: str, bars: list[DailyBar], leaves: bool) -> None:
     assert (opp.exit_rule(kind, bars) is not None) == leaves
@@ -146,10 +131,10 @@ def test_each_kind_leaves_on_its_own_rule(kind: str, bars: list[DailyBar], leave
 
 # The agent's reply
 
-DIP = opp.Opportunity("dip:AAPL", "AAPL", "dip", 5.0, {"rsi_2": 4.0})
-LEAD = opp.Opportunity("leader:NVDA", "NVDA", "leader", 5.0)
-OFFER = [(DIP, ["shares", "call"]), (LEAD, ["shares"])]
-TRADE = OpenTrade("P1", "secret-id", "MSFT", "dip", "shares", "2 days", 1.0)
+HIGH = opp.Opportunity("high_year:AAPL", "AAPL", "high_year", 5.0, {"volume_multiple": 4.0})
+INDEX = opp.Opportunity("index:SPY", "SPY", "index", 5.0)
+OFFER = [(HIGH, ["shares", "call"]), (INDEX, ["shares"])]
+TRADE = OpenTrade("P1", "secret-id", "MSFT", "gap_run", "shares", "2 days", 1.0)
 
 
 def reply(*picks: dict, **rest) -> dict:
@@ -157,7 +142,7 @@ def reply(*picks: dict, **rest) -> dict:
 
 
 def good(**change) -> dict:
-    return {"id": "dip:AAPL", "form": "call", "hold": "3d", "conviction": 4, "reason": "Oversold.", **change}
+    return {"id": "high_year:AAPL", "form": "call", "hold": "3d", "conviction": 4, "reason": "Oversold.", **change}
 
 
 def test_a_valid_reply_is_followed() -> None:
@@ -168,7 +153,7 @@ def test_a_valid_reply_is_followed() -> None:
 
 
 @pytest.mark.parametrize(("change", "why"), [
-    ({"id": "dip:TSLA"}, "not offered"), ({"form": "put"}, "form not allowed"),
+    ({"id": "high_year:TSLA"}, "not offered"), ({"form": "put"}, "form not allowed"),
     ({"form": None}, "form not allowed"), ({"reason": ""}, "no reason"),
 ])
 def test_a_pick_that_breaks_a_rule_is_dropped(change: dict, why: str) -> None:
@@ -184,11 +169,11 @@ def test_an_unreadable_reply_opens_nothing(data: object) -> None:
 
 def test_the_reply_cannot_set_anything_but_the_choice() -> None:
     c = read_reply(reply(good(qty=9999, stop=1, symbol="GME", direction="short")), OFFER, [], max_picks=4)
-    assert c.picks[0].opportunity == DIP
+    assert c.picks[0].opportunity == HIGH
 
 
 def test_repeats_and_extra_picks_are_dropped() -> None:
-    c = read_reply(reply(good(), good(), good(id="leader:NVDA", form="shares")), OFFER, [], max_picks=1)
+    c = read_reply(reply(good(), good(), good(id="index:SPY", form="shares")), OFFER, [], max_picks=1)
     assert len(c.picks) == 1 and len(c.dropped) == 2
     assert read_reply(reply(exits=[{"id": "P9", "reason": "x"}, {"id": "P1", "reason": ""}]),
                       OFFER, [TRADE], max_picks=4).exits == ()
@@ -196,14 +181,15 @@ def test_repeats_and_extra_picks_are_dropped() -> None:
 
 @pytest.mark.parametrize(("text", "expected"), [
     ("20m", "20m"), ("1m", "5m"), ("3h", "180m"), ("9h", "1d"), ("3d", "3d"), ("2w", "10d"),
-    ("2y", "20d"), ("forever", "5d"), (None, "5d"), ("0d", "5d"),
+    ("2y", "60d"), ("forever", "20d"), (None, "20d"), ("0d", "20d"),
 ])
 def test_a_hold_runs_from_minutes_to_the_kinds_limit(text: str | None, expected: str) -> None:
-    assert parse_hold(text, DIP) == expected
+    assert parse_hold(text, HIGH) == expected
 
 
 def test_long_holds_and_timed_exits() -> None:
-    assert parse_hold("2y", LEAD) == "504d"
+    assert parse_hold("2y", INDEX) == "504d"
+    assert parse_hold("2y", HIGH, "call") == "20d", "sold well before it expires"
     assert hold_until("504d", NOW) == (706, None)
     assert hold_until("20m", NOW) == (1, NOW + timedelta(minutes=20))
 
@@ -212,20 +198,20 @@ def test_long_holds_and_timed_exits() -> None:
 
 
 def closes(*returns: float, start_days_ago: int = 60) -> list[Closed]:
-    return [Closed("dip", "call", r, NOW - timedelta(days=start_days_ago) + timedelta(days=i))
+    return [Closed("high_year", "call", r, NOW - timedelta(days=start_days_ago) + timedelta(days=i))
             for i, r in enumerate(returns)]
 
 
 def test_a_losing_kind_rests_then_gets_five_more_trades() -> None:
     losing = closes(*[-1.0] * 20, start_days_ago=25)
-    assert resting(losing, NOW).keys() == {("dip", "call")}
+    assert resting(losing, NOW).keys() == {("high_year", "call")}
     assert resting(losing[:19], NOW) == {}
     assert resting(closes(*[1.0] * 20, start_days_ago=25), NOW) == {}
     later = NOW + timedelta(days=40)
     assert resting(losing, later) == {}
     more = [replace(losing[-1], at=NOW + timedelta(days=30 + i)) for i in range(5)]
     assert resting([*losing, *more[:4]], later) == {}
-    assert resting([*losing, *more], later).keys() == {("dip", "call")}
+    assert resting([*losing, *more], later).keys() == {("high_year", "call")}
 
 
 def test_the_record_says_when_it_is_too_thin() -> None:

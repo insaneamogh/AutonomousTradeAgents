@@ -78,6 +78,7 @@ async def sync_user_orders_and_positions(
         await _detect_external_closes(
             session, uid, client, user_id=user_id, market=market, source=broker
         )
+        await _settle_unexplained_options(session, uid, client, market=market)
         await session.commit()
 
 
@@ -793,6 +794,50 @@ def _lifecycle_event_for(
         if activity.symbol == occ and activity.activity_type in _LIFECYCLE_CLOSE_REASON:
             return activity
     return None
+
+
+_options_asked: set[uuid.UUID] = set()
+"""Decisions already looked up by this process, so an unexplained one is asked
+about once and not on every tick."""
+
+
+async def _settle_unexplained_options(
+    session: AsyncSession, uid: uuid.UUID, broker: BrokerInterface, *, market: str = "US"
+) -> None:
+    """Correct old options recorded as sold outside the app.
+
+    Before lifecycle activities were read, an option that expired was stored as
+    an external sale with no result. Five total losses, $5,103, were missing from
+    every record and grade for that reason.
+    """
+    from engine.db.models import AgentDecision
+
+    rows = (await session.execute(
+        select(AgentDecision).where(
+            AgentDecision.user_id == uid, AgentDecision.close_reason == "external_broker",
+            AgentDecision.closed_at.is_not(None), AgentDecision.fill_qty > 0,
+        )
+    )).scalars().all()
+    rows = [d for d in rows
+            if _is_option_decision(d) and d.id not in _options_asked and market_of(d.symbol) == market]
+    if not rows:
+        return
+    activities = await _option_lifecycle_activities(broker, rows)
+    if not activities:
+        return
+    for d in rows:
+        _options_asked.add(d.id)
+        proposal = d.proposal or {}
+        occ = str(proposal.get("occSymbol") or proposal.get("occ_symbol") or "").upper()
+        event = _lifecycle_event_for(activities, occ)
+        if event is None:
+            continue
+        d.close_reason = _LIFECYCLE_CLOSE_REASON[event.activity_type]
+        if event.activity_type == "OPEXP" and d.realized_pnl is None and d.fill_avg_price is not None:
+            multiplier = int(proposal.get("multiplier", 1) or 1)
+            d.realized_pnl = -(d.fill_avg_price * int(d.fill_qty) * multiplier).quantize(Decimal("0.01"))
+        logger.warning("order_sync: corrected %s to %s, result %s", occ, d.close_reason, d.realized_pnl)
+    await session.flush()
 
 
 async def _close_from_lifecycle(
