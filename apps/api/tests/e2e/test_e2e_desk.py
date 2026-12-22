@@ -139,7 +139,7 @@ async def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             await fleet_tick(monkeypatch)
         return result, model
 
-    w.run = run
+    w.run, w.features = run, features
     await fleet_tick(monkeypatch)
     return w
 
@@ -185,6 +185,30 @@ async def test_a_new_high_is_bought_unattended_and_sold_on_its_own_rule(world, o
     async with api_client() as api:
         latest = (await api.get("/api/v1/agent/desk")).json()["latest"]
     assert latest["exits"][0]["symbol"] == "AAPL"
+
+
+async def test_the_scheduler_itself_can_run_the_desk(world, outbox, monkeypatch) -> None:
+    """2026-12-22: every other test called run_desk directly, so the first live run
+    failed on an argument only the scheduler passes."""
+    import contextlib
+
+    from app.services.council import scheduler
+    from trading_agents import llm
+
+    @contextlib.asynccontextmanager
+    async def account(*_a: Any, **_k: Any):
+        yield world.features, None
+
+    alerts: list[Any] = []
+    monkeypatch.setattr("app.services.notifications.ops_alerts.raise_ops_alert", lambda *a, **k: alerts.append((a, k)))
+    monkeypatch.setattr(scheduler, "council_account", account)
+    model = Model(take("shares"))
+    monkeypatch.setattr(llm, "LLM", lambda *_a, **_k: model)
+    world.bars = {"SPY": history(UP), "AAPL": new_high()}
+    world.sim.set_price("AAPL", world.bars["AAPL"][-1].close)
+    await scheduler.CouncilScheduler()._run_desk_accounts()
+    assert alerts == [] and len(model.prompts) == 1
+    assert [d.symbol for d in await decisions()] == ["AAPL"]
 
 
 async def test_the_agent_can_end_a_trade_and_a_timed_trade_ends_itself(world, outbox, monkeypatch) -> None:

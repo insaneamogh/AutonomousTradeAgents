@@ -355,6 +355,14 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-22 — fix(desk): the first live run crashed before asking the model
+
+- At 14:40 UTC the first real desk run raised `TypeError: SweepTally.__init__() missing
+  'capped_breakdown'`. Only the scheduler passes `on_tally`, and every test called `run_desk`
+  without it, so 35 green tests never built that object. No pick or SPY order was made.
+- Added a scenario that runs `CouncilScheduler._run_desk_accounts`. VERIFIED it fails without the fix.
+- The eight closes at 14:31 to 14:36 UTC were the older position manager's time stops, not the model.
+
 ### 2026-12-22 — feat(desk): drop bounces, stop pausing shares, judge stops at the close
 
 - Owner approved the three fixes from the whole-desk backtest. Median a year goes from +13.4% to

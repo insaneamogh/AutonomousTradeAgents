@@ -326,7 +326,7 @@ async def run_desk(
             offered.append((o, forms))
     if on_tally is not None:
         on_tally(SweepTally(watchlist_size=len(bars), cleared_math=len({o.symbol for o in found}),
-                            admitted_to_llm=len(offered), generated_at=now))
+                            admitted_to_llm=len(offered), capped_breakdown={}, generated_at=now))
     run |= {"scanned": len(bars), "found": sum(o.rules.offered for o in found), "offered": len(offered)}
 
     # Code looks every few minutes. The model is asked only about something it has not
