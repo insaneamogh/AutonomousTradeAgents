@@ -62,10 +62,13 @@ def quant_hold_reason(state: CouncilState) -> str | None:
     context = state.get("context") or {}
     if state.get("instrument_preference") == "option" or state.get("instrument") == "option":
         return "Options are unsupported in this council mode."
-    if market_of(state["symbol"]) != "US":
-        return "This council mode supports Alpaca US equities."
-    if context.get("feature_source") != "alpaca":
-        return "Alpaca market features are unavailable."
+    indian = market_of(state["symbol"]) == "IN"
+    if indian and (context.get("execution_account") or {}).get("is_paper") is not True:
+        return "Indian equities run unattended on a paper account only."
+    if context.get("feature_source") not in (
+        ("kite", "groww", "indmoney") if indian else ("alpaca",)
+    ):
+        return "Verified market features are unavailable."
     if context.get("portfolio_equity_source") != "account":
         return "Broker account equity is unavailable."
     paused_until = (context.get("strategy_pauses") or {}).get(state.get("selected_strategy"))
@@ -75,11 +78,13 @@ def quant_hold_reason(state: CouncilState) -> str | None:
         from datetime import date
         from zoneinfo import ZoneInfo
 
-        from engine.features.market_calendar import is_us_trading_day
+        from engine.features.market_calendar import is_in_trading_day, is_us_trading_day
 
-        today = datetime.now(UTC).astimezone(ZoneInfo("America/New_York")).date()
+        zone = "Asia/Kolkata" if indian else "America/New_York"
+        is_session = is_in_trading_day if indian else is_us_trading_day
+        today = datetime.now(UTC).astimezone(ZoneInfo(zone)).date()
         previous = today - timedelta(days=1)
-        while not is_us_trading_day(previous):
+        while not is_session(previous):
             previous -= timedelta(days=1)
         try:
             as_of = date.fromisoformat(context.get("price_day") or "")

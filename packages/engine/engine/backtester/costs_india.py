@@ -1,4 +1,7 @@
-"""Indian transaction costs for a Zerodha round trip (docs/PLAN_ZERODHA.md Z3).
+"""Indian transaction costs for a round trip (docs/PLAN_ZERODHA.md Z3).
+
+The statutory rates are the same at every broker; brokerage and the DP charge
+are per broker (see BROKERAGE below). The table that follows is Zerodha's.
 
 Rates as published on zerodha.com/charges, read 2026-09-25 (the page shows
 no effective date, so re-check before trusting a number here):
@@ -47,6 +50,32 @@ DP_CHARGE_PER_SCRIP_SELL = 15.34
 
 
 @dataclass(frozen=True)
+class _EquityBrokerage:
+    rate: float
+    cap: float
+    floor: float
+    dp: float
+    """Charged once on a delivery sell, GST included."""
+
+
+# Delivery and intraday brokerage per executed order, read 2026-12-22.
+EQUITY_BROKERAGE: dict[str, _EquityBrokerage] = {
+    # https://groww.in/pricing/stocks: "Rs 20 / 0.1% per executed order
+    # whichever is lower, minimum Rs 5"; DP Rs 16.5 + depository Rs 3.5, + GST.
+    "groww": _EquityBrokerage(rate=0.001, cap=20.0, floor=5.0, dp=20.0 * (1 + GST)),
+    # https://api-docs.indstocks.com/faq/ and /margin_calculation/: flat
+    # Rs 10 per order for API users (the app's own page,
+    # https://www.indmoney.com/pricing, lists 0.1% or Rs 20, min Rs 2).
+    # DP Rs 18.5 + GST from that pricing page.
+    "indmoney": _EquityBrokerage(rate=1.0, cap=10.0, floor=10.0, dp=18.5 * (1 + GST)),
+}
+
+
+def _equity_brokerage(terms: _EquityBrokerage, *values: float) -> float:
+    return sum(max(terms.floor, min(terms.rate * v, terms.cap)) for v in values if v > 0)
+
+
+@dataclass(frozen=True)
 class IndiaCosts:
     brokerage: float
     stt: float
@@ -68,6 +97,7 @@ def round_trip(
     buy_value: float,
     sell_value: float,
     exercised_intrinsic_value: float = 0.0,
+    broker: str = "zerodha",
 ) -> IndiaCosts:
     """Costs of one buy and one sell (one executed order each side).
 
@@ -76,18 +106,28 @@ def round_trip(
     sale. Pass sell_value=0 in that case.
     """
     turnover = buy_value + sell_value
+    terms = EQUITY_BROKERAGE.get(broker)
+    if terms is None and broker != "zerodha":
+        raise ValueError(f"no published charges for broker {broker!r}")
+    if terms is not None and segment == "options":
+        raise ValueError(f"{broker} options are not supported")
     if segment == "equity_delivery":
         brokerage = 0.0
         stt = STT_DELIVERY * turnover
         exchange = NSE_TXN_EQUITY * turnover
         stamp = STAMP_DELIVERY_BUY * buy_value
         dp = DP_CHARGE_PER_SCRIP_SELL if sell_value > 0 else 0.0
+        if terms is not None:
+            brokerage = _equity_brokerage(terms, buy_value, sell_value)
+            dp = terms.dp if sell_value > 0 else 0.0
     elif segment == "equity_intraday":
         brokerage = sum(
             min(BROKERAGE_INTRADAY_RATE * v, BROKERAGE_INTRADAY_CAP)
             for v in (buy_value, sell_value) if v > 0
         )
         stt = STT_INTRADAY_SELL * sell_value
+        if terms is not None:
+            brokerage = _equity_brokerage(terms, buy_value, sell_value)
         exchange = NSE_TXN_EQUITY * turnover
         stamp = STAMP_INTRADAY_BUY * buy_value
         dp = 0.0

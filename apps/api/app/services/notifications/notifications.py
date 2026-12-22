@@ -26,6 +26,7 @@ from app.services.notifications.notification_store import (
     NotificationStore,
     get_notification_store,
 )
+from engine.risk.markets import INDIA_BROKERS
 
 logger = logging.getLogger("api.notifications")
 
@@ -205,7 +206,7 @@ async def send_zerodha_reconnect_notification(
 
     rows = await bs.list_connections(user_id)
     conn = next(
-        (r for r in rows if r.broker == "zerodha" and r.status == "active"), None
+        (r for r in rows if r.broker in INDIA_BROKERS and r.status == "active"), None
     )
     if conn is None:
         logger.debug("zerodha-reconnect: user=%s has no active zerodha — skip", user_id)
@@ -228,11 +229,13 @@ async def send_zerodha_reconnect_notification(
         return 0
 
     # Lock-screen-safe: no account numbers, no tokens.
+    name = {"groww": "Groww", "indmoney": "INDmoney"}.get(conn.broker, "Zerodha")
+    session = "Kite tokens expire" if name == "Zerodha" else f"{name} sessions expire"
     msgs = [
         PushMessage(
             to=d.expo_push_token,
-            title="Zerodha: reconnect before market open",
-            body="Kite tokens expire daily — log in again to trade today. Tap to open Settings.",
+            title=f"{name}: reconnect before market open",
+            body=f"{session} daily — log in again to trade today. Tap to open Settings.",
             data={"kind": "zerodha_reconnect"},
         )
         for d in devices
@@ -267,7 +270,10 @@ async def send_zerodha_reconnect_reminders(
     from app.services.broker.broker_store import get_broker_store
 
     store = broker_store or get_broker_store()
-    conns = await store.list_active_connections_by_broker("zerodha")
+    conns = [
+        c for broker in INDIA_BROKERS
+        for c in await store.list_active_connections_by_broker(broker)
+    ]
     user_ids = sorted({c.user_id for c in conns})
     if only_user_id is not None:
         user_ids = [u for u in user_ids if u == only_user_id]

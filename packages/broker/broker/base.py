@@ -1,7 +1,8 @@
 """The broker interface — every broker implementation must satisfy this.
 
 Implementations: ``broker.alpaca.AlpacaBroker`` (US, paper + live) and
-``broker.zerodha.ZerodhaBroker`` (India, live only — Kite has no paper env).
+``broker.zerodha.ZerodhaBroker``, ``broker.groww.GrowwBroker`` and
+``broker.indmoney.IndmoneyBroker`` (India, live only: none has a paper env).
 Next: IBKR.
 
 Architecture rule: nothing in the agent council (`apps/agents`) calls this

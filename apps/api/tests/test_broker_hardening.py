@@ -183,7 +183,7 @@ def test_catalog_lists_four_and_reports_missing_names_only(
     ]
     assert items["zerodha"]["status"] == "needs_server_config"
     assert items["zerodha"]["missingConfig"] == ["KITE_API_SECRET"]
-    assert items["groww"]["status"] == items["indmoney"]["status"] == "planned"
+    assert items["groww"]["status"] == items["indmoney"]["status"] == "available"
     assert "kitekeyvalue" not in r.text
 
     monkeypatch.setenv("KITE_API_SECRET", "s")

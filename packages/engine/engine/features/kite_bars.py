@@ -1,4 +1,7 @@
-"""Daily bars and instrument facts for Indian symbols, from Kite Connect.
+"""Daily bars and instrument facts for Indian symbols, from the user's Indian
+broker: Kite, or Groww / INDmoney through the same two client methods
+(``instruments``, ``historical_daily``). ``source_for`` says which one served a
+symbol, and that is what a decision records as ``feature_source``.
 
 docs/PLAN_ZERODHA.md Z2. Every bar the council saw came from Alpaca, which
 has no NSE data, so an NSE symbol could not be analysed at all.
@@ -45,6 +48,11 @@ class KiteDailyBarsProvider:
         self._client_factory = client_factory
         self._instruments: dict[str, tuple[date, dict[str, dict[str, Any]]]] = {}
         self._bars: dict[tuple[str, date, int], list[DailyBar]] = {}
+        self._sources: dict[str, str] = {}
+
+    def source_for(self, symbol: str) -> str:
+        """The broker whose candles ``symbol`` was last read from."""
+        return self._sources.get(symbol.upper(), self.name)
 
     async def instrument(self, symbol: str) -> dict[str, Any] | None:
         """The dump row for ``EXCHANGE:TRADINGSYMBOL`` (a bare symbol means
@@ -74,10 +82,13 @@ class KiteDailyBarsProvider:
             return []
         end = datetime.now(UTC)
         start = end - timedelta(days=lookback_days)
+        token = inst["instrument_token"]  # an int at Kite, a scrip code elsewhere
         async with self._client_factory() as client:
             candles = await client.historical_daily(
-                int(inst["instrument_token"]), start=start, end=end
+                int(token) if str(token).isdigit() else token, start=start, end=end
             )
+            broker = getattr(client, "name", "zerodha")
+        self._sources[symbol.upper()] = self.name if broker == "zerodha" else broker
         bars = [
             DailyBar(
                 day=ts.astimezone(_IST).date(), open=o, high=h, low=lo, close=c, volume=v
@@ -110,6 +121,9 @@ class MarketRoutedBarsProvider:
                 return []
             return await self.india.daily_bars(symbol, lookback_days=lookback_days)
         return await self.us.daily_bars(symbol, lookback_days=lookback_days)
+
+    def source_for(self, symbol: str) -> str:
+        return self.india.source_for(symbol) if self.india else "kite"
 
     async def prefetch_daily_bars(self, symbols: list[str], **kwargs: Any) -> Any:
         """Batch-prefetch the US symbols only (Kite has no batch endpoint;

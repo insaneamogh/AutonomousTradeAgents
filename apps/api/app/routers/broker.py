@@ -36,7 +36,9 @@ from app.middleware.auth import AuthedUser, get_current_user, require_real_auth
 from app.schemas.broker import (
     BrokerCatalogItem,
     BrokerConnectionResponse,
+    BrokerCredentialField,
     CallbackRequest,
+    CredentialsConnectRequest,
     CallbackResponse,
     SetAutoApproveConsentRequest,
     SetConsentRequest,
@@ -49,7 +51,7 @@ from app.schemas.broker import (
 
 # Module import (not from-import) so tests can monkeypatch
 # ``alpaca_oauth.exchange_code_for_tokens`` and have the router see it.
-from app.services.broker import alpaca_oauth, broker_use, zerodha_connect
+from app.services.broker import alpaca_oauth, broker_use, india_connect, zerodha_connect
 from app.services.broker.alpaca_oauth import TokenExchangeError
 from app.services.broker.broker_store import (
     BrokerConnectionRecord,
@@ -432,6 +434,7 @@ def _require_zerodha_configured() -> None:
 async def start_zerodha_connect(
     user: AuthedUser = Depends(require_real_auth),
     pending: PendingOAuthCache = Depends(get_pending_oauth_cache),
+    store: BrokerStore = Depends(get_broker_store),
 ) -> StartZerodhaResponse:
     """Return the Kite login URL. The user logs in at kite.zerodha.com;
     Zerodha redirects to the app's REGISTERED redirect URL (set it to this
@@ -440,6 +443,7 @@ async def start_zerodha_connect(
     """
     _require_crypto()
     _require_zerodha_configured()
+    await _refuse_second_india_broker(store, user.id, "zerodha")
 
     built = zerodha_connect.build_login_url()
     pending.put(
@@ -493,6 +497,8 @@ async def _complete_zerodha_connect(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="state mismatch",
         )
+
+    await _refuse_second_india_broker(store, stash.user_id, "zerodha")
 
     try:
         session = await zerodha_connect.exchange_request_token(
@@ -592,6 +598,57 @@ async def zerodha_browser_redirect(
         note="Kite access tokens expire daily around 06:00 IST — "
         "you'll repeat this login each trading day.",
     )
+
+
+# ─────────────────────────────────────────────────────────────────────
+# Groww / INDmoney: pasted credentials
+# ─────────────────────────────────────────────────────────────────────
+
+
+async def _refuse_second_india_broker(store: BrokerStore, user_id: str, broker: str) -> None:
+    other = await india_connect.other_india_connection(store, user_id, broker)
+    if other is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=india_connect.second_broker_message(other.broker, broker),
+        )
+
+
+@router.post(
+    "/connect/{broker_id}/credentials",
+    response_model=CallbackResponse,
+    response_model_by_alias=True,
+)
+async def connect_with_credentials(
+    broker_id: str,
+    body: CredentialsConnectRequest,
+    user: AuthedUser = Depends(require_real_auth),
+    store: BrokerStore = Depends(get_broker_store),
+) -> CallbackResponse:
+    """Connect Groww or INDmoney. The credentials are checked with read-only
+    calls; only the day's access token is kept, encrypted. The connection is
+    live (neither broker has a sandbox) with live-trading consent off."""
+    _require_crypto()
+    if broker_id not in india_connect.CREDENTIAL_FIELDS:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="unknown broker")
+    await _refuse_second_india_broker(store, user.id, broker_id)
+    try:
+        session = await india_connect.open_session(
+            broker_id, {k: v.get_secret_value() for k, v in body.credentials.items()}
+        )
+    except india_connect.ConnectError as exc:
+        raise HTTPException(exc.status_code, detail=str(exc)) from None
+    rec = await store.upsert_connection(
+        user_id=user.id,
+        broker=broker_id,
+        is_paper=False,
+        account_number=session.account_number,
+        encrypted_access_token=encrypt_for_storage(session.access_token),
+        encrypted_refresh_token=None,
+        access_token_expires_at=session.expires_at,
+    )
+    logger.info("broker: connected %s for user=%s", broker_id, user.id)
+    return CallbackResponse(connection=_to_response(rec))
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -775,6 +832,8 @@ async def broker_catalog(
             auth=e.auth, status=e.status, supports_paper=e.supports_paper,
             supports_options=e.supports_options, note=e.note,
             missing_config=list(e.missing_config),
+            connect_path=e.connect_path,
+            fields=[BrokerCredentialField.model_validate(f) for f in e.fields],
         )
         for e in build_catalog()
     ]

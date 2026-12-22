@@ -356,3 +356,19 @@ def test_event_review_tag():
     from trading_agents.cost_ledger import infer_role_from_system_prompt
 
     assert infer_role_from_system_prompt(quant._VETO_PROMPT) == "event_veto"
+
+
+def test_indian_equities_run_unattended_on_paper_only() -> None:
+    features = {**_features(), "feature_source": "groww"}
+    account = {"connection_id": "c", "broker": "groww", "account_number": "1"}
+    day = datetime.now(UTC).astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()
+
+    def hold(**change) -> str | None:
+        context = {**features, "price_day": day, "execution_account": {**account, "is_paper": True}, **change}
+        return quant.quant_hold_reason({"symbol": "NSE:RELIANCE", "context": context})
+
+    assert hold() is None
+    assert "paper account only" in hold(execution_account={**account, "is_paper": False})
+    assert "paper account only" in hold(execution_account=None)
+    assert "features" in hold(feature_source="alpaca")
+    assert "stale" in hold(price_day="2020-01-01")

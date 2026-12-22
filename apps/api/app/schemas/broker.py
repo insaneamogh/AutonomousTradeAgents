@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from app.services.notifications.notification_store import Platform
 
@@ -171,6 +171,21 @@ class VerifyConnectionResponse(_Base):
     error: str | None = None
 
 
+class CredentialsConnectRequest(_Base):
+    """``{"credentials": {<field name>: <value>}}``, the field names being
+    the catalog entry's ``fields``."""
+
+    credentials: dict[str, SecretStr]
+
+
+class BrokerCredentialField(_Base):
+    name: str
+    label: str
+    secret: bool
+    required: bool
+    help_url: str
+
+
 class BrokerCatalogItem(_Base):
     id: str
     name: str
@@ -182,3 +197,7 @@ class BrokerCatalogItem(_Base):
     supports_options: bool
     note: str
     missing_config: list[str]
+    connect_path: str | None = None
+    """Where to POST to connect. With ``fields``, send ``credentials``;
+    without, it is a redirect flow that returns a login URL."""
+    fields: list[BrokerCredentialField] = Field(default_factory=list)

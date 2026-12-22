@@ -42,7 +42,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import desc, func, select
 
-from engine.risk.markets import BROKER_FOR_MARKET, MARKET_FOR_BROKER, market_of
+from engine.risk.markets import MARKET_FOR_BROKER, market_of
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -164,7 +164,7 @@ async def build_daily_report(
     start, end = _day_bounds(day, market)
     # This market's broker book only; another real broker's snapshot is
     # the other currency (a dev "mock" snapshot still counts).
-    others = [b for b in MARKET_FOR_BROKER if b != BROKER_FOR_MARKET[market]]
+    others = [b for b, m in MARKET_FOR_BROKER.items() if m != market]
     async with session_factory() as session:
         snap = (
             await session.execute(

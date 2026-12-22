@@ -36,6 +36,7 @@ from app.schemas.approvals import (
     DecisionResponse,
 )
 from app.services.broker.broker_store import BrokerConnectionRecord
+from broker.india import india_paper_enabled
 from engine.db import async_session_factory
 from engine.db.models import AgentDecision, PositionsSnapshot, User
 
@@ -73,6 +74,12 @@ async def _active_connection(uid: uuid.UUID | None, broker: str) -> BrokerConnec
     return conn
 
 
+def _is_paper(conn: BrokerConnectionRecord) -> bool:
+    """An Indian connection is stored live; INDIA_PAPER turns it (and so its
+    snapshots) into the paper book."""
+    return conn.is_paper or (conn.broker != "alpaca" and india_paper_enabled())
+
+
 def _snapshot_filters(
     uid: uuid.UUID, conn: BrokerConnectionRecord
 ) -> tuple[ColumnElement[bool], ...]:
@@ -82,7 +89,7 @@ def _snapshot_filters(
         PositionsSnapshot.user_id == uid,
         PositionsSnapshot.source == conn.broker,
         PositionsSnapshot.raw["connection_id"].astext == str(conn.id),
-        PositionsSnapshot.raw["is_paper"].astext == ("true" if conn.is_paper else "false"),
+        PositionsSnapshot.raw["is_paper"].astext == ("true" if _is_paper(conn) else "false"),
     )
 
 
@@ -114,7 +121,8 @@ class PostgresStore:
     ) -> AccountResponse:
         """Most recent observation from the active connection, if any."""
         uid = DEFAULT_USER_ID if user_id is None else to_uuid(user_id)
-        label = {"alpaca": "Alpaca", "zerodha": "Zerodha"}[broker]
+        label = {"alpaca": "Alpaca", "zerodha": "Zerodha", "groww": "Groww",
+                 "indmoney": "INDmoney"}[broker]
         conn = await _active_connection(uid, broker)
         row = None
         if uid is not None and conn is not None:
@@ -139,8 +147,8 @@ class PostgresStore:
             captured_at=row.captured_at if row else None,
             connection_id=str(conn.id) if conn else None,
             broker_name=label,
-            is_paper=conn.is_paper if conn else broker == "alpaca",
-            currency="INR" if broker == "zerodha" else "USD",
+            is_paper=_is_paper(conn) if conn else broker == "alpaca",
+            currency="USD" if broker == "alpaca" else "INR",
         )
 
     async def get_account_history(

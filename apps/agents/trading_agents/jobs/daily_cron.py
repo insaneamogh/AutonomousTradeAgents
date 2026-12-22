@@ -383,6 +383,14 @@ def _equity_resolver(user_id: str):
         from engine.db.models import PositionsSnapshot
         from engine.db.session import async_session_factory
 
+        if source:
+            try:
+                from app.services.broker.broker_use import resolve_broker
+            except ImportError:  # standalone CLI without the API package
+                pass
+            else:
+                # "zerodha" for NSE means whichever Indian broker is connected.
+                source = await resolve_broker(user_id, source)
         factory = async_session_factory()
         async with factory() as session:
             stmt = (

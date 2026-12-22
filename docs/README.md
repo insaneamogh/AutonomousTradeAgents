@@ -1,6 +1,6 @@
 # Operating Morrow
 
-Start with the [Alpaca paper setup](MORROW.md) for current model routing, account checks, budgets and evaluation. See [trading modes](TRADING_MODE.md) for order routing and [options rules](OPTIONS_PLAYBOOK.md) for the option-specific checks.
+Start with the [Alpaca paper setup](MORROW.md) for current model routing, account checks, budgets and evaluation. See [trading modes](TRADING_MODE.md) for order routing and [options rules](OPTIONS_PLAYBOOK.md) for the option-specific checks. For Zerodha, Groww and INDmoney see [Indian brokers](INDIA_BROKERS.md).
 
 The API resolves a feature provider before running a decision. Hosted runs, connected accounts and non-demo modes require market data. The local demo and CLI can use generated data. Keep provider and broker secrets on the server.
 

@@ -115,8 +115,10 @@ def test_trimming_does_not_rescue_an_injection_payload() -> None:
 
 
 def test_symbol_matches_the_watchlist_rule() -> None:
-    """One pattern, two entry points — they must not drift apart."""
-    from app.schemas.agent import SYMBOL_PATTERN
+    """One US pattern, two entry points — they must not drift apart. The one
+    deliberate difference: a manual run also takes an NSE/BSE cash symbol."""
+    from app.schemas.agent import RUN_SYMBOL_PATTERN, SYMBOL_PATTERN
     from app.services.watchlist.watchlist_store import SYMBOL_RE
 
     assert SYMBOL_RE.pattern == SYMBOL_PATTERN
+    assert RUN_SYMBOL_PATTERN.startswith(f"{SYMBOL_PATTERN}|^(NSE|BSE):")

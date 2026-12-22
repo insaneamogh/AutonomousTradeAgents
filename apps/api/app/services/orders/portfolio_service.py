@@ -19,7 +19,7 @@ missing, network) must never 500 the endpoint — that broker's entry gets
 ``status: token_expired | unavailable`` + a human detail string while the
 other broker still reports.
 
-Currency discipline: alpaca → USD, zerodha → INR. No cross-broker sums.
+Currency discipline: alpaca → USD, Indian brokers → INR. No cross-broker sums.
 """
 
 from __future__ import annotations
@@ -35,12 +35,12 @@ from app.schemas.portfolio import (
 )
 from app.services.broker.broker_store import BrokerStore, get_broker_store
 from app.services.broker.broker_use import BrokerUnavailableError, with_broker_client
-from engine.risk.markets import market_of
+from engine.risk.markets import MARKET_FOR_BROKER, market_of
 
 logger = logging.getLogger("api.portfolio")
 
-_CURRENCY_BY_BROKER = {"alpaca": "USD", "zerodha": "INR"}
-_MARKET_BY_BROKER = {"alpaca": "US", "zerodha": "IN"}
+_CURRENCY_BY_BROKER = {"alpaca": "USD", "zerodha": "INR", "groww": "INR", "indmoney": "INR"}
+_MARKET_BY_BROKER = MARKET_FOR_BROKER
 
 
 async def build_portfolio_summary(

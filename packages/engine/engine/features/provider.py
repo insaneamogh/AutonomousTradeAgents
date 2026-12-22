@@ -86,7 +86,7 @@ from engine.features.news import (
 from engine.features.patterns import PatternBlock, detect_patterns
 from engine.features.quant import QuantFeatures, compute_quant
 from engine.features.technicals import DailyBar, InsufficientBarsError, compute_technicals
-from engine.risk.markets import BROKER_FOR_MARKET, market_of
+from engine.risk.markets import BROKER_FOR_MARKET, market_for_broker, market_of
 
 logger = logging.getLogger("engine.features.provider")
 
@@ -333,7 +333,12 @@ class RealFeatureProvider:
         equity: float | None = None
         if self.equity_resolver is not None:
             try:
-                equity = await _resolve_equity(self.equity_resolver, BROKER_FOR_MARKET[market])
+                # The connected account's own broker when it trades this
+                # market (groww and indmoney book under their own names).
+                book = (self.execution_account or {}).get("broker")
+                if not book or market_for_broker(book) != market:
+                    book = BROKER_FOR_MARKET[market]
+                equity = await _resolve_equity(self.equity_resolver, book)
             except Exception:
                 logger.exception("features: equity resolver failed — using fallback")
         equity_source = "fixture" if equity is None else "account"
@@ -362,7 +367,9 @@ class RealFeatureProvider:
             "quant": quant.as_dict(),
             "patterns": patterns.as_dict(),
             "macro": macro,
-            "feature_source": "alpaca" if market == "US" else "kite",
+            # An NSE decision names the broker whose candles it read.
+            "feature_source": "alpaca" if market == "US" else getattr(
+                self.bars, "source_for", lambda _symbol: "kite")(sym),
             **extras,
         }
 

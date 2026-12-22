@@ -697,8 +697,10 @@ class CouncilScheduler:
 
         factory = _kite_session(_cron_user())
         try:
-            async with factory():
-                pass
+            async with factory() as client:
+                # Option chains and India VIX: only Zerodha has them here.
+                if getattr(client, "name", "zerodha") != "zerodha":
+                    raise LookupError("the connected Indian broker has no option chains")
         except Exception as exc:
             logger.info("NSE IV snapshot skipped: no usable Kite session (%s)", type(exc).__name__)
             self.last_in_iv_snapshot_result = "skipped_no_kite_session"

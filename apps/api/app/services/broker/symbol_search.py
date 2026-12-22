@@ -141,8 +141,12 @@ async def assert_tradable(symbol: str) -> None:
     """
     from fastapi import HTTPException
 
+    from engine.risk.markets import market_of
+
     creds = _keys()
-    if creds is None:
+    # Alpaca cannot vouch for an NSE/BSE symbol; the Indian broker's
+    # instruments file refuses an unknown one when its bars are read.
+    if creds is None or market_of(symbol) == "IN":
         return
 
     from broker.alpaca import lookup_asset

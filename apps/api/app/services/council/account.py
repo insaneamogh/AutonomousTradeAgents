@@ -9,6 +9,7 @@ from os import environ
 from app.services.broker.broker_use import (
     BrokerUnavailableError,
     get_active_broker_connection,
+    resolve_broker,
     with_broker_client,
 )
 from app.services.platform.trading_mode import trading_mode
@@ -24,6 +25,8 @@ async def council_account(
     expected_connection_id: str | None = None,
 ):
     """Use one connection for equity, broker identity, and OAuth market data."""
+    # "zerodha" from broker_for_symbol means whichever Indian broker is connected.
+    broker = await resolve_broker(user_id, broker)
     is_paper = trading_mode() == "paper" if broker == "alpaca" else None
     conn = await get_active_broker_connection(user_id, broker=broker, is_paper=is_paper)
     if conn is None:

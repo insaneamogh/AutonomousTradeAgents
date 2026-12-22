@@ -45,6 +45,7 @@ from app.schemas.approvals import ApprovalProposalDto
 from app.schemas.orders import ExecuteResponse
 from app.services.broker.broker_use import (
     BrokerUnavailableError,
+    resolve_broker,
     with_broker_client,
 )
 from app.services.council.store import Store, get_store
@@ -146,7 +147,7 @@ async def execute_proposal(
     row = await load_decision_risk_row(proposal_id=proposal_id, user_id=user_id)
     account = execution_account(
         row.reasoning if row is not None else {},
-        broker=broker_for_symbol(proposal.symbol),
+        broker=await resolve_broker(user_id, broker_for_symbol(proposal.symbol)),
     )
     if account is None:
         # No connected account sized this proposal: there is nothing to

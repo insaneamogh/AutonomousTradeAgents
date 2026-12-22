@@ -1,4 +1,9 @@
-"""India paper trading: a persisted book traded against Kite's real quotes.
+"""India paper trading: a persisted book traded against the connected
+broker's real quotes (Zerodha, Groww or INDmoney; docs/INDIA_BROKERS.md).
+
+Written for Kite, so the notes below name it; the same holds for the others.
+Their books are kept per broker, charge that broker's brokerage, and refuse
+what their live adapter refuses (F&O and IOC).
 
 docs/PLAN_ZERODHA.md Z3/Z4. Zerodha has no paper account, and the old
 in-memory paper engine (since deleted) was neither a broker nor durable:
@@ -47,6 +52,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
+from broker.india import UnsupportedOrder, cash_symbol, india_paper_enabled
 from broker.types import Order, OrderRequest, OrderStatus, Position, Side, TimeInForce
 from broker.zerodha import _is_kite_option, split_symbol
 
@@ -60,9 +66,10 @@ GTT_PAPER_PREFIX = "gtt:paper-"
 
 
 def zerodha_paper_enabled() -> bool:
-    """ZERODHA_PAPER=1: a Zerodha connection trades this paper book, never
-    Kite. Off by default; with it off, a Zerodha order is a real order."""
-    return os.environ.get("ZERODHA_PAPER", "").strip().lower() in ("1", "true", "yes", "on")
+    """INDIA_PAPER=1 (alias ZERODHA_PAPER=1): an Indian broker connection
+    trades this paper book, never the broker. Off by default; with it off,
+    an order is a real order."""
+    return india_paper_enabled()
 
 
 _DEFAULT_STARTING_CASH = 1_000_000.0
@@ -89,17 +96,18 @@ def _book(quote: dict[str, Any]) -> tuple[float | None, float | None, float | No
     return _best("buy"), _best("sell"), last
 
 
-def _charges(symbol: str, *, buying: bool, value: float) -> float:
+def _charges(symbol: str, *, buying: bool, value: float, broker: str = "zerodha") -> float:
     from engine.backtester.costs_india import round_trip
 
     exchange, tradingsymbol = split_symbol(symbol)
     segment = "options" if _is_kite_option(exchange, tradingsymbol) else "equity_delivery"
     buy, sell = (value, 0.0) if buying else (0.0, value)
-    return round_trip(segment, buy_value=buy, sell_value=sell).total
+    return round_trip(segment, buy_value=buy, sell_value=sell, broker=broker).total
 
 
 class KitePaperBroker:
-    """``BrokerInterface`` over the persisted paper book; Kite for prices."""
+    """``BrokerInterface`` over the persisted paper book; the connected
+    broker (``broker``) for prices."""
 
     name = "zerodha"
     supports_brackets = False
@@ -112,8 +120,13 @@ class KitePaperBroker:
         session_factory: Any,
         clock: Callable[[], datetime] | None = None,
         market_open: Callable[[datetime], bool] | None = None,
+        broker: str = "zerodha",
     ) -> None:
+        self.name = broker
         self._md = market_data
+        # Only a broker that can quote margin gets the executor's margin gate.
+        if hasattr(market_data, "order_margin"):
+            self.order_margin = market_data.order_margin
         self._uid = uuid.UUID(str(user_id))
         self._sf = session_factory
         self._clock = clock or (lambda: datetime.now(UTC))
@@ -133,9 +146,6 @@ class KitePaperBroker:
 
     async def historical_daily(self, instrument_token: int, *, start: datetime, end: datetime):
         return await self._md.historical_daily(instrument_token, start=start, end=end)
-
-    async def order_margin(self, request: OrderRequest) -> float:
-        return await self._md.order_margin(request)
 
     async def get_options_trading_level(self) -> int | None:
         return await self._md.get_options_trading_level()
@@ -219,6 +229,8 @@ class KitePaperBroker:
     async def place_order(self, request: OrderRequest) -> Order:
         from engine.db.models import PaperOrder
 
+        if self.name != "zerodha":
+            cash_symbol(request, broker=self.name)  # F&O, bracket, GTC, IOC
         if request.take_profit_price is not None or request.stop_loss_price is not None:
             raise ValueError("Zerodha has no bracket order; the exit is a GTT after the fill")
         if request.time_in_force not in (TimeInForce.DAY, TimeInForce.IOC):
@@ -246,7 +258,9 @@ class KitePaperBroker:
             )
             session.add(row)
             await session.flush()
-            await self._try_fill(session, row)
+            # A quote failure raises out of here, so nothing is committed:
+            # the order is refused, never filled at a stale price.
+            await self._try_fill(session, row, require_quote=True)
             await session.commit()
             return self._as_order(row)
 
@@ -328,7 +342,7 @@ class KitePaperBroker:
 
     # ── the simulation ───────────────────────────────────────────────
 
-    async def _try_fill(self, session: Any, row: Any) -> None:
+    async def _try_fill(self, session: Any, row: Any, *, require_quote: bool = False) -> None:
         now = self._clock()
         if row.order_type != "GTT_OCO" and self._session_over(row, now):
             row.status, row.canceled_at = "expired", now
@@ -340,6 +354,10 @@ class KitePaperBroker:
         buying = Side(row.side) in _BUYS
         px = (ask if buying else bid) or last
         if px is None or last is None:
+            if require_quote:
+                raise UnsupportedOrder(
+                    f"no live quote for {row.symbol}: order refused, not filled"
+                )
             return
 
         price: float | None = None
@@ -387,7 +405,7 @@ class KitePaperBroker:
         buying = Side(row.side) in _BUYS
         qty = int(row.qty)
         value = price * qty
-        charges = _charges(row.symbol, buying=buying, value=value)
+        charges = _charges(row.symbol, buying=buying, value=value, broker=self.name)
         acct = await self._account(session)
         pos = await session.get(PaperPosition, (self._uid, self.name, row.symbol))
         held = pos.qty if pos is not None else 0

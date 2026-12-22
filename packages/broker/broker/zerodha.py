@@ -368,6 +368,11 @@ class ZerodhaBroker(BrokerInterface):
         take form fields (``data``).
         """
         mutation = _is_order_mutation(method, path)
+        if mutation:
+            # India paper mode: the one rule that no order request leaves.
+            from broker.india import refuse_if_paper
+
+            refuse_if_paper("Zerodha")
         if mutation and method == "POST":
             await _await_order_slot(self._api_key)
         proxy = self._order_proxy if mutation and self._transport is None else None

@@ -10,7 +10,10 @@ from app.services.broker.broker_store import BrokerConnectionRecord
 
 logger = logging.getLogger("api.executor")
 
-_FEATURE_BROKERS = {"alpaca": "alpaca", "zerodha": "kite"}
+# The data source a decision must name for each broker's account. An Indian
+# account's analysis must come from that same broker's candles.
+_FEATURE_BROKERS = {"alpaca": "alpaca", "zerodha": "kite", "groww": "groww", "indmoney": "indmoney"}
+INDIA_FEATURE_SOURCES = tuple(v for k, v in _FEATURE_BROKERS.items() if k != "alpaca")
 _SOURCES_BY_MODE = {"quant": {"quant"}, "hybrid": {"quant", "model"}, "research": {"model"}}
 
 

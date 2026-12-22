@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import desc, select, text, update
 
-from app.services.broker.broker_use import with_broker_client
+from app.services.broker.broker_use import resolve_broker, with_broker_client
 from app.services.orders.executor import _build_risk_context
 from app.services.orders.order_store import (
     mark_order_submit_failed,
@@ -24,7 +24,7 @@ from app.services.orders.order_store import (
     persist_order_result,
     persist_unlinked_order_submit,
 )
-from app.services.orders.provenance import execution_account
+from app.services.orders.provenance import INDIA_FEATURE_SOURCES, execution_account
 from engine.options.exits import (
     RatchetOutcome,
     effective_stop_loss_pct,
@@ -1079,8 +1079,8 @@ async def _exit_reason(
         .where(AgentDecision.final_action == "SELL")
         .where(AgentDecision.reasoning["decision_source"].astext.in_(("quant", "model")))
         .where(AgentDecision.reasoning["council_mode"].astext.in_(("quant", "hybrid", "research")))
-        .where(AgentDecision.reasoning["feature_source"].astext == (
-            "kite" if market_of(decision.symbol) == "IN" else "alpaca"
+        .where(AgentDecision.reasoning["feature_source"].astext.in_(
+            INDIA_FEATURE_SOURCES if market_of(decision.symbol) == "IN" else ("alpaca",)
         ))
         .order_by(desc(AgentDecision.triggered_at))
         .limit(1)
@@ -1235,7 +1235,7 @@ async def _close_position(
     _occ_stored = stored_proposal.get("occSymbol") or stored_proposal.get("occ_symbol")
     wire_symbol = str(_occ_stored).upper() if _occ_stored else symbol
 
-    broker_name = broker_for_symbol(symbol)
+    broker_name = await resolve_broker(user_id, broker_for_symbol(symbol))
     reasoning = getattr(decision, "reasoning", None) or {}
     account = execution_account(reasoning, broker=broker_name)
     if paper_confirmation is not None:

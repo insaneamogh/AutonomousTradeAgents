@@ -58,6 +58,7 @@ from app.services.broker.crypto import (
     is_available as crypto_available,
 )
 from app.services.broker.env_bootstrap import ALPACA_ENV_SENTINEL
+from engine.risk.markets import BROKER_FOR_MARKET, INDIA_BROKERS
 
 # Lazy imports: ``broker.alpaca`` pulls in the ``alpaca-py`` SDK which is
 # declared in ``packages/broker/pyproject.toml`` but may not be
@@ -69,8 +70,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("api.broker_use")
 
-SUPPORTED_BROKERS = ("alpaca", "zerodha")
-DEFAULT_BROKER_PREFERENCE = "alpaca,zerodha"
+SUPPORTED_BROKERS = ("alpaca", *INDIA_BROKERS)
+DEFAULT_BROKER_PREFERENCE = "alpaca,zerodha,groww,indmoney"
 
 
 class BrokerUnavailableError(Exception):
@@ -82,6 +83,20 @@ class BrokerUnavailableError(Exception):
       - Broker SDK / config missing (router → 503).
       - Zerodha daily token expired (router → 412 with reconnect hint).
     """
+
+
+async def resolve_broker(
+    user_id: str, broker: str, *, store: BrokerStore | None = None
+) -> str:
+    """``broker``, except that "zerodha" (``broker_for_symbol``'s name for any
+    NSE/BSE symbol) becomes the user's connected Indian broker when that is
+    another one. Use it wherever the name is compared or stored."""
+    if broker != BROKER_FOR_MARKET["IN"]:
+        return broker
+    for name in (broker, *INDIA_BROKERS):
+        if await get_active_broker_connection(user_id, broker=name, store=store) is not None:
+            return name
+    return broker
 
 
 def _mask(token: str) -> str:
@@ -126,6 +141,9 @@ async def get_active_broker_connection(
     return None
 
 
+_LABELS = {"groww": "Groww", "indmoney": "INDmoney"}
+
+
 def _check_not_expired(conn: BrokerConnectionRecord) -> None:
     """Zerodha tokens die daily — fail fast with a reconnect hint."""
     if conn.access_token_expires_at is None:
@@ -140,6 +158,8 @@ def _check_not_expired(conn: BrokerConnectionRecord) -> None:
                 " — Kite tokens are flushed daily around 06:00 IST; "
                 "reconnect Zerodha to trade today."
                 if conn.broker == "zerodha"
+                else f" — reconnect {_LABELS[conn.broker]} to trade today."
+                if conn.broker in _LABELS
                 else " — reconnect the broker."
             )
         )
@@ -192,13 +212,37 @@ def _build_zerodha(access_token: str, conn: BrokerConnectionRecord) -> BrokerInt
     return ZerodhaBroker(api_key=kite_api_key, access_token=access_token)
 
 
+def _build_india_cash(access_token: str, conn: BrokerConnectionRecord) -> BrokerInterface:
+    """Groww / INDmoney. A real order additionally needs the live-trading
+    keys, checked inside the adapter so that no caller (an exit, a close)
+    can skip them."""
+    from broker.groww import GrowwBroker
+    from broker.india import IndiaBrokerError
+    from broker.indmoney import IndmoneyBroker
+
+    async def _live_keys() -> None:
+        from app.services.platform.trading_mode import live_trading_state
+
+        state = await live_trading_state()
+        if not (state.enabled and conn.live_trading_consent):
+            raise IndiaBrokerError(
+                f"live_trading_disabled: {conn.broker} is real money and the live "
+                "switch or this connection's consent is off"
+            )
+
+    from app.services.broker import india_connect
+
+    cls = {"groww": GrowwBroker, "indmoney": IndmoneyBroker}[conn.broker]
+    return cls(access_token, order_gate=_live_keys, transport=india_connect._transport)
+
+
 def _paper_zerodha_if_enabled(
     client: BrokerInterface, conn: BrokerConnectionRecord, user_id: str
 ) -> tuple[BrokerInterface, BrokerConnectionRecord]:
-    """ZERODHA_PAPER=1: the Zerodha connection trades the persisted paper
-    book (app.services.orders.kite_paper) against Kite's real quotes, and
-    the connection reads as paper, so no live-trading gate applies because
-    no order can reach Kite. Off: unchanged, a real Kite client."""
+    """INDIA_PAPER=1 (alias ZERODHA_PAPER): an Indian connection trades the
+    persisted paper book (app.services.orders.kite_paper) against that
+    broker's real quotes, and reads as paper, so no live-trading gate applies
+    because no order can reach the broker. Off: unchanged, a real client."""
     from app.services.orders.kite_paper import KitePaperBroker, zerodha_paper_enabled
 
     if not zerodha_paper_enabled():
@@ -209,7 +253,7 @@ def _paper_zerodha_if_enabled(
 
     return (
         KitePaperBroker(market_data=client, user_id=user_id,
-                        session_factory=async_session_factory()),
+                        session_factory=async_session_factory(), broker=conn.broker),
         replace(conn, is_paper=True),
     )
 
@@ -241,7 +285,10 @@ async def with_broker_client(
             "Run `uv sync` to install."
         )
 
-    filters = {"is_paper": is_paper} if is_paper is not None and broker != "zerodha" else {}
+    if broker is not None:
+        broker = await resolve_broker(user_id, broker, store=store)
+    india = broker in INDIA_BROKERS
+    filters = {"is_paper": is_paper} if is_paper is not None and not india else {}
     conn = await get_active_broker_connection(user_id, broker=broker, store=store, **filters)
     if conn is None:
         wanted = broker or "a broker"
@@ -266,6 +313,9 @@ async def with_broker_client(
         client = _build_alpaca(access_token, conn)
     elif conn.broker == "zerodha":
         client = _build_zerodha(access_token, conn)
+        client, conn = _paper_zerodha_if_enabled(client, conn, user_id)
+    elif conn.broker in INDIA_BROKERS:
+        client = _build_india_cash(access_token, conn)
         client, conn = _paper_zerodha_if_enabled(client, conn, user_id)
     else:
         raise BrokerUnavailableError(f"Unsupported broker '{conn.broker}'.")

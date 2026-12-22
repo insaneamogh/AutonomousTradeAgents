@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from app.services.broker import alpaca_oauth, zerodha_connect
+from app.services.broker.india_connect import CREDENTIAL_FIELDS, CredentialField
+from broker.india import india_paper_enabled
 
 AuthKind = Literal["oauth", "request_token", "api_key"]
 CatalogStatus = Literal["available", "needs_server_config", "planned"]
@@ -29,6 +31,8 @@ class BrokerCatalogEntry:
     supports_options: bool
     note: str
     missing_config: tuple[str, ...] = ()
+    connect_path: str | None = None
+    fields: tuple[CredentialField, ...] = ()
 
 
 # broker id -> (market, currency); used by the connection response too.
@@ -56,6 +60,7 @@ def build_catalog() -> list[BrokerCatalogEntry]:
     )
     zerodha_ok = zerodha_connect.is_configured()
     zerodha_missing = () if zerodha_ok else _unset("KITE_API_KEY", "KITE_API_SECRET")
+    india_paper = india_paper_enabled()
     return [
         BrokerCatalogEntry(
             id="alpaca", name="Alpaca", market="US", currency="USD",
@@ -64,31 +69,41 @@ def build_catalog() -> list[BrokerCatalogEntry]:
             supports_paper=True, supports_options=True,
             note="Connect your own Alpaca paper account. Live trading is disabled.",
             missing_config=alpaca_missing,
+            connect_path="/api/v1/broker/connect/alpaca/start",
         ),
         BrokerCatalogEntry(
             id="zerodha", name="Zerodha (Kite)", market="IN", currency="INR",
             auth="request_token",
             status="available" if zerodha_ok else "needs_server_config",
-            supports_paper=False, supports_options=True,
+            supports_paper=india_paper, supports_options=True,
             note=(
                 "Kite session expires daily around 06:00 IST; "
                 "API orders need a registered static IP"
             ),
             missing_config=zerodha_missing,
+            connect_path="/api/v1/broker/connect/zerodha/start",
         ),
         BrokerCatalogEntry(
             id="groww", name="Groww", market="IN", currency="INR",
-            auth="api_key", status="planned",
-            supports_paper=False, supports_options=False,
+            auth="api_key", status="available",
+            supports_paper=india_paper, supports_options=False,
             note=(
-                "Official Trade API exists; each user supplies their own API "
-                "key and approves it daily. Adapter not built."
+                "Cash equity only. Needs a Groww Trading API subscription; the "
+                "session expires daily around 06:00 IST; API orders need a "
+                "registered static IP"
             ),
+            connect_path="/api/v1/broker/connect/groww/credentials",
+            fields=CREDENTIAL_FIELDS["groww"],
         ),
         BrokerCatalogEntry(
             id="indmoney", name="INDmoney", market="IN", currency="INR",
-            auth="api_key", status="planned",
-            supports_paper=False, supports_options=False,
-            note="INDstocks API exists; per-user access token. Adapter not built.",
+            auth="api_key", status="available",
+            supports_paper=india_paper, supports_options=False,
+            note=(
+                "Cash equity only. The access token expires daily at 07:00 IST; "
+                "API orders need a registered static IP"
+            ),
+            connect_path="/api/v1/broker/connect/indmoney/credentials",
+            fields=CREDENTIAL_FIELDS["indmoney"],
         ),
     ]

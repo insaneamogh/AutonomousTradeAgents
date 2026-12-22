@@ -224,7 +224,13 @@ class PostgresRiskContextProvider:
                 raise AccountRiskSnapshotUnavailable
             return self._cold_boot_fallback()
 
-        from engine.risk.markets import MARKET_FOR_BROKER
+        from engine.risk.markets import MARKET_FOR_BROKER, market_for_broker
+
+        # The books in ``source``'s currency: an Indian user's may be under
+        # any of the Indian brokers, whichever name the caller routed by.
+        same_market = [
+            b for b, m in MARKET_FOR_BROKER.items() if source and m == market_for_broker(source)
+        ]
 
         async with self.session_factory() as session:
             # Newest snapshot of this broker's book
@@ -239,9 +245,11 @@ class PostgresRiskContextProvider:
                     PositionsSnapshot.raw["connection_id"].astext == connection_id
                 )
                 if source is not None:
-                    snap_stmt = snap_stmt.where(PositionsSnapshot.source == source)
+                    snap_stmt = snap_stmt.where(
+                        PositionsSnapshot.source.in_(same_market or [source])
+                    )
             elif source:
-                others = [b for b in MARKET_FOR_BROKER if b != source]
+                others = [b for b in MARKET_FOR_BROKER if b not in (same_market or [source])]
                 snap_stmt = snap_stmt.where(PositionsSnapshot.source.notin_(others))
             snapshot = (await session.execute(snap_stmt)).scalar_one_or_none()
 

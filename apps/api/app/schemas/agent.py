@@ -10,16 +10,18 @@ from app.schemas.approvals import ApprovalProposalDto
 from app.schemas.base import CamelCaseModel
 from app.services.watchlist.watchlist_store import SYMBOL_RE
 
-# Same shape the watchlist route already enforces — a US equity/ETF ticker
-# and nothing else. Reused verbatim so the two entry points can't drift.
+# The US ticker shape the watchlist route enforces, reused verbatim so the two
+# can't drift. A manual run also takes an NSE/BSE cash symbol, which the
+# watchlist does not. No spaces or newlines either way.
 SYMBOL_PATTERN = SYMBOL_RE.pattern
+RUN_SYMBOL_PATTERN = rf"{SYMBOL_PATTERN}|^(NSE|BSE):[A-Z0-9][A-Z0-9&.\-]{{0,19}}$"
 
 Symbol = Annotated[
     str,
     Field(
-        pattern=SYMBOL_PATTERN,
-        max_length=10,
-        description="US equity/ETF ticker, e.g. NVDA or BRK.B.",
+        pattern=RUN_SYMBOL_PATTERN,
+        max_length=24,
+        description="US equity/ETF ticker (NVDA, BRK.B) or NSE:/BSE: symbol.",
     ),
 ]
 

@@ -355,6 +355,18 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-22 — feat(brokers): Groww and INDmoney beside Zerodha
+
+- Cash equity adapters, connect flow, one India paper book priced from the
+  connected broker, and that broker's own daily bars for analysis.
+- Paper (`INDIA_PAPER=1`) refuses every real order request at one check. Live
+  needs all three keys; Groww and INDmoney check them in the adapter too.
+- Scheduled scans now accept NSE equities on a paper account only.
+- **Verified:** connect, analyse, approve, paper fill and close for both brokers
+  on mocked HTTP with documented payload shapes; no order endpoint called.
+- **Not verified:** any real Groww, INDmoney or Kite response. Whether their
+  candles are split-adjusted is not documented. See `docs/INDIA_BROKERS.md`.
+
 ### 2026-12-22 — trading path: why nothing traded, and what is now measured
 
 - **2026-12-21 opened nothing:** 178 evaluations, 118 spent on options this mode

@@ -1,4 +1,5 @@
-"""Broker abstraction package. Implemented: Alpaca + Zerodha (Kite Connect).
+"""Broker abstraction package. Implemented: Alpaca, and for India Zerodha
+(Kite Connect), Groww and INDmoney.
 
 Concrete broker implementations (``broker.alpaca``, ``broker.zerodha``) are
 NOT imported eagerly — callers must do ``from broker.alpaca import
