@@ -22,7 +22,13 @@ Mode = Literal["rising", "choppy", "falling"]
 YEAR = 252
 STORMY_VOL = 0.25
 MACRO_ETFS = ("TLT", "IEF", "GLD", "DBC", "EFA", "EEM", "VNQ")
-INDEX_ETFS = ("SPY", "QQQ")
+CASH_FUND = "SPY"
+"""Idle cash sits here (services/orders/cash_fund.py), so no setup trades it."""
+US_FUNDS = ("QQQ", "IWM", "DIA", "MDY", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB",
+            "XLRE", "SMH", "SOXX", "XBI", "KRE", "XHB", "XRT", "IYT")
+STOCK_FUNDS = (*US_FUNDS, "IBB", "ITB", "XOP", "GDX", "EWZ", "EWJ", "FXI", "INDA", "EFA", "EEM", "EWG",
+               "EWY", "ARKK", "VNQ")
+FUNDS = tuple(sorted({CASH_FUND, *STOCK_FUNDS, *MACRO_ETFS}))
 
 
 @dataclass(frozen=True)
@@ -49,12 +55,13 @@ KINDS: dict[str, Kind] = {
         tested="426 past trades: +0.7% each, 46% won, about level with SPY.",
     ),
     "bounce": Kind(
-        "Index bounce after a panic", 3, 10, 6.0, ("shares",),
-        tested="118 past trades on SPY and QQQ: +0.6% each in about three days, 71% won.",
+        "Fund bounce after a sharp fall", 4, 10, 8.0, ("shares",),
+        tested="4,237 past trades: about +0.3% each after costs in three to four days, 67% won, positive in "
+               "both halves of ten years. About what SPY made over the same days.",
     ),
-    "index": Kind(
-        "Hold the index while its trend is up", 60, 1250, 15.0, ("shares",),
-        tested="Earns what the market earns. Better than idle cash in both halves of ten years.",
+    "fade": Kind(
+        "Fund that jumped too fast in a downtrend", 4, 10, 6.0, ("shares",), "short",
+        tested="323 past trades sold short: +0.6% each after costs, 63% won. Weak evidence, keep it rare.",
     ),
     "macro": Kind(
         "Rising bond, gold or foreign ETF", 40, 750, 12.0, ("shares",),
@@ -171,19 +178,30 @@ def daily_setups(symbol: str, bars: Sequence[DailyBar], market: Market) -> list[
 def fund_setups(symbol: str, bars: Sequence[DailyBar], market: Market) -> list[Opportunity]:
     if len(bars) < 201 or bars[-1].day != market.as_of:
         return []
-    ma100 = sma(bars, 100) or 0.0
-    quarter = change_pct(bars, 63) or 0.0
-    if symbol in MACRO_ETFS and bars[-1].close > ma100 and quarter > 0:
-        return [_found("macro", symbol, quarter, change_3m_pct=quarter,
-                       above_100d_pct=(bars[-1].close / ma100 - 1) * 100)]
+    last, out = bars[-1], []
+    ma100, ma200 = sma(bars, 100) or 0.0, sma(bars, 200) or 0.0
+    above200 = (last.close / ma200 - 1) * 100
     rsi2 = rsi_wilder([b.close for b in bars[-100:]], 2)
-    if symbol in INDEX_ETFS and rsi2 is not None and rsi2 < 5:
-        return [_found("bounce", symbol, 5 - rsi2, rsi_2=rsi2, change_5d_pct=change_pct(bars, 5))]
-    if symbol in INDEX_ETFS and market.mode != "falling":
-        above = (bars[-1].close / (sma(bars, 200) or bars[-1].close) - 1) * 100
-        if above > -MARKET_BAND_PCT:
-            return [_found("index", symbol, above, above_200d_pct=above, change_3m_pct=quarter)]
-    return []
+    if symbol in STOCK_FUNDS and rsi2 is not None:
+        day, where = change_pct(bars, 1) or 0.0, close_position(last)
+        washed_out = last.close > ma200 and day < -1 and where is not None and where < 0.1
+        facts = {"rsi_2": rsi2, "change_1d_pct": day, "change_5d_pct": change_pct(bars, 5),
+                 "above_200d_pct": above200}
+        if rsi2 < 5 or washed_out:
+            out.append(_found("bounce", symbol, 100 - rsi2, **facts))
+        elif rsi2 > 95 and last.close < ma200 and symbol in US_FUNDS:
+            out.append(_found("fade", symbol, rsi2, **facts))
+    quarter = change_pct(bars, 63) or 0.0
+    if symbol in MACRO_ETFS and last.close > ma100 and quarter > 0:
+        out.append(_found("macro", symbol, quarter, change_3m_pct=quarter,
+                          above_100d_pct=(last.close / ma100 - 1) * 100))
+    return out
+
+
+def with_today(bars: Sequence[DailyBar], quote: Quote, day: date) -> list[DailyBar]:
+    """The day so far as the last bar, for a decision made just before the close."""
+    return [*bars, DailyBar(day, quote.open, max(quote.high, quote.price), min(quote.low, quote.price),
+                            quote.price, quote.volume)]
 
 
 def day_setups(
@@ -237,8 +255,8 @@ def exit_rule(kind: str, bars: Sequence[DailyBar]) -> str | None:
         return "Closed below its 50-day average"
     if kind == "macro" and crossed(100, above=False):
         return "Closed below its 100-day average"
-    if kind == "index" and close < (sma(bars, 200) or 0.0) * (1 - MARKET_BAND_PCT / 100):
-        return "Closed below its 200-day average"
+    if kind == "fade" and crossed(5, above=False):
+        return "Fell back below its 5-day average"
     return None
 
 

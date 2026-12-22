@@ -43,13 +43,13 @@ AUTO_APPROVE_ENABLED=0
 
 `MORROW_DESK=agent` replaces the US watchlist sweep and the trigger loop with one autonomous desk. It runs only in paper mode with live trading off, on a paper Alpaca connection whose owner allowed automatic trades. Other accounts keep the watchlist sweep, and with the variable unset nothing changes.
 
-Every `DESK_INTERVAL_MINUTES` (default 30, minimum 10) while the US market is open, except the first and last ten minutes:
+Every `DESK_INTERVAL_MINUTES` (default and minimum 5) while the US market is open, except the first and last ten minutes:
 
-1. Code scans the 300 most traded stocks and a few index, bond and gold funds on completed daily bars, plus today's quotes. It looks for six setups: new one-year high on heavy volume (the core), strong gap, index bounce, index trend, rising macro fund, and a strong move today. SPY against its 200-day average sets the market state. Within 2% either way counts as choppy. Below that, no stock setup is offered.
-2. One model call sees up to 24 setups, the open desk trades, the desk's own closed-trade record and recent headlines. It picks at most four, and for each the form (shares, or a bought call on a new high) and the hold, from five minutes to the setup's limit (up to two years). It can also close an open desk trade.
+1. Code scans the 300 most traded stocks and a few index, bond and gold funds on completed daily bars, plus today's quotes. It looks for six setups: new one-year high on heavy volume, fund bounce after a sharp fall, fund fade (a short, only with `ALLOW_SHORTS=1`), strong gap, rising macro fund, and a strong move today. In the last 30 minutes, fund setups are judged on today's prices as if the day were done. SPY against its 200-day average sets the market state. Within 2% either way counts as choppy. Below that, no stock setup is offered.
+2. Code repeats this every run. The model is asked only when something new appears, or hourly while trades are open, at most 24 times a day. One call sees up to 24 setups, the open desk trades, the desk's own closed-trade record and recent headlines. It picks at most four, and for each the form (shares, or a bought call on a new high) and the hold, from five minutes to the setup's limit (up to two years). It can also close an open desk trade.
 3. Each pick goes through the normal drafting, risk, news veto, automatic approval and execution path. The model cannot set a symbol outside the list, a direction, a size, a price or a stop. An unreadable reply opens and closes nothing.
 
-The desk only buys. Puts, dips and short-dated calls lost in ten years of tests and were removed. Calls are chosen 35 to 60 days out, at or in the money, and held at most 20 sessions. Total shares held stay within account equity, and no risk cap was raised for it. `AUTO_APPROVE_MAX_PER_DAY` still limits new trades.
+Puts, single-stock dips and short-dated calls lost in ten years of tests and were removed. Calls are chosen 35 to 60 days out, at or in the money, and held at most 20 sessions. `DESK_CASH_FUND=SPY` keeps idle cash in SPY and 10% of the account in cash (`services/orders/cash_fund.py`). The desk sells SPY when trades need the money. SPY is the only symbol allowed past the per-position limit, only on that path, and it does not use up a trade's place. A drawdown halt stops it buying. Trades keep every existing cap. `AUTO_APPROVE_MAX_PER_DAY` still limits new trades.
 
 A setup and form with 20 closed trades and a negative average return rests for 28 days, then gets five trial trades.
 

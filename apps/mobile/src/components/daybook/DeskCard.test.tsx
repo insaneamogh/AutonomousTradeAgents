@@ -32,6 +32,22 @@ it('shows a pick with its form, hold and reason', () => {
   expect(text).toContain('Broken trend.');
 });
 
+it('names a short sale and shows where idle cash went', () => {
+  const pick = {
+    symbol: 'KRE',
+    kind: 'fade',
+    direction: 'short',
+    form: 'shares',
+    hold: '4d',
+    conviction: 2,
+    reason: 'Too fast.',
+  };
+  const cashFund = { side: 'BUY', qty: 28, price: 680 };
+  const text = shown({ data: { ...on, latest: { ...run, picks: [pick], cashFund } } });
+  expect(text).toContain('Short sale · hold 4 trading days');
+  expect(text).toContain('bought 28 SPY');
+});
+
 it('tells off, no run, no trade and a problem apart', () => {
   expect(shown({ data: { ...on, enabled: false, latest: null } })).toContain('Off.');
   expect(shown({ data: { ...on, latest: null } })).toContain('No run yet.');

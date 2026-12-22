@@ -88,6 +88,11 @@ export function DeskCard() {
           <Text style={[styles.body, { color: ink.textPrimary }]}>
             {run.problem ?? run.market_view ?? 'Nothing stood out.'}
           </Text>
+          {run.cashFund ? (
+            <Text style={[styles.small, { color: ink.textSecondary }]}>
+              {`Idle cash: ${run.cashFund.side === 'BUY' ? 'bought' : 'sold'} ${run.cashFund.qty} SPY`}
+            </Text>
+          ) : null}
           {run.picks.map((pick, i) => (
             <Animated.View
               key={pick.symbol}
@@ -154,7 +159,7 @@ export function DeskCard() {
 
 function Pick({ pick }: { pick: DeskPick }) {
   const ink = useInk();
-  const form = FORMS[pick.form];
+  const form = pick.direction === 'short' ? 'Short sale' : FORMS[pick.form];
   return (
     <View
       accessible

@@ -49,6 +49,7 @@ from app.services.broker.broker_use import (
     with_broker_client,
 )
 from app.services.council.store import Store, get_store
+from app.services.orders.cash_fund import without_cash_fund
 from app.services.orders.decision_risk import load_decision_risk_row
 from app.services.orders.execute_response import build_execute_response
 from app.services.orders.execution_claim import (
@@ -252,6 +253,7 @@ async def _execute_via_broker(
         risk_ctx = await _build_risk_context(
             broker, user_id=user_id, source=getattr(conn, "broker", None)
         )
+        risk_ctx = without_cash_fund(risk_ctx)
         exposure = None
         held = sum(p.qty for p in risk_ctx.open_positions
                    if not p.is_option and p.symbol.upper() == proposal.symbol.upper())
@@ -453,7 +455,7 @@ async def _execute_via_broker(
         except ExecutorError:
             await release_execution_claim(user_id=user_id, proposal_id=proposal_id)
             raise
-        except Exception as exc:  # noqa: BLE001 — unrecorded order = audit break
+        except Exception as exc:
             await release_execution_claim(user_id=user_id, proposal_id=proposal_id)
             raise ExecutorError(
                 "Execution blocked: order could not be recorded before "
@@ -479,7 +481,7 @@ async def _execute_via_broker(
         if order_row_id is not None:
             try:
                 await persist_order_result(order_row_id=order_row_id, broker_order=order)
-            except Exception:  # noqa: BLE001 — order placed; poller heals the row
+            except Exception:
                 logger.exception(
                     "executor: persist_order_result failed for %s — order poller will reconcile",
                     order_row_id,
@@ -505,7 +507,7 @@ async def _execute_via_broker(
         )
         if not finalized:
             await s.decide(proposal_id, "approved", user_id=user_id, exit_mode=exit_mode)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         # The order is already placed — don't fail the route just because
         # the proposal-state write hiccupped. Reconciler will catch up.
         logger.warning("executor: post-place decide() failed for %s — %s", proposal_id, exc)
@@ -580,7 +582,7 @@ async def _load_db_state_or_fail(
             async_session_factory(), user_id=user_id, current_equity=current_equity,
             source=source,
         )
-    except Exception as exc:  # noqa: BLE001 — any failure here fails closed
+    except Exception as exc:
         raise ExecutorError(
             "Execution blocked: halt/PDT risk state could not be loaded — "
             "failing closed. See server logs."
@@ -588,7 +590,7 @@ async def _load_db_state_or_fail(
 
 
 async def _build_risk_context(
-    broker: "BrokerInterface", *, user_id: str, source: str | None = None
+    broker: BrokerInterface, *, user_id: str, source: str | None = None
 ) -> RiskContext:
     """Broker = freshest equity/positions; Postgres = halt + PDT state.
 
@@ -721,7 +723,7 @@ def _re_run_risk(
     context: RiskContext,
     caps: RiskCaps | None,
     inputs: RiskInputs | None = None,
-) -> "RiskDecisionLike":
+) -> RiskDecisionLike:
     """Translate ApprovalProposalDto → RiskProposal + call evaluate.
 
     The mapping is lossy on purpose — the risk engine doesn't care about
@@ -961,4 +963,4 @@ def _client_order_id_for(proposal_id: str) -> str:
 # Forward-decl alias for the return type — RiskDecision is a frozen
 # dataclass; we re-export the name here to keep _re_run_risk's signature
 # readable without dragging the import into the public surface.
-from engine.risk import RiskDecision as RiskDecisionLike  # noqa: E402,F401
+from engine.risk import RiskDecision as RiskDecisionLike  # noqa: E402

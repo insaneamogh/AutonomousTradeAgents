@@ -113,6 +113,39 @@ Stock calls 30 days out mostly lost, up to 12% of premium a trade. At 52 days, o
 and +4.5%). Bought puts on SPY or QQQ lost in 15 of 16 versions. In-the-money index calls 3 to 6 months out gained,
 but one contract is over the premium limit at this account's size.
 
+### One to five days (2026-12-22)
+
+Asked for by the owner: short trades in stocks that are not at a high, both ways.
+
+**Single stocks:** 28 ideas in 168 versions (falls and jumps of twice the normal move, gaps, down
+streaks, weak closes, month end, panics, and ten shorts). 26% beat SPY in 2017-21, and only 21% of
+those did again in 2022-26. The best, shorting three up days in a downtrend, went from +0.25% to
++0.01% a trade. None used.
+
+**Funds**, live scanner, 34 funds, exit above the 5-day average, 8% stop, ten sessions at most:
+
+| | 2017-21 | 2022-26 |
+|---|---:|---:|
+| Bounce, bought next open | +0.28%, 68% won | +0.32%, 65% won |
+| Bounce, bought at the close | +0.20%, 69% won | +0.52%, 70% won |
+| Fade (short), next open | +0.80%, 61% won, 142 trades | +0.41%, 65% won, 181 trades |
+
+Bounces are 4,237 trades, t 3 to 4 against zero, but level with SPY over the same days. The fade's t is
+near 1: weak.
+
+**From GitHub:** Gatev pairs on this universe, 20 pairs: -0.1% and +0.2% a year. Not used.
+
+### Idle cash
+
+One-year highs, with the rest of 90% of the account in SPY and 10% in cash:
+
+| A year | 2017-21 | Worst fall | 2022-26 | Worst fall |
+|---|---:|---:|---:|---:|
+| SPY | +18.2% | -34% | +10.5% | -25% |
+| No SPY | +13.3% | -12% | +12.7% | -14% |
+| SPY only above its 200-day average, less 2% | +18.1% | -18% | +11.6% | -18% |
+| **SPY always (in use)** | **+22.5%** | -27% | **+15.9%** | -18% |
+
 **This account**, 2026-09-02 to 12-22: 13 closed options, 1 winner, -$9,055. Shares +$1,245
 with open positions. Total -$7,812.
 
@@ -136,5 +169,5 @@ spread most often, so entries are now held for the window each signal measures.
 - Report every start day for anything rebalanced on a calendar. One lucky day turned 0.81
   into 1.27.
 
-Scripts: `apps/agents/tests/eval/lab` (`desk_setups.py` and `desk_book.py` for the desk). `fetch_history.py` needs Alpaca keys and writes the
+Scripts: `apps/agents/tests/eval/lab` (`desk_setups.py`, `desk_book.py`, `short_term.py`, `fund_bounce.py`, `pairs.py` and `cash_in_spy.py` for the desk). `fetch_history.py` needs Alpaca keys and writes the
 data; set `LAB_DATA` to its folder.

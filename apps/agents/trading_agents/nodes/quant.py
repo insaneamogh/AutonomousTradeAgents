@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from time import monotonic
 from typing import Any, Literal
 
+from engine.env import env_flag
 from engine.risk.markets import market_of
 from trading_agents.budget import BudgetBlocked
 from trading_agents.llm import LLM, Model
@@ -121,12 +122,13 @@ def _with_desk_plan(drafted: CouncilState, pick: dict[str, Any]) -> CouncilState
     proposal = {**proposal, "time_stop_days": pick["hold_calendar_days"]}
     if not proposal.get("is_option"):
         price = float(drafted["context"]["last_price"])
+        way = -1 if pick["direction"] == "short" else 1
         # The broker only attaches a stop together with a target, so the target
         # sits far away. The desk leaves on its own rules long before it.
         proposal |= {
-            "stop_loss": round(price * (1 - pick["stop_pct"] / 100), 2),
-            "target_price": round(price * 2, 2), "r_multiple": None,
-            "rationale": f"{pick['reason']} Planned hold {pick['hold']}. Stop {pick['stop_pct']:g}% below; "
+            "stop_loss": round(price * (1 - way * pick["stop_pct"] / 100), 2),
+            "target_price": round(price * (2 if way > 0 else 0.5), 2), "r_multiple": None,
+            "rationale": f"{pick['reason']} Planned hold {pick['hold']}. Stop {pick['stop_pct']:g}% away; "
                          "no profit target (the broker order carries a distant placeholder).",
         }
     return {**drafted, "proposal": proposal}
@@ -152,8 +154,10 @@ async def quant_drafter_node(state: CouncilState) -> CouncilState:
             confidence=confidence, equity=float(context["portfolio_equity"]),
         )
         return _with_desk_plan(drafted, pick)
-    if pick and (direction != "long" or pick["form"] != "shares"):
-        return _hold(state, "The desk never shorts shares.")
+    if pick and pick["form"] != "shares":
+        return _hold(state, "An option was chosen but options are off.")
+    if pick and direction == "short" and not env_flag("ALLOW_SHORTS"):
+        return _hold(state, "Short selling is switched off.")
     drafted = draft_equity_proposal(
         state,
         text,

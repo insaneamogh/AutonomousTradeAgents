@@ -82,7 +82,7 @@ async def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setenv("MORROW_MODE", "quant")
     monkeypatch.setenv("AUTO_APPROVE_ENABLED", "1")
     monkeypatch.setenv("ALLOW_OPTIONS", "1")
-    for name in ("LIVE_TRADING_ENABLED", "TRADING_MODE", "ALLOW_SHORTS", "RISK_PROFILE"):
+    for name in ("LIVE_TRADING_ENABLED", "TRADING_MODE", "ALLOW_SHORTS", "RISK_PROFILE", "DESK_CASH_FUND"):
         monkeypatch.delenv(name, raising=False)
     from app.services.orders import auto_approver
     from trading_agents.nodes import drafter
@@ -111,9 +111,10 @@ async def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             "feature_source": "alpaca", "portfolio_equity_source": "account",
             "portfolio_equity": await sim.get_account_equity(), "last_price": sim.prices[symbol],
             "price_day": datetime.now(NY).date().isoformat(),
-            "technicals": {"atr_14": 3.0}, "quant": {"realized_vol_pct": 60},
+            "asset": {"shortable": True, "easy_to_borrow": True}, "technicals": {"atr_14": 3.0}, "quant": {"realized_vol_pct": 60},
         }
 
+    desk._checked.clear()
     monkeypatch.setattr(desk, "_bars", bars)
     monkeypatch.setattr(desk, "minutes_left", lambda _now: 200)
     monkeypatch.setattr(data, "quotes", quotes)
@@ -121,11 +122,19 @@ async def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(drafter, "_fetch_option_candidates", chain)
     monkeypatch.setattr(auto_approver, "is_us_market_open", lambda _now: True)
 
-    async def run(answer: Any) -> tuple[dict, Model]:
+    async def run(answer: Any, *, later: bool = False) -> tuple[dict, Model]:
+        """`later`: more than an hour after the last look, when open trades are due."""
         model = Model(answer)
-        account = SimpleNamespace(user_id=FIXTURE_USER, is_paper=True, id=conn.id)
+        if later:
+            store = desk.get_setting_store()
+            saved = json.loads((await store.get(desk.latest_key(FIXTURE_USER))).value)
+            saved["aiAt"] = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+            await store.set(desk.latest_key(FIXTURE_USER), json.dumps(saved), changed_by="test")
+        account = SimpleNamespace(
+            user_id=FIXTURE_USER, is_paper=True, id=conn.id, auto_approve_consent=True)
         result = await desk.run_desk(
             account, features, session_factory=async_session_factory(), llm=model)
+        w.model = model
         for _ in range(3):
             await fleet_tick(monkeypatch)
         return result, model
@@ -155,8 +164,10 @@ async def test_a_new_high_is_bought_unattended_and_sold_on_its_own_rule(world, o
     assert d.proposal["timeStopDays"] == 5  # three sessions, in calendar days
     assert "SIM-0001" not in model.prompts[0] and str(d.id) not in model.prompts[0]
 
-    # Trend intact: hold. The agent sees it as P1.
+    # Trend intact: hold. Nothing is new, so the agent is not asked until an hour has passed.
     result, model = await world.run(nothing)
+    assert model.prompts == []
+    result, model = await world.run(nothing, later=True)
     assert result["exits"] == [] and '"id": "P1"' in model.prompts[0]
 
     # A weak close that predates the purchase is not a reason to sell.
@@ -181,7 +192,7 @@ async def test_the_agent_can_end_a_trade_and_a_timed_trade_ends_itself(world, ou
     for s in ("AAPL", "MSFT"):
         world.sim.set_price(s, world.bars[s][-1].close)
     await world.run(take("shares", "20m"))
-    await world.run(take("shares", "3d"))
+    await world.run(take("shares", "3d"), later=True)
     assert set(world.sim.held) == {"AAPL", "MSFT"}
     timed = next(d for d in await decisions() if d.reasoning["desk_pick"]["exit_at"])
 
@@ -194,7 +205,7 @@ async def test_the_agent_can_end_a_trade_and_a_timed_trade_ends_itself(world, ou
         await fleet_tick(monkeypatch)
     assert timed.symbol not in world.sim.held and len(world.sim.held) == 1
 
-    result, _ = await world.run(lambda _f: {**nothing(_f), "exits": [{"id": "P1", "reason": "Reason gone."}]})
+    result, _ = await world.run(lambda _f: {**nothing(_f), "exits": [{"id": "P1", "reason": "Reason gone."}]}, later=True)
     assert result["exits"][0]["by"] == "agent" and not world.sim.held
 
 
@@ -220,7 +231,7 @@ async def test_an_option_is_bought_and_managed(world, outbox) -> None:
     assert "AAPL" not in world.sim.held
     assert any(r.stop_price and r.symbol == occ for r in world.sim.requests.values()), "no protective stop"
 
-    result, _ = await world.run(lambda _f: {**nothing(_f), "exits": [{"id": "P1", "reason": "Move done."}]})
+    result, _ = await world.run(lambda _f: {**nothing(_f), "exits": [{"id": "P1", "reason": "Move done."}]}, later=True)
     assert result["exits"][0]["symbol"] == "AAPL" and occ not in world.sim.held
 
 
@@ -316,7 +327,7 @@ async def test_the_daily_limit_stops_new_picks_but_not_exits(world, outbox, monk
 
     seen: list[dict] = []
     result, _ = await world.run(
-        lambda f: seen.append(f) or {**nothing(f), "exits": [{"id": "P1", "reason": "Done."}]})
+        lambda f: seen.append(f) or {**nothing(f), "exits": [{"id": "P1", "reason": "Done."}]}, later=True)
     assert seen[0]["opportunities"] == [] and result["picks"] == []
     assert result["exits"][0]["by"] == "agent" and not world.sim.held
 
@@ -389,7 +400,7 @@ async def test_each_account_gets_the_desk_or_the_sweep_never_both(
 
 @pytest.mark.parametrize(("now", "last", "expected"), [
     ("2026-12-22T09:00", None, "2026-12-22T14:40"),  # before the open
-    ("2026-12-22T15:00", "2026-12-22T14:40", "2026-12-22T15:10"),  # mid-session
+    ("2026-12-22T15:00", "2026-12-22T14:58", "2026-12-22T15:03"),  # mid-session, every five minutes
     ("2026-12-22T15:00", "2026-12-21T20:40", "2026-12-22T15:00"),  # overdue: now
     ("2026-12-22T20:55", "2026-12-22T20:40", "2026-12-23T14:40"),  # last ten minutes
     ("2026-12-24T20:00", None, "2026-12-28T14:40"),  # early close, Christmas, weekend
@@ -425,3 +436,82 @@ async def test_old_market_data_is_reported_not_hidden(world, outbox) -> None:
     assert "SPY" in result["problem"] and model.prompts == []
     async with api_client() as api:
         assert "SPY" in (await api.get("/api/v1/agent/desk")).json()["latest"]["problem"]
+
+
+async def test_the_agent_is_asked_only_about_something_new(world, outbox) -> None:
+    world.bars = {"SPY": history(UP), "AAPL": new_high()}
+    result, model = await world.run(lambda f: {**nothing(f), "market_view": "First view."})
+    assert len(model.prompts) == 1 and result["aiCalls"] == 1
+    for _ in range(3):
+        _, model = await world.run(take("shares"))
+        assert model.prompts == [] and not world.sim.held
+    async with api_client() as api:
+        latest = (await api.get("/api/v1/agent/desk")).json()["latest"]
+    assert latest["market_view"] == "First view.", "a quiet check keeps the last decision on screen"
+
+    world.bars["MSFT"] = new_high()
+    world.sim.set_price("MSFT", world.bars["MSFT"][-1].close)
+    _, model = await world.run(nothing)
+    assert len(model.prompts) == 1 and "high_year:MSFT" in model.prompts[0]
+
+
+async def test_a_failed_reply_is_retried_but_never_without_limit(world, outbox, monkeypatch) -> None:
+    monkeypatch.setattr(desk, "AI_CALLS_A_DAY", 3)
+    world.bars = {"SPY": history(UP), "AAPL": new_high()}
+    asked = [len((await world.run(lambda _f: "not json"))[1].prompts) for _ in range(5)]
+    assert asked == [1, 1, 1, 0, 0]
+
+
+def fund_drop(drop: float = 9.0) -> list[DailyBar]:
+    """Three falling days that end at the low, still above the 200-day average."""
+    bars = history(UP)
+    for back, off in ((3, drop / 4), (2, drop / 2), (1, drop)):
+        c = bars[-back].close - off
+        bars[-back] = replace(bars[-back], open=c + 2, high=c + 2.2, low=c - 0.01, close=c)
+    return bars
+
+
+async def test_a_fund_bounce_is_bought_and_sold_within_days(world, outbox) -> None:
+    world.bars = {"SPY": history(UP), "XLK": fund_drop()}
+    world.sim.set_price("XLK", world.bars["XLK"][-1].close)
+    result, _ = await world.run(take("shares", "3d"))
+    assert result["picks"][0]["kind"] == "bounce" and world.sim.held["XLK"].qty > 0
+    async with async_session_factory()() as s:
+        await s.execute(update(AgentDecision).values(user_responded_at=datetime.now(UTC) - timedelta(days=2)))
+        await s.commit()
+    world.bars["XLK"] = history(UP)
+    result, _ = await world.run(nothing)
+    assert result["exits"][0]["by"] == "rule" and "XLK" not in world.sim.held
+
+
+async def test_near_the_close_today_counts_as_a_finished_day(world, outbox, monkeypatch) -> None:
+    world.bars = {"SPY": history(UP), "XLK": history(UP)}
+    last = world.bars["XLK"][-1].close
+    world.quotes = {"XLK": Quote(last * 0.95, last, last, last * 0.9499, 1e6)}
+    seen: list[dict] = []
+    await world.run(lambda f: seen.append(f) or nothing(f))
+    assert seen == [], "a fall during the day is not a signal yet"
+    monkeypatch.setattr(desk, "minutes_left", lambda _now: 25)
+    await world.run(lambda f: seen.append(f) or nothing(f))
+    assert [o["id"] for o in seen[0]["opportunities"]] == ["bounce:XLK:close"]
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_a_fund_that_jumped_in_a_downtrend_is_shorted_only_when_allowed(world, outbox, monkeypatch, allowed) -> None:
+    if allowed:
+        monkeypatch.setenv("ALLOW_SHORTS", "1")
+    bars = history(DOWN)
+    for back, up in ((3, 3.0), (2, 6.0), (1, 9.0)):
+        c = bars[-back].close + up
+        bars[-back] = replace(bars[-back], open=c - 2, high=c + 0.1, low=c - 2.1, close=c)
+    world.bars = {"SPY": history(UP), "KRE": bars}
+    world.sim.set_price("KRE", bars[-1].close)
+    result, _ = await world.run(take("shares", "3d"))
+    if not allowed:
+        assert not world.sim.held
+        return
+    assert result["picks"][0]["direction"] == "short"
+    [d] = await decisions()
+    assert d.risk_approved, (d.risk_veto_rule, d.risk_reason, d.reasoning.get("drafter_rationale"))
+    assert world.sim.held["KRE"].qty < 0
+    assert float(d.proposal["stopLoss"]) > bars[-1].close > float(d.proposal["targetPrice"])

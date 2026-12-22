@@ -78,15 +78,53 @@ def funds(symbol: str, bars: list[DailyBar], mode: opp.Mode) -> list[str]:
     return [o.kind for o in opp.fund_setups(symbol, bars, market(bars, mode))]
 
 
-def test_a_falling_market_leaves_only_bonds_gold_and_the_panic_bounce() -> None:
+def fall(bars: list[DailyBar], drop: float) -> list[DailyBar]:
+    bars = list(bars)
+    for back, off in ((3, drop / 4), (2, drop / 2), (1, drop)):
+        c = bars[-back].close - off
+        bars[-back] = replace(bars[-back], open=c + 2, high=c + 2.2, low=c - 0.01, close=c)
+    return bars
+
+
+def jump(bars: list[DailyBar], rise: float) -> list[DailyBar]:
+    bars = list(bars)
+    for back, off in ((3, rise / 3), (2, rise / 1.5), (1, rise)):
+        c = bars[-back].close + off
+        bars[-back] = replace(bars[-back], open=c - 2, high=c + 0.01, low=c - 2.2, close=c)
+    return bars
+
+
+def test_a_fund_bounces_after_a_sharp_fall_in_any_market() -> None:
+    up, down = series(climb()), series([200 - 0.4 * i for i in range(300)])
+    assert funds("XLK", fall(up, 9), "rising") == funds("XLK", fall(up, 9), "falling") == ["bounce"]
+    assert funds("XLK", up, "rising") == []
+    assert funds("XLK", down, "falling") == ["bounce"], "a fall without a pause is washed out too"
+    assert funds("AAPL", fall(up, 9), "rising") == [], "tested on funds, not on single stocks"
+    assert funds("SPY", fall(up, 9), "rising") == [], "SPY holds the idle cash"
+
+
+def test_only_a_us_fund_in_a_downtrend_is_faded() -> None:
+    up, down = series(climb()), series([200 - 0.4 * i for i in range(300)])
+    assert funds("KRE", jump(down, 9), "falling") == ["fade"]
+    assert funds("EWZ", jump(down, 9), "falling") == [] and funds("KRE", jump(up, 9), "rising") == []
+
+
+def test_macro_funds_need_an_uptrend() -> None:
     up, down = series(climb()), series([200 - 0.4 * i for i in range(300)])
     assert funds("GLD", up, "falling") == ["macro"] and funds("GLD", down, "rising") == []
-    assert funds("SPY", up, "rising") == ["index"] and funds("SPY", up, "falling") == []
-    assert funds("SPY", down, "falling") == ["bounce"]
 
 
-def test_the_desk_never_shorts() -> None:
-    assert {k.direction for k in opp.KINDS.values()} == {"long"}
+def test_the_fade_is_the_only_short() -> None:
+    assert [k for k, v in opp.KINDS.items() if v.direction == "short"] == ["fade"]
+
+
+def test_today_can_be_judged_as_a_finished_day() -> None:
+    bars = series(climb())
+    last = bars[-1].close
+    day = bars[-1].day + timedelta(days=1)
+    now = opp.with_today(bars, opp.Quote(last * 0.95, last, last, last * 0.951, 1e6), day)
+    assert len(now) == len(bars) + 1 and now[-1].close == now[-1].low == last * 0.95
+    assert [o.kind for o in opp.fund_setups("XLK", now, opp.Market(day, "rising", 5.0, 12.0))] == ["bounce"]
 
 
 def test_moves_during_the_day_need_the_market_on_their_side() -> None:
@@ -122,8 +160,8 @@ def test_one_crowded_kind_cannot_hide_the_rest() -> None:
 @pytest.mark.parametrize(("kind", "bars", "leaves"), [
     ("bounce", series(climb()), True), ("bounce", series(climb()[::-1]), False),
     ("high_year", series(climb()), False), ("high_year", series(climb()[::-1]), True),
-    ("macro", series(climb()[::-1]), True), ("index", series(climb()[::-1]), True),
-    ("index", series([100.0] * 299 + [98.5]), False), ("day_run", series(climb()[::-1]), False),
+    ("macro", series(climb()[::-1]), True), ("fade", series(climb()[::-1]), True),
+    ("fade", series(climb()), False), ("day_run", series(climb()[::-1]), False),
 ])
 def test_each_kind_leaves_on_its_own_rule(kind: str, bars: list[DailyBar], leaves: bool) -> None:
     assert (opp.exit_rule(kind, bars) is not None) == leaves
@@ -132,8 +170,8 @@ def test_each_kind_leaves_on_its_own_rule(kind: str, bars: list[DailyBar], leave
 # The agent's reply
 
 HIGH = opp.Opportunity("high_year:AAPL", "AAPL", "high_year", 5.0, {"volume_multiple": 4.0})
-INDEX = opp.Opportunity("index:SPY", "SPY", "index", 5.0)
-OFFER = [(HIGH, ["shares", "call"]), (INDEX, ["shares"])]
+GOLD = opp.Opportunity("macro:GLD", "GLD", "macro", 5.0)
+OFFER = [(HIGH, ["shares", "call"]), (GOLD, ["shares"])]
 TRADE = OpenTrade("P1", "secret-id", "MSFT", "gap_run", "shares", "2 days", 1.0)
 
 
@@ -173,7 +211,7 @@ def test_the_reply_cannot_set_anything_but_the_choice() -> None:
 
 
 def test_repeats_and_extra_picks_are_dropped() -> None:
-    c = read_reply(reply(good(), good(), good(id="index:SPY", form="shares")), OFFER, [], max_picks=1)
+    c = read_reply(reply(good(), good(), good(id="macro:GLD", form="shares")), OFFER, [], max_picks=1)
     assert len(c.picks) == 1 and len(c.dropped) == 2
     assert read_reply(reply(exits=[{"id": "P9", "reason": "x"}, {"id": "P1", "reason": ""}]),
                       OFFER, [TRADE], max_picks=4).exits == ()
@@ -188,7 +226,7 @@ def test_a_hold_runs_from_minutes_to_the_kinds_limit(text: str | None, expected:
 
 
 def test_long_holds_and_timed_exits() -> None:
-    assert parse_hold("2y", INDEX) == "504d"
+    assert parse_hold("2y", GOLD) == "504d"
     assert parse_hold("2y", HIGH, "call") == "20d", "sold well before it expires"
     assert hold_until("504d", NOW) == (706, None)
     assert hold_until("20m", NOW) == (1, NOW + timedelta(minutes=20))

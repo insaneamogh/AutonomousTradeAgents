@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from functools import wraps
 from typing import Any
@@ -22,6 +23,7 @@ from sqlalchemy import select
 
 from app.services.broker.broker_store import BrokerConnectionRecord
 from app.services.broker.broker_use import with_broker_client
+from app.services.orders import cash_fund
 from app.services.platform.trading_mode import get_setting_store, live_trading_state, trading_mode
 from engine.env import env_flag
 from engine.features.market_calendar import us_market_session_bounds
@@ -42,8 +44,17 @@ logger = logging.getLogger("api.desk")
 
 _NY = ZoneInfo("America/New_York")
 _UNIVERSE_KEY = "desk.universe"
+AI_CALLS_A_DAY = 24
+CHECK_TRADES_EVERY = timedelta(hours=1)
+BEFORE_CLOSE = 30
+"""Minutes left when today counts as a finished day. Fund bounces did best bought at
+that same close."""
+
 EDGE = timedelta(minutes=10)
 """No desk runs in the first or last ten minutes: spreads are widest there."""
+
+_checked: dict[str, datetime] = {}
+"""When each account was last looked at, for the next-look time in the app."""
 
 _history: tuple[date, dict[str, list[Any]]] | None = None
 
@@ -57,9 +68,9 @@ async def desk_enabled() -> bool:
 
 def interval_minutes() -> int:
     try:
-        return max(10, int(os.environ.get("DESK_INTERVAL_MINUTES", "30")))
+        return max(5, int(os.environ.get("DESK_INTERVAL_MINUTES", "5")))
     except ValueError:
-        return 30
+        return 5
 
 
 def minutes_left(now: datetime) -> int | None:
@@ -87,13 +98,17 @@ async def status(user_id: str, now: datetime | None = None) -> dict[str, Any]:
     from app.services.council.scheduler import _eligible_alpaca_accounts
 
     now = now or datetime.now(UTC)
-    saved = await get_setting_store().get(latest_key(user_id))
-    latest = json.loads(saved.value) if saved else None
+    latest = await _last_run(user_id)
     on = await desk_enabled() and any(
         c.user_id == user_id and c.auto_approve_consent for c in await _eligible_alpaca_accounts())
-    following = next_run(now, datetime.fromisoformat(latest["at"]) if latest else None) if on else None
+    following = next_run(now, _checked.get(user_id) or (datetime.fromisoformat(latest["at"]) if latest else None)) if on else None
     return {"enabled": on, "everyMinutes": interval_minutes(),
             "nextAt": following.isoformat() if following else None, "latest": latest}
+
+
+async def _last_run(user_id: str) -> dict[str, Any] | None:
+    saved = await get_setting_store().get(latest_key(user_id))
+    return json.loads(saved.value) if saved else None
 
 
 async def _save(user_id: str, run: dict[str, Any]) -> dict[str, Any]:
@@ -238,12 +253,20 @@ async def run_desk(
     run["market"] = {"state": market.mode, "spy_vs_200_day_pct": market.spy_vs_200d_pct,
                      "spy_volatility_pct": market.spy_vol_pct}
 
-    funds = {*opp.INDEX_ETFS, *opp.MACRO_ETFS}
-    stocks = [s for s in bars if s not in funds]
-    live = await data.quotes([*stocks, "SPY"])
+    stocks = [s for s in bars if s not in opp.FUNDS]
+    live = await data.quotes([*stocks, *opp.FUNDS])
+    today = now.astimezone(_NY).date()
+    late = left <= BEFORE_CLOSE
     found = [o for s in stocks for o in opp.daily_setups(s, bars[s], market)]
-    found += [o for s in sorted(funds & bars.keys()) for o in opp.fund_setups(s, bars[s], market)]
-    if "SPY" in live:
+    found += [o for s in opp.FUNDS if s in bars for o in opp.fund_setups(s, bars[s], market)]
+    if late:
+        # Now from today's prices. A new id, so the agent looks at it afresh.
+        tonight = replace(market, as_of=today)
+        bars = {s: opp.with_today(b, live[s], today) if s in live else b for s, b in bars.items()}
+        found = [o for o in found if o.kind not in ("bounce", "fade")]
+        found += [replace(o, id=f"{o.id}:close") for s in opp.FUNDS if s in live and s in bars
+                  for o in opp.fund_setups(s, bars[s], tonight) if o.kind in ("bounce", "fade")]
+    elif "SPY" in live:
         spy_day = (live["SPY"].price / spy[-1].close - 1) * 100
         found += [o for s in stocks if s in live for o in opp.day_setups(s, bars[s], live[s], spy_day)]
 
@@ -273,10 +296,14 @@ async def run_desk(
             f"P{i}", str(d.id), d.symbol, d.selected_strategy.removeprefix("desk_"), _form(d),
             _held_for(d, now), round(held.unrealized_pl_pct, 1) if held else None))
 
-    long_value = sum(p.market_value for p in positions if not p.is_option and p.qty > 0)
+    # SPY held by the cash fund counts as cash: it is sold when a trade needs the money.
+    fund_on = cash_fund.enabled()
+    trades_held = [p for p in positions
+                   if p.qty > 0 and not (fund_on and not p.is_option and p.symbol.upper() == cash_fund.SYMBOL)]
     slot = equity * caps.max_position_pct / 100
-    share_slots = max(0, min(int((equity - long_value) // slot),
-                             caps.max_open_positions - sum(1 for p in positions if p.qty > 0)))
+    budget = cash_fund.investable(equity) if fund_on else equity
+    share_slots = max(0, min(int((budget - sum(p.market_value for p in trades_held)) // slot),
+                             caps.max_open_positions - len(trades_held)))
     history = [_closed(d) for d in closed_rows]
     rest = record.resting(history, now)
     halted = (await load_db_risk_state(session_factory, user_id=user_id)).drawdown_halted
@@ -296,9 +323,20 @@ async def run_desk(
                             admitted_to_llm=len(offered), generated_at=now))
     run |= {"scanned": len(bars), "found": len(found), "offered": len(offered)}
 
-    choice = Choice(problem="New trades are halted after a drawdown." if halted
-                    else "Today's limit of new trades is used up." if not trades_left else None)
-    if offered or trades:
+    # Code looks every few minutes. The model is asked only about something it has not
+    # seen today, or once an hour about open trades.
+    last = await _last_run(user_id)
+    same_day = last is not None and datetime.fromisoformat(last["at"]).astimezone(_NY).date() == today
+    known = set(last.get("considered", [])) if last and same_day else set()
+    asked = last.get("aiCalls", 0) if last and same_day else 0
+    asked_at = datetime.fromisoformat(last["aiAt"]) if last and same_day and last.get("aiAt") else None
+    fresh = {o.id for o, _ in offered} - known
+    due = bool(fresh) or bool(trades and (asked_at is None or now - asked_at >= CHECK_TRADES_EVERY))
+    problem = ("New trades are halted after a drawdown." if halted
+               else "Today's limit of new trades is used up." if not trades_left else None)
+    choice = Choice(problem=problem)
+    ask = due and asked < AI_CALLS_A_DAY and bool(offered or trades)
+    if ask:
         room: dict[str, Any] = {"new_share_positions": share_slots, "options_allowed": options_on,
                                 "new_trades_left_today": trades_left}
         try:
@@ -331,10 +369,26 @@ async def run_desk(
             skip_reflect=True, feature_provider=_with_picks(provider, picks),
             instrument_by_symbol={s: "equity" if p["form"] == "shares" else "option" for s, p in picks.items()},
         )
+    if "SPY" in live:
+        try:
+            run["cashFund"] = await cash_fund.rebalance(conn, live["SPY"].price, session_factory=session_factory)
+        except Exception:
+            logger.exception("desk: the SPY cash holding could not be adjusted")
     names = {o.id: o.symbol for o, _ in offered}
+    _checked[user_id] = now
+    if not ask and last and same_day:
+        # Nothing new to decide: the day's last decision stays on screen.
+        if run["exits"] or run.get("cashFund") or (problem and problem != last.get("problem")):
+            await _save(user_id, {**last, "exits": [*last["exits"], *run["exits"]],
+                                  "cashFund": run.get("cashFund") or last.get("cashFund"),
+                                  "problem": problem or last.get("problem")})
+        return run
+    answered = ask and choice.problem is None
+    run |= {"considered": sorted(known | ({o.id for o, _ in offered} if answered else set())),
+            "aiCalls": asked + ask, "aiAt": now.isoformat() if ask else None}
     run |= {
         "market_view": choice.market_view, "problem": choice.problem, "dropped": list(choice.dropped),
-        "picks": [{"symbol": s, **{k: p[k] for k in ("kind", "form", "hold", "conviction", "reason", "evidence")}}
+        "picks": [{"symbol": s, **{k: p[k] for k in ("kind", "direction", "form", "hold", "conviction", "reason", "evidence")}}
                   for s, p in picks.items()],
         "passed": [{"symbol": names[i], "reason": why} for i, why in choice.passed],
         "resting": [{"kind": k, "form": f, "until": until.isoformat()} for (k, f), until in rest.items()],

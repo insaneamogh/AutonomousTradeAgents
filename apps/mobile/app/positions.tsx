@@ -417,7 +417,9 @@ export default function PositionsScreen() {
                         {p.status === 'pending_fill'
                           ? 'Awaiting fill'
                           : !p.managed
-                            ? 'Unmanaged'
+                            ? p.symbol === 'SPY'
+                              ? 'Idle cash'
+                              : 'Unmanaged'
                             : p.exitMode === 'agent'
                               ? 'Agent exit'
                               : 'Manual exit'}

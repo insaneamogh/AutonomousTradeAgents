@@ -406,6 +406,7 @@ class SimConnection:
 # needs its own attribute patched.
 _BROKER_CLIENT_USERS = (
     "app.services.council.desk",
+    "app.services.orders.cash_fund",
     "app.services.orders.order_sync",
     "app.services.orders.position_manager",
     "app.services.orders.option_stops",

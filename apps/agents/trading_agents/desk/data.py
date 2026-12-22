@@ -13,7 +13,7 @@ from typing import Any
 
 from engine.features.bars import stock_feed
 from engine.features.technicals import DailyBar
-from trading_agents.desk.opportunities import INDEX_ETFS, MACRO_ETFS, Quote
+from trading_agents.desk.opportunities import FUNDS, Quote
 
 logger = logging.getLogger("agents.desk.data")
 
@@ -83,7 +83,7 @@ async def build_universe(today: date) -> list[str]:
 
 
 async def daily_bars(symbols: Sequence[str], today: date) -> dict[str, list[DailyBar]]:
-    wanted = sorted({*symbols, *INDEX_ETFS, *MACRO_ETFS})
+    wanted = sorted({*symbols, *FUNDS})
     end = today - timedelta(days=1)
     return await _bars(_client(), wanted, end - timedelta(days=400), end, adjust=True, chunk=40)
 

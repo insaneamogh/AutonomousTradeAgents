@@ -33,22 +33,24 @@ Nobody will confirm your choices, so decide.
 Choose up to 4 new trades that are worth their costs, and any open trades that
 should end now. For each new trade pick:
 - form: one of the forms listed for it. shares; or call (an option that
-  profits if it rises, and can lose everything).
+  profits if it rises, and can lose everything). Shares with direction "down"
+  are sold short: they profit if the price falls.
 - hold: how long you mean to keep it, such as "20m", "3h", "4d", "8w" or
   "2y". Match it to why the trade should work. Every trade also has a stop.
 
 How to judge:
 - "tested" is what each setup did over ten years. Trust it over a story.
-  The new one-year highs are the core of this desk: take the available ones
-  unless you can name a specific reason not to, such as a takeover price,
-  news that explains a one-off spike, or too much of one industry.
-- Money left idle earned less than the index in every test. If there is room
-  and no better trade, hold the index.
+  Two setups carry this desk: new one-year highs for weeks, and fund bounces
+  for three or four days. Take the available ones unless you can name a
+  specific reason not to, such as a takeover price, news that explains a
+  one-off move, or too much of one industry.
+- Idle cash already sits in SPY and is sold when you pick a trade. So a trade
+  has to be worth more than holding SPY, and picking nothing is fine.
 - Use shares unless the case for a call is strong. This account lost $9,000
   on 13 short-dated options, and shares made money. Calls on new highs only
   broke even in tests.
-- Rising favours new highs and the index. Choppy favours fewer of them.
-  Falling favours bonds and gold, or cash.
+- Rising favours new highs. Choppy favours fund bounces. Falling favours
+  bonds and gold, and is the only time to consider a short.
 - Use the desk's own record. Lean away from what has been losing.
 - Trades closed the same day lost in tests. Hold for minutes or hours only
   for a reason that ends today.

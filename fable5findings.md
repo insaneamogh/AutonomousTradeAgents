@@ -355,6 +355,18 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-22 — feat(desk): five-minute scans, fund bounces, a short, and idle cash in SPY
+
+- Owner asked for idle cash in SPY with 10% always in cash. `services/orders/cash_fund.py` does it
+  through the risk engine. SPY alone may pass the per-position cap, only there.
+- Code scans every 5 minutes; the model is called only for something new, or hourly for open
+  trades, at most 24 times a day. Same budget caps as before.
+- Added fund bounce (4,237 past trades, 67% won) and fund fade (a weak short). 168 versions of 1 to 5
+  day single-stock trades and Gatev pairs were tested and not used. docs/STRATEGY_RESULTS.md.
+- Production: DESK_INTERVAL_MINUTES=5, DESK_CASH_FUND=SPY, ALLOW_SHORTS=1.
+- VERIFIED on Postgres and SimBroker, and 14 rules broken one at a time: 12 caught, one has a second
+  guard, one was dead code and removed. NOT verified: a live SPY order.
+
 ### 2026-12-22 — feat(desk): setups chosen by test, automatic trade grades, Home Screen bar
 
 - Ran every desk setup through ten years (docs/STRATEGY_RESULTS.md "The desk's setups"). Dropped dips,
