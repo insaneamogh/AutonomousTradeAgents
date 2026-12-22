@@ -58,7 +58,7 @@ from trading_agents.strategies import STRATEGY_REGISTRY
 # registry change fails loudly here instead of the agent silently proposing
 # a now-stale id the guard's own `unknown_strategy` check would just deny
 # (CLAUDE.md §4.4: the same value living in two places will drift).
-_STRATEGY_IDS = ", ".join(sorted(STRATEGY_REGISTRY))
+_STRATEGY_IDS = ", ".join(sorted(s for s in STRATEGY_REGISTRY if not s.startswith("desk_")))
 
 _OUTPUT_JSON_SHAPE = """Return strict JSON ONLY:
 {

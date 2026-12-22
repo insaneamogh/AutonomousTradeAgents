@@ -267,7 +267,7 @@ def _to_proposal_dto(state: CouncilState) -> dict[str, Any] | None:
                 # Extra option-snapshot fields (bid/ask/OI/volume/IV/days-
                 # to-earnings) an options risk rule needs at execution time
                 # for a fresh liquidity/earnings re-check — see
-                # ApprovalProposalDto and drafter._draft_option_proposal.
+                # ApprovalProposalDto and drafter.draft_option_proposal.
                 "openInterest": p.get("open_interest"),
                 "volume": p.get("volume"),
                 "bid": p.get("bid"),
@@ -330,6 +330,7 @@ def _reasoning_block(final: CouncilState) -> dict[str, Any]:
         "execution_account": context.get("execution_account"),
         "hybrid_review": final.get("hybrid_review"),
         "shadow_rank": context.get("shadow_rank"),
+        "desk_pick": context.get("desk_pick"),
         "strategy_fit": final.get("strategy_fit"),
         "selected_direction": final.get("selected_direction"),
         "router_rationale": final.get("router_rationale"),

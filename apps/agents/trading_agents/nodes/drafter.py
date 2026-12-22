@@ -238,7 +238,7 @@ async def drafter_node(state: CouncilState, llm: LLM) -> CouncilState:
     # fixed to BUY/SELL/HOLD above (and HOLD already returned), so this can
     # only replace the SIZING path, never the verdict logic above it.
     if state.get("instrument") == "option":
-        return await _draft_option_proposal(
+        return await draft_option_proposal(
             state,
             data,
             strategy_id=strategy_id,
@@ -383,7 +383,7 @@ def draft_equity_proposal(
 # ─────────────────────────────────────────────────────────────────────
 
 
-async def _draft_option_proposal(
+async def draft_option_proposal(
     state: CouncilState,
     data: dict[str, Any],
     *,
@@ -569,7 +569,7 @@ async def _draft_option_proposal(
             "option_action": leg.action,
             "occ_symbol": leg.occ_symbol,
             "strike": leg.strike,
-            "expiry_date": leg.expiry,
+            "expiry_date": leg.expiry.isoformat(),
             "contract_type": leg.contract_type,
             "multiplier": 1 if lot_size else leg.multiplier,
             "lot_size": lot_size,

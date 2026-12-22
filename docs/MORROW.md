@@ -39,6 +39,24 @@ AUTO_APPROVE_ENABLED=0
 - On Railway, missing provider credentials or a zero spending limit selects Quant. With credentials and a positive budget, an unset mode selects Hybrid. Explicitly set Quant during evaluation. Local development without an explicit mode uses the legacy demo path. Run tests with provider and broker credentials removed.
 - Paid model calls require Postgres outside demo. MAX_DAILY_LLM_SPEND_USD caps estimated admissions across workers per UTC day. Optional MORROW_USER_DAILY_USD restricts each user within that total and denies unattributed requests. Reservations are recorded before dispatch and reconciled with usage. Missing usage or an ambiguous timeout retains a conservative charge. Provider invoices can differ from estimates.
 
+## Desk agent
+
+`MORROW_DESK=agent` replaces the US watchlist sweep and the trigger loop with one autonomous desk. It runs only in paper mode with live trading off, on a paper Alpaca connection. Unset, nothing changes.
+
+Every `DESK_INTERVAL_MINUTES` (default 30, minimum 10) while the US market is open, except the first and last ten minutes:
+
+1. Code scans the 300 most traded stocks and a few index, bond and gold funds on completed daily bars, plus today's quotes. It looks for ten setups: dip, gap run, breakout, leader, steady, macro, bounce, breakdown, day run and day drop. SPY against its 200-day average sets the market state. Within 2% either way counts as choppy, where long and bearish setups are both offered. Below that, no long stock setup is offered.
+2. One model call sees up to 24 setups, the open desk trades, the desk's own closed-trade record and recent headlines. It picks at most four, and for each the form (shares, bought call or bought put) and the hold, from five minutes to the setup's limit (up to two years). It can also close an open desk trade.
+3. Each pick goes through the normal drafting, risk, news veto, automatic approval and execution path. The model cannot set a symbol outside the list, a direction, a size, a price or a stop. An unreadable reply opens and closes nothing.
+
+Bearish trades are bought puts. The desk never shorts shares and never writes options. Total shares held stay within account equity, and no risk cap was raised for it. `AUTO_APPROVE_MAX_PER_DAY` still limits new trades.
+
+A setup and form with 20 closed trades and a negative average return rests for 28 days, then gets five trial trades.
+
+`GET /api/v1/agent/desk` returns the latest run. `python -m trading_agents.desk.dry_run [--agent]` scans the real market and places nothing.
+
+No setup has a proven edge. The daily ones were tested in [STRATEGY_RESULTS.md](STRATEGY_RESULTS.md) and none passed; the two intraday ones are untested; the model's judgement cannot be backtested. The paper record is the test.
+
 ## Research and rollback
 
 GET /api/v1/strategies/research/AAPL requires an authenticated, verified Alpaca paper account. It runs five reference strategies on completed daily bars with 260 warm-up and 60 evaluation bars per window. Results are reference simulations. The paired shadow comparison examines only completed Hybrid reviews, measuring directional change from the next session open to the fifth close. A review veto contributes zero to Hybrid. These gross signal returns exclude fees, slippage, portfolio constraints and fill uncertainty. They are separate from realized and Ghost P&L.

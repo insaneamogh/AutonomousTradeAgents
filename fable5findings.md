@@ -355,6 +355,20 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-22 — feat(agents): autonomous desk that picks the trade, its form and its hold
+
+- New `trading_agents/desk/` (scanner, data, one-call agent, trade memory) and
+  `services/council/desk.py`, on with `MORROW_DESK=agent`. See docs/MORROW.md "Desk agent".
+- Fixed on the way: an approved option trade from the deterministic path could never be
+  saved (`expiry_date` was a `date`, not JSON), so it vanished with only a log line.
+- Market state has a 2% band. The first dry-run called SPY "falling" at 0.1% under its
+  200-day average and hid every long stock.
+- VERIFIED: scan, agent, buy, exit end to end on Postgres and SimBroker for shares, a call
+  and a put; 14 rules broken one at a time, all caught against a passing control; dry-run in the
+  production container on real data (300 stocks, 38 setups, 1 paid call, nothing placed).
+- NOT verified: a live fill from the desk, today's-move setups on live quotes (market
+  closed), and any edge. No setup passed the backtest bar. Indian brokers are not on the desk yet.
+
 ### 2026-12-22 — feat(app): motion pass and Groww/INDmoney connect screens
 
 - Rolling figures, finger-tracked deck and sheets, chart scrubbing, a sun that

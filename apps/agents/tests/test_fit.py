@@ -21,8 +21,13 @@ from __future__ import annotations
 
 import pytest
 
-from trading_agents.strategies import STRATEGY_REGISTRY, rank_strategies
-from trading_agents.strategies.fit import MIN_FIT_TO_TRADE, best_strategy, blind_weight_fraction
+from trading_agents.strategies import rank_strategies
+from trading_agents.strategies.fit import (
+    _SCORERS,
+    MIN_FIT_TO_TRADE,
+    best_strategy,
+    blind_weight_fraction,
+)
 
 # ─────────────────────────────────────────────────────────────────────
 # blind_weight_fraction — the invariant its own docstring claims is tested
@@ -42,7 +47,7 @@ def test_blind_weight_stays_below_the_trade_floor() -> None:
     exactly 0.400 — see docs/PLAN_AGGRESSIVE_PROFILE.md §0's resulting hard
     floor of 0.41 on ``MIN_FIT_TO_TRADE``.
     """
-    for sid in STRATEGY_REGISTRY:
+    for sid in _SCORERS:
         frac = blind_weight_fraction(sid)
         assert frac < MIN_FIT_TO_TRADE, (
             f"{sid}: direction-blind weight share {frac:.3f} reaches "
@@ -75,7 +80,7 @@ def test_blind_weight_fraction_still_works_on_an_empty_dict() -> None:
     checks directly — this number moving a little, on every strategy's
     every symbol, is the documented, intentional cost of the feature.
     """
-    for sid in STRATEGY_REGISTRY:
+    for sid in _SCORERS:
         frac = blind_weight_fraction(sid)
         assert 0.0 <= frac <= 1.0
 

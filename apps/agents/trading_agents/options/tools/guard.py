@@ -593,7 +593,7 @@ class ToolGuard:
             return GuardVerdict(False, "malformed_symbol")
         # 6. Strategy registered.
         strategy = str(args.get("strategy", ""))
-        if strategy not in STRATEGY_REGISTRY:
+        if strategy not in STRATEGY_REGISTRY or strategy.startswith("desk_"):
             return GuardVerdict(False, "unknown_strategy")
         # 7. Direction matches the resolution the two agents already
         # reached — a contradicting tool call (or a missing resolution)

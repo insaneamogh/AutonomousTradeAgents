@@ -30,6 +30,8 @@ the scorer in `fit.py` before changing any of them.
 
 from __future__ import annotations
 
+from trading_agents.desk.opportunities import KINDS
+
 _HORIZON_DAYS: dict[str, int] = {
     # 20/50-day moving averages. A crossover resolves over the slower of
     # the two, not over the next session.
@@ -51,6 +53,8 @@ _HORIZON_DAYS: dict[str, int] = {
     # expansion that follows runs a few weeks.
     "vol_regime_switch": 15,
 }
+
+_HORIZON_DAYS |= {f"desk_{name}": max(1, kind.hold) for name, kind in KINDS.items()}
 
 _DEFAULT_HORIZON_DAYS = 20
 """Used only for a strategy id not in the table. Deliberately NOT the

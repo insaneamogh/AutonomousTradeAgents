@@ -14,7 +14,7 @@ from typing import Any, Literal
 from engine.risk.markets import market_of
 from trading_agents.budget import BudgetBlocked
 from trading_agents.llm import LLM, Model
-from trading_agents.nodes.drafter import draft_equity_proposal
+from trading_agents.nodes.drafter import draft_equity_proposal, draft_option_proposal
 from trading_agents.state import CouncilState
 
 logger = logging.getLogger("agents.node.quant")
@@ -61,7 +61,10 @@ def quant_hold_reason(state: CouncilState) -> str | None:
     """Check provenance and inputs before a quant or hybrid proposal."""
     context = state.get("context") or {}
     if state.get("instrument_preference") == "option" or state.get("instrument") == "option":
-        return "Options are unsupported in this council mode."
+        if not context.get("desk_pick"):
+            return "Options are unsupported in this council mode."
+        if (context.get("execution_account") or {}).get("is_paper") is not True:
+            return "The desk trades options on a paper account only."
     indian = market_of(state["symbol"]) == "IN"
     if indian and (context.get("execution_account") or {}).get("is_paper") is not True:
         return "Indian equities run unattended on a paper account only."
@@ -110,6 +113,25 @@ def _hold(state: CouncilState, reason: str) -> CouncilState:
     }
 
 
+def _with_desk_plan(drafted: CouncilState, pick: dict[str, Any]) -> CouncilState:
+    """The setup's stop and the agent's hold. Size stays the sizer's."""
+    proposal = drafted.get("proposal")
+    if not proposal:
+        return drafted
+    proposal = {**proposal, "time_stop_days": pick["hold_calendar_days"]}
+    if not proposal.get("is_option"):
+        price = float(drafted["context"]["last_price"])
+        # The broker only attaches a stop together with a target, so the target
+        # sits far away. The desk leaves on its own rules long before it.
+        proposal |= {
+            "stop_loss": round(price * (1 - pick["stop_pct"] / 100), 2),
+            "target_price": round(price * 2, 2), "r_multiple": None,
+            "rationale": f"{pick['reason']} Planned hold {pick['hold']}. Stop {pick['stop_pct']:g}% below; "
+                         "no profit target (the broker order carries a distant placeholder).",
+        }
+    return {**drafted, "proposal": proposal}
+
+
 async def quant_drafter_node(state: CouncilState) -> CouncilState:
     reason = quant_hold_reason(state)
     if reason:
@@ -122,15 +144,27 @@ async def quant_drafter_node(state: CouncilState) -> CouncilState:
     confidence = state.get("selector_confidence", 0.0)
     verdict: Literal["BUY", "SELL"] = "SELL" if direction == "short" else "BUY"
     winner = (state.get("strategy_fit") or {}).get("winner") or {}
+    text = {"rationale": winner.get("summary") or state.get("selector_rationale", "")}
+    pick = context.get("desk_pick")
+    if pick and state.get("instrument") == "option":
+        drafted = await draft_option_proposal(
+            state, text, strategy_id=strategy, direction=direction, verdict=verdict,
+            confidence=confidence, equity=float(context["portfolio_equity"]),
+        )
+        return _with_desk_plan(drafted, pick)
+    if pick and (direction != "long" or pick["form"] != "shares"):
+        return _hold(state, "The desk never shorts shares.")
     drafted = draft_equity_proposal(
         state,
-        {"rationale": winner.get("summary") or state.get("selector_rationale", "")},
+        text,
         strategy_id=strategy, direction=direction, verdict=verdict,
         confidence=confidence,
         last_price=float(context["last_price"]),
         equity=float(context["portfolio_equity"]),
         atr_14=float(context["technicals"]["atr_14"]),
     )
+    if pick:
+        drafted = _with_desk_plan(drafted, pick)
     proposal = drafted.get("proposal")
     if proposal:
         stop, target, entry = proposal["stop_loss"], proposal["target_price"], context["last_price"]
@@ -140,7 +174,7 @@ async def quant_drafter_node(state: CouncilState) -> CouncilState:
     return drafted
 
 
-def _clean(text: object, limit: int) -> str:
+def clean_text(text: object, limit: int) -> str:
     cleaned = " ".join(_UNSAFE_CHARS.sub(" ", str(text or "")).split())
     return cleaned if len(cleaned) <= limit else cleaned[: limit - 1].rstrip() + "…"
 
@@ -158,10 +192,10 @@ def _recent_headlines(state: CouncilState) -> list[dict[str, str]]:
             continue
         if at.tzinfo is None:
             at = at.replace(tzinfo=UTC)
-        title = _clean(row.get("headline"), _MAX_HEADLINE_CHARS)
+        title = clean_text(row.get("headline"), _MAX_HEADLINE_CHARS)
         if title and as_of - timedelta(hours=48) <= at <= as_of:
             found.append((at, {
-                "title": title, "source": _clean(row.get("source"), 32),
+                "title": title, "source": clean_text(row.get("source"), 32),
                 "at": at.astimezone(UTC).isoformat(timespec="minutes"),
             }))
     found.sort(key=lambda item: item[0], reverse=True)
@@ -255,7 +289,7 @@ async def event_veto_node(state: CouncilState, llm: LLM | None) -> CouncilState:
             "decision": data["decision"], "category": data["category"],
             # Old key, read by the paper comparison and the decision timeline.
             "verdict": "AGREE" if data["decision"] == "APPROVE" else "HOLD",
-            "reason": _clean(data["reason"], 300),
+            "reason": clean_text(data["reason"], 300),
             "model": response.model, "provider": response.provider,
         }
         review.update(verdict, cached=False)

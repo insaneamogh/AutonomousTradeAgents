@@ -804,6 +804,9 @@ def rank_strategies(
     return out
 
 
+DESK_CONFIDENCE = 0.7
+
+
 def best_strategy(
     features: Mapping[str, Any],
     *,
@@ -821,6 +824,16 @@ def best_strategy(
     ``trading_agents.nodes.strategy_fit``, which calls
     ``_has_usable_features`` again to tell the two HOLD reasons apart.
     """
+    pick = features.get("desk_pick")
+    if pick:
+        # The desk already chose. A fixed confidence keeps the model's
+        # enthusiasm out of position size.
+        chosen = StrategyFit(
+            strategy_id=pick["strategy"], direction=pick["direction"], fit=DESK_CONFIDENCE,
+            prior=0.5, prior_multiplier=1.0, score=DESK_CONFIDENCE, conviction=DESK_CONFIDENCE,
+            reason=pick["kind"], summary=pick["reason"],
+        )
+        return chosen, [chosen]
     ranked = rank_strategies(features, priors=priors, allow_shorts=allow_shorts)
     usable, _why_not = _has_usable_features(features)
     if not usable or not ranked or not ranked[0].tradable:

@@ -55,7 +55,21 @@ class StrategyMetadata:
     description: str
 
 
+_DESK: dict[str, tuple[str, Horizon, str]] = {
+    "dip": ("Desk: dip", "short", "Buy a sharp fall in a strong stock."),
+    "gap_run": ("Desk: gap", "mid", "Follow a strong gap on heavy volume."),
+    "breakout": ("Desk: breakout", "mid", "Buy a new 55-day high on volume."),
+    "leader": ("Desk: leader", "long", "Hold the strongest 12-month risers."),
+    "steady": ("Desk: steady", "long", "Hold calm stocks in long uptrends."),
+    "macro": ("Desk: macro", "long", "Hold rising bond, gold or foreign funds."),
+    "bounce": ("Desk: bounce", "short", "Buy an index after a panic."),
+    "breakdown": ("Desk: breakdown", "mid", "Put on a weak stock in a falling market."),
+    "day_run": ("Desk: running today", "intraday", "Follow a strong move today."),
+    "day_drop": ("Desk: selling off today", "intraday", "Put on a sharp fall today."),
+}
+
 STRATEGY_REGISTRY: dict[str, StrategyMetadata] = {
+    **{f"desk_{k}": StrategyMetadata(f"desk_{k}", *v) for k, v in _DESK.items()},
     "sma_crossover": StrategyMetadata(
         id="sma_crossover",
         display="SMA Crossover",

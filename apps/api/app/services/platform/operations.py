@@ -132,7 +132,7 @@ async def report(user_id: str) -> dict[str, Any]:
     from app.services.council.scan_funnel_service import build_scan_funnel_report_for_scheduler
     from app.services.council.scanner_status import build_scanner_status_report
     from app.services.platform.trading_mode import live_trading_state
-    from trading_agents.strategies.fit import _SCORERS
+    from trading_agents.strategies import STRATEGY_REGISTRY
 
     now = datetime.now(UTC)
     args = {"midnight": now.replace(hour=0, minute=0, second=0, microsecond=0), "uid": user_id}
@@ -203,7 +203,7 @@ async def report(user_id: str) -> dict[str, Any]:
                     "drawdownPct": breaker.observed_drawdown_pct, "thresholdPct": breaker.threshold_pct,
                     "haltedAccounts": counts["halted"], "lastReset": last,
                 },
-                "buyPauses": {k: "pause.buy." + k in paused for k in _SCORERS},
+                "buyPauses": {k: "pause.buy." + k in paused for k in STRATEGY_REGISTRY},
                 "autoApprove": {
                     "enabled": env_flag("AUTO_APPROVE_ENABLED"),
                     "todayTotal": counts["total"], "todayBusiestUser": counts["busiest"],

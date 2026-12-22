@@ -153,7 +153,7 @@ async def test_fit_only_ever_returns_registry_ids() -> None:
     from trading_agents.strategies import STRATEGY_REGISTRY, rank_strategies
     from trading_agents.strategies.fit import _SCORERS
 
-    assert set(_SCORERS) == set(STRATEGY_REGISTRY)
+    assert set(_SCORERS) == {s for s in STRATEGY_REGISTRY if not s.startswith("desk_")}
     ranked = rank_strategies({"technicals": {"trend_regime": "uptrend"}}, allow_shorts=True)
     assert {r.strategy_id for r in ranked} <= set(STRATEGY_REGISTRY)
 

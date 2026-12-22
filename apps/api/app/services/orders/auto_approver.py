@@ -147,6 +147,12 @@ async def _resolve_paper_connection(user_id: str) -> BrokerConnectionRecord | No
     )
 
 
+async def approvals_left_today(session_factory: async_sessionmaker, user_id: str) -> int:
+    """How many more trades may open unattended today."""
+    allowed = _env_int("AUTO_APPROVE_MAX_PER_DAY", _DEFAULT_MAX_PER_DAY)
+    return max(0, allowed - await _auto_approvals_today(session_factory, user_id))
+
+
 async def _auto_approvals_today(session_factory: async_sessionmaker, user_id: str) -> int:
     """Count of this user's auto-approved decisions since 00:00 UTC today."""
     uid = _to_uuid(user_id)

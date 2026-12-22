@@ -60,13 +60,14 @@ def test_cold_start_returns_one_row_per_registry_id(client: TestClient) -> None:
     body = r.json()
     assert body["windowDays"] == 30
     ids = {s["strategyId"] for s in body["strategies"]}
-    assert ids == {
+    assert {i for i in ids if not i.startswith("desk_")} == {
         "sma_crossover",
         "rsi_mean_reversion",
         "momentum",
         "breakout",
         "vol_regime_switch",
     }
+    assert {"desk_dip", "desk_leader", "desk_breakdown"} <= ids
     for s in body["strategies"]:
         assert s["confidence"] == 0.5
         assert s["decisionsInWindow"] == 0

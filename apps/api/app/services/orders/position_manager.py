@@ -1056,6 +1056,11 @@ async def _exit_reason(
         if reason is not None:
             return reason
 
+    # 0c. A desk trade meant to last minutes or hours carries its exact end.
+    exit_at = ((getattr(decision, "reasoning", None) or {}).get("desk_pick") or {}).get("exit_at")
+    if exit_at and now >= datetime.fromisoformat(exit_at):
+        return "agent_time"
+
     # 1. Time stop — Phase 0 calendar days, consistent with PDT/idempotency.
     time_stop_days = int(
         proposal.get("timeStopDays")

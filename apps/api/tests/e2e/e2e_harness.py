@@ -405,6 +405,7 @@ class SimConnection:
 # Modules that bind ``with_broker_client`` by name at import time; each
 # needs its own attribute patched.
 _BROKER_CLIENT_USERS = (
+    "app.services.council.desk",
     "app.services.orders.order_sync",
     "app.services.orders.position_manager",
     "app.services.orders.option_stops",
@@ -507,11 +508,10 @@ async def seed_pending_proposal(proposal: Any) -> None:
     from sqlalchemy import select, update
 
     from app.services.council.store import get_store
+    from app.services.orders.kite_paper import zerodha_paper_enabled
     from engine.db.models import AgentDecision, BrokerConnection
     from engine.db.session import async_session_factory
     from engine.risk.markets import broker_for_symbol
-
-    from app.services.orders.kite_paper import zerodha_paper_enabled
 
     await get_store().append_pending(proposal)
     user_id = uuid.UUID(FIXTURE_USER)

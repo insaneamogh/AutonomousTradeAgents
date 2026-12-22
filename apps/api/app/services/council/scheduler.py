@@ -417,6 +417,7 @@ class CouncilScheduler:
             self._tasks.append(asyncio.create_task(self._universe_refresh_loop()))
         else:
             logger.info("universe refresh disabled (set UNIVERSE_REFRESH_ENABLED=1 to arm it)")
+        self._tasks.append(asyncio.create_task(self._desk_loop()))
         if _flag("IV_SNAPSHOT_ENABLED", default=True):
             self._tasks.append(asyncio.create_task(self._iv_snapshot_loop()))
         else:
@@ -503,6 +504,48 @@ class CouncilScheduler:
             # Guard against a scan finishing inside the same minute it
             # started, which would otherwise re-fire immediately.
             await asyncio.sleep(61)
+
+    async def _desk_loop(self) -> None:
+        """The autonomous desk, through the US session. See council.desk."""
+        from app.services.council import desk
+
+        while True:
+            wait = 60
+            try:
+                if await desk.desk_enabled() and desk.minutes_left(datetime.now(UTC)) is not None:
+                    wait = desk.interval_minutes() * 60
+                    await self._run_desk_accounts()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("desk loop failed; it will try again")
+            await asyncio.sleep(wait)
+
+    async def _run_desk_accounts(self) -> None:
+        from app.services.council import desk
+        from app.services.notifications.ops_alerts import raise_ops_alert
+        from engine.db.session import async_session_factory
+
+        async with self._sweep_lock:
+            for conn in await _eligible_alpaca_accounts():
+                try:
+                    async with council_account(
+                        conn.user_id, broker="alpaca", expected_connection_id=conn.id
+                    ) as (provider, _):
+                        await desk.run_desk(
+                            conn, provider, session_factory=async_session_factory(),
+                            on_tally=partial(
+                                self._record_sweep_tally, kind="baseline", user_id=conn.user_id),
+                        )
+                    self.last_run_at = datetime.now(UTC)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.exception("desk run failed (user=%s)", conn.user_id)
+                    raise_ops_alert(
+                        "desk_failed", user_id=conn.user_id, title="Desk run failed",
+                        body=f"The trading desk raised {type(exc).__name__}. "
+                             "It will try again at the next run.")
 
     async def _india_loop(self) -> None:
         """The NSE sweep: IN_SCAN_TIMES_UTC (default 04:30 = 10:00 IST),
@@ -1003,11 +1046,13 @@ class CouncilScheduler:
 
     async def _run_alpaca_accounts(self, *, max_runs: int | None = None) -> None:
         """Run each opted-in account independently on its own active US watchlist."""
+        from app.services.council.desk import desk_enabled
         from engine.features import is_us_trading_day
         from engine.scanner import scanner_from_env
         from trading_agents.jobs.daily_cron import main as cron_main
 
-        if not is_us_trading_day(datetime.now(UTC).date()):
+        # The desk replaces the watchlist sweep and the trigger loop.
+        if await desk_enabled() or not is_us_trading_day(datetime.now(UTC).date()):
             return
         async with self._sweep_lock:
             accounts = await _eligible_alpaca_accounts()

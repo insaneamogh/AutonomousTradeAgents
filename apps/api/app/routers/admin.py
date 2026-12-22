@@ -107,9 +107,9 @@ async def operations(admin: Annotated[AuthedUser, Depends(require_admin)]) -> di
 async def pause_buys(strategy: str, paused: bool, admin: Annotated[AuthedUser, Depends(require_admin)]) -> dict:
     """Operator pause on new Alpaca equity buys. Never changes broker consent."""
     from engine.env import env_flag
-    from trading_agents.strategies.fit import _SCORERS
+    from trading_agents.strategies import STRATEGY_REGISTRY
 
-    if strategy not in _SCORERS:
+    if strategy not in STRATEGY_REGISTRY:
         raise HTTPException(404, "Unknown strategy.")
     if not env_flag("USE_POSTGRES"):
         raise HTTPException(503, "A durable settings store is required.")

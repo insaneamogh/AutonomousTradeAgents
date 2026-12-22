@@ -66,6 +66,19 @@ async def agent_accountability(user: Annotated[AuthedUser, Depends(require_real_
         return await accountability(db, user.id)
 
 
+@router.get("/desk")
+async def desk(user: Annotated[AuthedUser, Depends(require_real_auth)]) -> dict[str, Any]:
+    """The autonomous desk's latest run: what it saw, chose, passed on and closed."""
+    import json
+
+    from app.services.council.desk import desk_enabled, interval_minutes, latest_key
+    from app.services.platform.trading_mode import get_setting_store
+
+    saved = await get_setting_store().get(latest_key(user.id))
+    return {"enabled": await desk_enabled(), "everyMinutes": interval_minutes(),
+            "latest": json.loads(saved.value) if saved else None}
+
+
 @router.get("/autonomy", response_model=AutonomyReport, response_model_by_alias=True)
 async def autonomy(user: AuthedUser = Depends(get_current_user)) -> AutonomyReport:
     """Why the desk is or is not trading on its own. Read-only, no LLM."""

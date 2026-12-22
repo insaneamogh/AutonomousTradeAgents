@@ -469,7 +469,7 @@ async def test_options_drafter_bearish_thesis_buys_a_put_but_side_stays_buy(
 ) -> None:
     """A bearish ("short") thesis buys a PUT — it never opens a short
     option leg. `side` must stay "BUY" regardless of thesis direction;
-    see drafter._draft_option_proposal's docstring for why this is
+    see drafter.draft_option_proposal's docstring for why this is
     load-bearing for the short-side risk rules."""
     monkeypatch.setattr(drafter_mod, "complete_json", _mock_llm_verdict("SELL"))
     monkeypatch.setattr(
@@ -591,7 +591,7 @@ async def test_options_instrument_flag_absent_takes_the_equity_path(
 
 def test_options_proposal_side_buy_never_satisfies_short_requires_stop() -> None:
     """An options proposal carries stop_price=None (Alpaca has no bracket
-    for options — see drafter._draft_option_proposal's docstring) and
+    for options — see drafter.draft_option_proposal's docstring) and
     side="BUY" (forced, even for a bearish/put thesis). If ``side`` were
     ever allowed to drift to "SELL" for a bearish thesis (the equity
     path's own convention), `opens_short` would read it as opening an

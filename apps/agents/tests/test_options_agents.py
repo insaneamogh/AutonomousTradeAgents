@@ -1266,7 +1266,7 @@ def test_options_prompts_strategy_list_matches_registry() -> None:
     """Guards against the CLAUDE.md §4.4 drift: the strategy id list
     embedded in both prompts must track STRATEGY_REGISTRY, not a
     hand-copied snapshot of it."""
-    for strategy_id in STRATEGY_REGISTRY:
+    for strategy_id in (s for s in STRATEGY_REGISTRY if not s.startswith("desk_")):
         assert strategy_id in OPTIONS_BULL
         assert strategy_id in OPTIONS_BEAR
 
