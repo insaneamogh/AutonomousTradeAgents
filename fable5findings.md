@@ -355,6 +355,15 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-23 — test(desk): ask the model to score every new high, mark fixed first
+
+- `tests/eval/ai_rating.py`: 128 mornings and 612 stocks from February to November 2026, a wider list than
+  the live desk's, each stock once. The model scores all of them. Pass: its higher half beats its lower half on
+  the same morning past 95% of random splits, and by more than volume order does. Committed before any answer.
+- The owner approved MAX_DAILY_LLM_SPEND_USD=5 on Railway for two days. It goes back to 1 AFTER a UTC
+  midnight: lowering it on a day that already spent more would block the desk's model.
+- VERIFIED: 13 tests; a random scorer lands within 1.9 points, so an edge under that will not show.
+
 ### 2026-12-23 — docs(desk): the replay says the AI mostly follows the list
 
 - 46 real-name mornings, $0.63 of model calls through the normal ledger, stopped by its own limit. The AI's
