@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 from collections.abc import Generator
 from datetime import UTC, date, datetime
 from typing import NamedTuple
@@ -68,6 +69,7 @@ from broker.types import (
 )
 
 logger = logging.getLogger("broker.alpaca")
+_ADJUSTED_OCC_RE = re.compile(r"^[A-Z]{1,5}\d\d{6}[CP]\d{8}$")
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -1040,6 +1042,10 @@ async def list_option_chain_quotes(
         for occ_symbol, snapshot in (snapshots or {}).items():
             parsed = OccSymbol.try_parse(occ_symbol)
             if parsed is None:
+                if _ADJUSTED_OCC_RE.match(occ_symbol):
+                    # SOXS1..., SPGI1...: changed by a split or spin-off, so it no longer
+                    # stands for 100 shares. Expected, never traded, not worth a line each.
+                    continue
                 logger.warning(
                     "list_option_chain_quotes: unparseable OCC symbol %r for %s — skipping",
                     occ_symbol,

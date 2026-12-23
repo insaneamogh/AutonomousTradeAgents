@@ -16,6 +16,7 @@ steps 2-17 — it has its own equivalent sequence, described in that module:
    3. shortable_check            [SHORT] can we even borrow it
    4. short_requires_stop        [SHORT] no stop leg → no short
    5. lot_size_block             [IN] F&O whole-lot validity (may add flag)
+   5.5. buying back a short      only pdt_block still applies — see below
    6. min_council_confidence     don't even score a low-conviction trade
    7. min_specialist_avg_score   council disagreement floor
    8. pdt_block                  [US] regulatory hard line
@@ -72,7 +73,7 @@ from engine.risk.rules import (
     single_name_concentration,
     wash_sale,
 )
-from engine.risk.rules._short import opens_short
+from engine.risk.rules._short import covers_short_only, opens_short
 from engine.risk.types import (
     RiskCaps,
     RiskContext,
@@ -158,6 +159,24 @@ def evaluate(
             return d
         informational.extend(d.informational_flags)
         passed.append("lot_size_block")
+
+    # ── 5.5. Buying back a short is an exit ─────────────────────────
+    # Every rule below except PDT limits NEW exposure, and most of them read
+    # any BUY as new exposure. On 2026-12-22 sector_concentration refused to
+    # let the desk close a QQQ short because "adding QQQ" would pass the cap;
+    # position_size_cap could equally have trimmed an exit. Selling a long was
+    # already exempt from all of them.
+    if covers_short_only(working, context):
+        d = pdt_block(working, context, caps)
+        if d is not None and not d.approved:
+            return d
+        passed.append("pdt_block")
+        return RiskDecision(
+            approved=True,
+            reason="All risk checks passed.",
+            informational_flags=tuple(informational),
+            checks_passed=tuple(passed),
+        )
 
     # ── 6. Confidence floor ─────────────────────────────────────────
     # Self-gates out when the council recorded no confidence. Listing it

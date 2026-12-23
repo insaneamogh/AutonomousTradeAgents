@@ -344,6 +344,7 @@ class CouncilScheduler:
         self.account_status: dict[str, SimpleNamespace] = {}
         self._sweep_lock = asyncio.Lock()
         self._scanner_cooldowns: dict[str, object] = {}
+        self._unavailable: set[str] = set()
         self.last_run_at: datetime | None = None
         self.last_result: dict[str, int] | str | None = None
         # Trigger-loop observability, surfaced on /health/full and, in
@@ -1047,6 +1048,7 @@ class CouncilScheduler:
 
     async def _run_alpaca_accounts(self, *, max_runs: int | None = None) -> None:
         """Run each opted-in account independently on its own active US watchlist."""
+        from app.services.broker.broker_use import BrokerUnavailableError
         from app.services.council.desk import desk_enabled
         from engine.features import is_us_trading_day
         from engine.scanner import scanner_from_env
@@ -1107,6 +1109,12 @@ class CouncilScheduler:
                         self.last_result = {"exit_code": code, "symbols": len(symbols)}
                 except asyncio.CancelledError:
                     raise
+                except BrokerUnavailableError as exc:
+                    # Said once per connection. A traceback every five minutes for a
+                    # disconnected account buried the errors that mattered.
+                    if conn.id not in self._unavailable:
+                        self._unavailable.add(conn.id)
+                        logger.warning("council account skipped (user=%s): %s", conn.user_id, exc)
                 except Exception:
                     logger.exception("council account sweep failed (user=%s)", conn.user_id)
 

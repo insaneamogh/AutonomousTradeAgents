@@ -187,20 +187,32 @@ def _held_for(decision: Any, now: datetime) -> str:
     return f"{age.days} days" if age.days else f"{int(age.total_seconds() // 60)} minutes"
 
 
-async def _close(session_factory: Any, user_id: str, decision: Any, why: str) -> bool:
+async def _close(session_factory: Any, user_id: str, decision: Any, why: str) -> bool | None:
+    """True when a closing order went in, None when one was already on its way."""
     from app.services.orders.position_manager import _close_position, _has_in_flight_close
 
     async with session_factory() as session:
         if await _has_in_flight_close(session, decision.id):
-            return False
+            return None
     try:
         done = await _close_position(
             session_factory, user_id=user_id, decision=decision, reason="agent_signal")
     except Exception:
         logger.exception("desk: could not close %s", decision.symbol)
         return False
+    if not done:
+        logger.warning("desk: %s was NOT closed (%s)", decision.symbol, why)
+        return False
     logger.info("desk: closing %s: %s", decision.symbol, why)
-    return bool(done)
+    return True
+
+
+def _planned(decision: Any) -> str:
+    """The hold chosen when the trade was opened."""
+    hold = str(((getattr(decision, "reasoning", None) or {}).get("desk_pick") or {}).get("hold") or "")
+    if not hold[:-1].isdigit():
+        return "unknown"
+    return f"{hold[:-1]} {'minutes' if hold[-1] == 'm' else 'sessions'}"
 
 
 def _with_picks(provider: Any, picks: dict[str, dict[str, Any]]) -> Any:
@@ -300,7 +312,7 @@ async def run_desk(
         held = by_symbol.get(wire)
         trades.append(OpenTrade(
             f"P{i}", str(d.id), d.symbol, d.selected_strategy.removeprefix("desk_"), _form(d),
-            _held_for(d, now), round(held.unrealized_pl_pct, 1) if held else None))
+            _held_for(d, now), round(held.unrealized_pl_pct, 1) if held else None, _planned(d)))
 
     # SPY held by the cash fund counts as cash: it is sold when a trade needs the money.
     fund_on = cash_fund.enabled()
@@ -334,6 +346,7 @@ async def run_desk(
     last = await _last_run(user_id)
     same_day = last is not None and datetime.fromisoformat(last["at"]).astimezone(_NY).date() == today
     known = set(last.get("considered", [])) if last and same_day else set()
+    passed = dict(last.get("passedToday") or {}) if last and same_day else {}
     asked = last.get("aiCalls", 0) if last and same_day else 0
     asked_at = datetime.fromisoformat(last["aiAt"]) if last and same_day and last.get("aiAt") else None
     fresh = {o.id for o, _ in offered} - known
@@ -356,13 +369,17 @@ async def run_desk(
             llm = LLM()
         choice = await decide(
             llm, build_prompt(market=market, minutes_left=left, offered=offered, open_trades=trades,
-                              record=record.summary(history), news=news, room=room),
+                              record=record.summary(history), news=news, room=room, passed=passed),
             offered, trades, max_picks=min(MAX_PICKS, trades_left), user_id=user_id)
 
     by_ref = {t.ref: d for t, d in zip(trades, still_open, strict=True)}
+    not_closed = []
     for trade, why in choice.exits:
-        if await _close(session_factory, user_id, by_ref[trade.ref], why):
+        closed = await _close(session_factory, user_id, by_ref[trade.ref], why)
+        if closed:
             run["exits"].append({"symbol": trade.symbol, "by": "agent", "reason": why})
+        elif closed is False:
+            not_closed.append(trade.symbol)
 
     picks = {}
     for p in choice.picks:
@@ -388,12 +405,18 @@ async def run_desk(
             await _save(user_id, {**last, "exits": [*last["exits"], *run["exits"]],
                                   "cashFund": run.get("cashFund") or last.get("cashFund"),
                                   "problem": problem or last.get("problem")})
+        logger.info("desk: checked %d symbols, %d found, nothing new to ask", len(bars), len(found))
         return run
     answered = ask and choice.problem is None
     run |= {"considered": sorted(known | ({o.id for o, _ in offered} if answered else set())),
-            "aiCalls": asked + ask, "aiAt": now.isoformat() if ask else None}
+            "passedToday": {k: why for k, why in {**passed, **dict(choice.passed)}.items()
+                            if k not in {p.opportunity.id for p in choice.picks}},
+            # An exit that did not go through is asked about again on the next look.
+            "aiCalls": asked + ask, "aiAt": now.isoformat() if ask and not not_closed else None}
     run |= {
-        "market_view": choice.market_view, "problem": choice.problem, "dropped": list(choice.dropped),
+        "market_view": choice.market_view, "dropped": list(choice.dropped),
+        "problem": choice.problem or (
+            f"Could not close {', '.join(not_closed)}. Trying again in a few minutes." if not_closed else None),
         "picks": [{"symbol": s, **{k: p[k] for k in ("kind", "direction", "form", "hold", "conviction", "reason", "evidence")}}
                   for s, p in picks.items()],
         "passed": [{"symbol": names[i], "reason": why} for i, why in choice.passed],

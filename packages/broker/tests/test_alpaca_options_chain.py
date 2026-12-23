@@ -306,3 +306,14 @@ async def test_expiration_window_reaches_the_request(monkeypatch: pytest.MonkeyP
     assert received[0].expiration_date_gte == gte
     assert received[0].expiration_date_lte == lte
     assert received[0].underlying_symbol == "AAPL"
+
+
+async def test_a_split_adjusted_contract_is_skipped_quietly(monkeypatch: pytest.MonkeyPatch, caplog) -> None:
+    """They filled thousands of log lines a day on 2026-12-22."""
+    monkeypatch.setattr(
+        alpaca_option_data, "OptionHistoricalDataClient",
+        _fake_option_data_client_class(get_option_chain_result={
+            s: _snapshot(s) for s in ("SOXS1270115P00010000", "garbage")}),
+    )
+    assert await list_option_chain_quotes("SOXS", api_key="k", secret_key="s") == []
+    assert "garbage" in caplog.text and "SOXS1270115" not in caplog.text

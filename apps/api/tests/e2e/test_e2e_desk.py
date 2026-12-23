@@ -14,6 +14,7 @@ import pytest
 from e2e_harness import (
     FIXTURE_USER,
     SimBroker,
+    _Held,
     api_client,
     fleet_tick,
     occ_for,
@@ -609,3 +610,88 @@ async def test_a_fund_that_jumped_in_a_downtrend_is_shorted_only_when_allowed(wo
     assert d.risk_approved, (d.risk_veto_rule, d.risk_reason, d.reasoning.get("drafter_rationale"))
     assert world.sim.held["KRE"].qty < 0
     assert float(d.proposal["stopLoss"]) > bars[-1].close > float(d.proposal["targetPrice"])
+
+
+def jumped_fund() -> list[DailyBar]:
+    bars = history(DOWN)
+    for back, up in ((3, 3.0), (2, 6.0), (1, 9.0)):
+        c = bars[-back].close + up
+        bars[-back] = replace(bars[-back], open=c - 2, high=c + 0.1, low=c - 2.1, close=c)
+    return bars
+
+
+async def _short_qqq_beside_spy(world, monkeypatch) -> None:
+    monkeypatch.setenv("ALLOW_SHORTS", "1")
+    world.bars = {"SPY": history(UP), "QQQ": jumped_fund()}
+    world.sim.set_price("QQQ", world.bars["QQQ"][-1].close)
+    await world.run(take("shares", "4d"))
+    assert world.sim.held["QQQ"].qty < 0
+    # The cash fund's SPY, more than a quarter of the account.
+    world.sim.set_price("SPY", 700.0)
+    world.sim.held["SPY"] = _Held(50, 700.0)
+
+
+def end_first(_facts: Any) -> dict:
+    return {**nothing(_facts), "exits": [{"id": "P1", "reason": "News broke the reason."}]}
+
+
+async def test_a_short_can_be_closed_while_idle_cash_sits_in_spy(world, outbox, monkeypatch) -> None:
+    """2026-12-22: the risk check refused this as if it were buying more of the market."""
+    await _short_qqq_beside_spy(world, monkeypatch)
+    result, model = await world.run(end_first, later=True)
+    assert '"planned_hold": "4 sessions"' in model.prompts[0]
+    assert [(e["symbol"], e["by"]) for e in result["exits"]] == [("QQQ", "agent")], result
+    assert "QQQ" not in world.sim.held and world.sim.held["SPY"].qty == 50
+
+
+async def test_an_exit_that_fails_is_shown_and_tried_again_on_the_next_look(world, outbox, monkeypatch) -> None:
+    from app.services.orders import position_manager
+
+    await _short_qqq_beside_spy(world, monkeypatch)
+    real = position_manager._close_position
+
+    async def refused(*_a: Any, **_k: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(position_manager, "_close_position", refused)
+    result, _ = await world.run(end_first, later=True)
+    assert result["exits"] == [] and "Could not close QQQ" in result["problem"]
+    monkeypatch.setattr(position_manager, "_close_position", real)
+    result, model = await world.run(end_first)  # Not an hour later: the next look.
+    assert len(model.prompts) == 1 and result["exits"][0]["symbol"] == "QQQ" and result["problem"] is None
+    assert "QQQ" not in world.sim.held
+
+
+async def test_the_agent_is_reminded_what_it_turned_down_today(world, outbox) -> None:
+    world.bars = {"SPY": history(UP), "AAPL": new_high()}
+    await world.run(lambda f: {**nothing(f), "passed": [
+        {"id": o["id"], "reason": "Takeover price."} for o in f["opportunities"]]})
+    world.bars["MSFT"] = new_high()
+    world.sim.set_price("MSFT", world.bars["MSFT"][-1].close)
+    _, model = await world.run(nothing)
+    facts = json.loads(model.prompts[0].split("\n<news>")[0])
+    assert {o["symbol"]: o.get("passed_earlier") for o in facts["opportunities"]} == {
+        "AAPL": "Takeover price.", "MSFT": None}
+
+
+async def test_a_disconnected_account_is_reported_once_not_every_scan(monkeypatch, caplog) -> None:
+    from app.services.broker.broker_use import BrokerUnavailableError
+    from app.services.council import scheduler
+
+    async def accounts() -> list[Any]:
+        return [SimpleNamespace(user_id="u", id="c", auto_approve_consent=False)]
+
+    async def watchlist(_user: str) -> tuple:
+        return ["AAPL"], {"AAPL": "equity"}
+
+    def gone(*_a: Any, **_k: Any) -> Any:
+        raise BrokerUnavailableError("Reconnect Alpaca.")
+
+    monkeypatch.setattr("engine.features.is_us_trading_day", lambda _d: True)
+    monkeypatch.setattr(scheduler, "_eligible_alpaca_accounts", accounts)
+    monkeypatch.setattr(scheduler, "_account_watchlist", watchlist)
+    monkeypatch.setattr(scheduler, "council_account", gone)
+    s = scheduler.CouncilScheduler()
+    for _ in range(3):
+        await s._run_alpaca_accounts(max_runs=1)
+    assert caplog.text.count("Reconnect Alpaca.") == 1 and "Traceback" not in caplog.text

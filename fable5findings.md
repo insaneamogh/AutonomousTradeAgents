@@ -355,6 +355,23 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-23 — fix(risk): let a short be bought back, and show the desk its own plans
+
+- At 20:33 UTC on 2026-12-22 the desk tried to close its 2-share QQQ short and `sector_concentration`
+  refused: the BUY counted as adding to `etf_broad`, already 36% because idle cash sits in SPY.
+  Only `drawdown_halt` exempted covers. `position_size_cap` could also have trimmed one. A BUY that only
+  reduces a short now skips every entry limit; `pdt_block` still applies.
+- The desk logged "closing QQQ" although it was refused, then would not have asked again for an hour. A
+  refused exit is now logged as NOT closed, shown in the app and retried on the next look.
+- The model ended that four-session trade after five hours because the prompt never showed the planned
+  hold and "trades closed the same day lost" read as "exit now". It also took QQQ an hour after turning
+  it down as too similar to XLK. It now sees `planned_hold` and `passed_earlier`.
+- Log noise: a disconnected account is reported once, not as a traceback every five minutes;
+  split-adjusted option symbols are skipped quietly; a quiet look logs one line.
+- Day result: equity $92,493 to $93,098 (+$605). GILD +$1,216, SPY +$71, the model's trades -$5.
+- VERIFIED: 2,400 tests pass; ten fixes broken one at a time were each caught.
+  NOT verified: a live buy-back of a short past the old limit (market closed).
+
 ### 2026-12-22 — fix(exits): watch a trade whose broker stop was cancelled, keep keys out of logs
 
 - `_close_position` cancels every resting order on a symbol. Closing one lot of AVGO and DRAM at 14:31

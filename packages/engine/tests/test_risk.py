@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 
+import pytest
+
 from engine.risk import (
     ClosedTrade,
     PortfolioPosition,
@@ -266,3 +268,37 @@ def test_wash_sale_silent_when_different_symbol() -> None:
     d = evaluate(_buy(symbol="AAPL"), ctx)  # buying a different ticker
     assert d.approved
     assert "wash_sale_warning" not in d.informational_flags
+
+
+# ─────────────────────────────────────────────────────────────────────
+# Buying back a short is an exit
+# ─────────────────────────────────────────────────────────────────────
+
+
+def _short_book(**kw: object) -> RiskContext:
+    """2026-12-22: a small QQQ short beside a third of the account in SPY."""
+    return _ctx(open_positions=(
+        PortfolioPosition("SPY", 46, 727.5, 36_000.0, "etf_broad"),
+        PortfolioPosition("QQQ", -2, 668.0, -1_340.0, "etf_broad"),
+    ), **kw)
+
+
+@pytest.mark.parametrize("caps", [
+    RiskCaps(), RiskCaps(max_position_pct=0.5), RiskCaps(max_open_positions=1),
+    RiskCaps(max_correlation_cluster=1), RiskCaps(max_single_name_pct=0.5),
+    RiskCaps(min_council_confidence=0.99),
+])
+def test_no_entry_limit_can_refuse_or_shrink_buying_back_a_short(caps: RiskCaps) -> None:
+    d = evaluate(_buy("QQQ", 2, 670.0), _short_book(), caps)
+    assert d.approved and d.adjusted_qty is None, d.reason
+
+
+def test_buying_more_than_the_short_is_a_new_trade_and_still_limited() -> None:
+    d = evaluate(_buy("QQQ", 3, 670.0), _short_book(), RiskCaps())
+    assert not d.approved and d.veto_rule == "sector_concentration"
+
+
+def test_the_day_trade_rule_still_applies_to_buying_back_a_short() -> None:
+    ctx = _short_book(account_equity=15_000.0, day_trades_last_5d=3)
+    d = evaluate(_buy("QQQ", 2, 670.0, closes_intraday_position=True), ctx, RiskCaps())
+    assert not d.approved and d.veto_rule == "pdt_block"

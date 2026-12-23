@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
@@ -9,7 +10,14 @@ import pytest
 
 from engine.features.technicals import DailyBar
 from trading_agents.desk import opportunities as opp
-from trading_agents.desk.agent import OpenTrade, hold_until, parse_hold, read_reply
+from trading_agents.desk.agent import (
+    SYSTEM,
+    OpenTrade,
+    build_prompt,
+    hold_until,
+    parse_hold,
+    read_reply,
+)
 from trading_agents.desk.record import Closed, resting, summary
 
 NOW = datetime(2026, 12, 22, 16, 0, tzinfo=UTC)
@@ -270,3 +278,16 @@ def test_a_losing_kind_rests_then_gets_five_more_trades() -> None:
 def test_the_record_says_when_it_is_too_thin() -> None:
     assert summary(closes(1.0, -1.0))[0]["note"] == "too few to judge"
     assert summary(closes(*[2.0] * 10))[0]["average_return_pct"] == 2.0
+
+
+def test_the_agent_sees_the_plan_of_each_trade_and_what_it_turned_down() -> None:
+    """2026-12-22: it ended a four-session trade after five hours, not knowing the plan,
+    and took a trade it had turned down an hour earlier."""
+    text = build_prompt(
+        market=opp.Market(NOW.date(), "choppy", 0.0, 20.0), minutes_left=60, offered=OFFER,
+        open_trades=[replace(TRADE, planned="4 sessions")], record=[], news={}, room={},
+        passed={"macro:GLD": "Too similar to P1.", "fade:XLK": "Not offered now."})
+    facts = json.loads(text.split("\n<news>")[0])
+    assert facts["open_trades"][0]["planned_hold"] == "4 sessions"
+    assert [o.get("passed_earlier") for o in facts["opportunities"]] == [None, "Too similar to P1."]
+    assert "planned_hold" in SYSTEM and "passed_earlier" in SYSTEM
