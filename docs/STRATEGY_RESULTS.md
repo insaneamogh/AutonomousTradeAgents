@@ -211,6 +211,32 @@ trades, so weak evidence).
 The hidden-name part was not run, because with these instructions it would mostly measure that list order.
 Telling a one-point edge from luck needs about 840 mornings.
 
+### Can it choose, when asked to? (2026-12-23)
+
+`ai_rating.py` gave the same model new instructions: score every stock at a new high from 0 to 100, from its
+numbers and that morning's headlines. Mornings from February to November 2026. The mark, set beforehand: the
+higher-scored half beats the lower half on the same morning past 95% of random splits, and by more than volume
+order does.
+
+| Run | Mornings | Stocks | Higher less lower half | Random did as well | |
+|---|---:|---:|---:|---:|---|
+| New one-year highs | 128 | 612 | +1.9 points | 2.5% | Passed |
+| Repeat: new three-month highs, other trades | 99 | 392 | -1.2 points | 91% | **Failed** |
+| Both | 227 | 1,004 | +0.7 points, range -0.8 to +2.2 | 15% | Not shown |
+
+**The first pass did not repeat, so the live instructions stay as they are.** The second list is a different setup,
+so skill limited to one-year highs is not ruled out, but nothing here is strong enough to act on.
+
+Sorting by the last month's gain looked better than the model in 2026 (+2.4 and +1.5). Over 2017-25 it gave +0.1 on
+1,211 mornings, so do not use it either. Volatility, volume and 12-month gain also gave about +0.1.
+
+Two results that cost nothing to learn:
+
+- **A longer list of new highs has no edge.** One-year highs on 1.2x volume in the wider list, each counted once,
+  averaged 0.0% against SPY in 2026 and -0.1% over 5,704 trades in 2017-25. The live list is the 300 most
+  traded on 1.5x volume. This is evidence against scanning 1,000 stocks for the same setup.
+- New three-month highs that are not one-year highs averaged -2.1% against SPY in 2026. Do not add them.
+
 ## The signals trading on paper before the desk
 
 23,350 signals, 57 symbols, against holding the same basket, net of 10 bps a round trip:

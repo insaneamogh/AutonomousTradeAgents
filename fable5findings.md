@@ -355,6 +355,15 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-23 — docs(desk): the AI's choosing did not repeat, so nothing live changes
+
+- Repeat on 392 other stocks: -1.17 points, random did as well 91%. Both runs pooled +0.72, range -0.8 to +2.2.
+  The live prompt is unchanged. Scores and outcomes are in tests/eval/fixtures/ai_rating_2026-12-23.jsonl.
+- Free by-product: a wider list of new highs averages nothing over SPY, so the 1,000-stock scan is off the list.
+- All three runs cost $2.10. MAX_DAILY_LLM_SPEND_USD is still 5 on Railway and must go back to 1 after
+  00:00 UTC on 2026-12-24 (a one-shot reminder is set in the session, which dies with it).
+- VERIFIED: 121 eval tests pass. NOT covered: the model's exits, forms and holds, and a repeat on one-year highs.
+
 ### 2026-12-23 — test(desk): the scoring run passed; repeat it on other stocks
 
 - First run, 128 mornings, 612 stocks, $0.89: higher half less lower half +1.92 points the same morning (95% range
