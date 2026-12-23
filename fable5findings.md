@@ -355,6 +355,15 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-23 — test(desk): replay past mornings to the model, rules fixed first
+
+- `tests/eval/ai_replay.py` shows the desk's model past mornings through the live scanner, prompt and
+  headlines, and scores its picks with the live scorecard. 108 mornings from February 2026 with real names
+  (its training data ends in January 2026) and 1,330 from 2017 to 2025 with names hidden.
+- The mark is in the file's docstring and was committed before any answer was seen.
+- VERIFIED: 4,074 of 4,077 stock setups match the earlier backtest, 3 are extra, none missing. 82 sampled
+  headlines all predate their morning. Seven tests cover look-ahead, hidden names, repeats and the statistics.
+
 ### 2026-12-23 — fix(desk): the dry run crashed on a removed name
 
 - `python -m trading_agents.desk.dry_run` raised AttributeError on `opp.INDEX_ETFS`, removed on 2026-12-22.
