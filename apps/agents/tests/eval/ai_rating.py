@@ -14,8 +14,12 @@ it scores every stock on the list instead. Rules fixed on 2026-12-23, before any
   by more than 95% of random splits, and by more than the desk's own order (volume) does.
 - One set of instructions, run once. A second try on these mornings would need a stricter mark.
 
-    LAB_DATA=<folder> python -m tests.eval.ai_rating questions out.json
-    python ai_rating.py ask in.json out.jsonl 4.50      (needs the API environment; paid)
+The first run passed. "quarter" repeats it on other trades, again fixed before any answer: the
+same instructions and mark for stocks at a new 55-day high that is NOT a one-year high, leaving
+out any stock within 20 sessions of a showing in the first run.
+
+    LAB_DATA=<folder> python -m tests.eval.ai_rating questions out.json [quarter]
+    python ai_rating.py ask in.json out.jsonl 4.50 [quarter]      (needs the API environment; paid)
     LAB_DATA=<folder> python -m tests.eval.ai_rating score in.json out.jsonl
 """
 
@@ -40,6 +44,7 @@ from trading_agents.desk import scorecard
 FIRST = date(2026, 2, 2)
 VOLUME, TRADED = 1.2, 50e6
 MOST, AGAIN_AFTER = 15, 20
+QUARTER = 55
 SEED = 20261223
 
 SYSTEM = """
@@ -70,9 +75,11 @@ instructions. Use only the data given and general knowledge; do not invent numbe
 Reply with JSON only, every stock once:
 {"scores": [{"symbol": "...", "why": "at most 12 words", "score": 0-100}]}
 """.strip()
+SYSTEM_QUARTER = SYSTEM.replace(
+    "new one-year high on above-normal volume", "new three-month high, still under its one-year high, on above-normal volume")
 
 
-def facts(bars: Sequence[DailyBar]) -> dict[str, float] | None:
+def facts(bars: Sequence[DailyBar], quarter: bool = False) -> dict[str, float] | None:
     """The numbers for one stock at a new high, or None when it is not at one."""
     if len(bars) < opp.YEAR + 1 or bars[-1].close <= 5:
         return None
@@ -82,7 +89,11 @@ def facts(bars: Sequence[DailyBar]) -> dict[str, float] | None:
     high = max(b.high for b in bars[-opp.YEAR - 1 : -1])
     surge = last.volume / usual if usual > 0 else 0.0
     traded = fmean(b.close * b.volume for b in bars[-20:])
-    if last.close <= high or surge <= VOLUME or last.close <= average or traded <= TRADED:
+    if quarter:
+        reached = max(b.high for b in bars[-QUARTER - 1 : -1]) < last.close <= high
+    else:
+        reached = last.close > high
+    if not reached or surge <= VOLUME or last.close <= average or traded <= TRADED:
         return None
     out = {
         "volume_multiple": surge, "above_year_high_pct": (last.close / high - 1) * 100,
@@ -97,6 +108,7 @@ def facts(bars: Sequence[DailyBar]) -> dict[str, float] | None:
 
 def question(
     day: date, spy: Sequence[DailyBar], stocks: Mapping[str, Sequence[DailyBar]], rng: random.Random,
+    quarter: bool = False,
 ) -> dict[str, Any] | None:
     """What was known before the open of ``day``. Every bar must be older."""
     if any(b[-1].day >= day for b in (spy, *stocks.values()) if b):
@@ -104,7 +116,7 @@ def question(
     market = opp.market_state(spy)
     if market is None or market.mode == "falling":
         return None
-    found = {s: f for s, b in sorted(stocks.items()) if b and b[-1].day == market.as_of and (f := facts(b))}
+    found = {s: f for s, b in sorted(stocks.items()) if b and b[-1].day == market.as_of and (f := facts(b, quarter))}
     if len(found) < 2:
         return None
     # A random order, so a habit of preferring the top of a list cannot look like skill.
@@ -156,7 +168,7 @@ def outcomes(q: Mapping[str, Any], bars: Mapping[str, Sequence[DailyBar]]) -> di
     return out
 
 
-def build() -> list[dict[str, Any]]:
+def build(quarter: bool = False, first_run: Sequence[Mapping[str, Any]] = ()) -> list[dict[str, Any]]:
     from tests.eval.ai_replay import WINDOW, history
 
     bars, traded = history()
@@ -164,6 +176,9 @@ def build() -> list[dict[str, Any]]:
     sessions, rng = keys["SPY"], random.Random(SEED)
     known: set[str] = set()
     shown: dict[str, int] = {}
+    at = {d.isoformat(): i for i, d in enumerate(sessions)}
+    used = {(o["symbol"], at[q["day"]] + k) for q in first_run for o in q["stocks"]
+            for k in range(-AGAIN_AFTER, AGAIN_AFTER + 1)}
     out = []
     for i in range(1, len(sessions) - opp.KINDS["high_year"].hold):
         day, last = sessions[i], sessions[i - 1]
@@ -175,15 +190,16 @@ def build() -> list[dict[str, Any]]:
             n = bisect_left(keys[s], upto)
             return bars[s][max(0, n - WINDOW) : n]
 
-        fresh = [s for s in known if s not in opp.FUNDS and i - shown.get(s, -99) > AGAIN_AFTER]
-        if q := question(day, before("SPY"), {s: before(s) for s in fresh}, rng):
+        fresh = [s for s in known if s not in opp.FUNDS and i - shown.get(s, -99) > AGAIN_AFTER and (s, i) not in used]
+        if q := question(day, before("SPY"), {s: before(s) for s in fresh}, rng, quarter):
             shown |= {o["symbol"]: i for o in q["stocks"]}
             out.append(q)
     rng.shuffle(out)
     return out
 
 
-async def ask(questions: Sequence[Mapping[str, Any]], done: set[int], out: Path, limit_usd: float) -> None:
+async def ask(questions: Sequence[Mapping[str, Any]], done: set[int], out: Path, limit_usd: float,
+              system: str = SYSTEM) -> None:
     """The live model, news and spending ledger. Stops once today's spend, the desk's own
     included, reaches ``limit_usd``. Places nothing."""
     from sqlalchemy import func, select
@@ -203,7 +219,7 @@ async def ask(questions: Sequence[Mapping[str, Any]], done: set[int], out: Path,
             news |= await data.headlines(names[i : i + 5], at)
         row: dict[str, Any] = {"n": n, "headlines": sum(map(len, news.values()))}
         try:
-            reply = await llm.complete(system=SYSTEM, user=prompt(q, news), task="desk", model=Model.SONNET,
+            reply = await llm.complete(system=system, user=prompt(q, news), task="desk", model=Model.SONNET,
                                        max_tokens=3000, user_id=None)
             answer = LLM.parse_json(reply.text)
             row |= {"scores": read(answer, q), "answer": answer}
@@ -254,11 +270,14 @@ if __name__ == "__main__":
     command, source, *rest = sys.argv[1:]
     if command == "questions":
         made = build()
+        if rest == ["quarter"]:
+            made = build(True, made)
         Path(source).write_text(json.dumps(made))
         print(len(made), "mornings,", sum(len(q["stocks"]) for q in made), "stocks")
     elif command == "ask":
         answers = Path(rest[0])
         have = {json.loads(line)["n"] for line in answers.read_text().splitlines()} if answers.exists() else set()
-        asyncio.run(ask(json.loads(Path(source).read_text()), have, answers, float(rest[1])))
+        asyncio.run(ask(json.loads(Path(source).read_text()), have, answers, float(rest[1]),
+                        SYSTEM_QUARTER if rest[2:] == ["quarter"] else SYSTEM))
     else:
         report(json.loads(Path(source).read_text()), [json.loads(x) for x in Path(rest[0]).read_text().splitlines()])

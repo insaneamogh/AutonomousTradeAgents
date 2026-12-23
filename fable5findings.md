@@ -355,6 +355,16 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-23 — test(desk): the scoring run passed; repeat it on other stocks
+
+- First run, 128 mornings, 612 stocks, $0.89: higher half less lower half +1.92 points the same morning (95% range
+  -0.2 to +4.1), random did as well 2.5%, volume order +0.14. It passes the mark.
+- DOUBT: sorting by one-month gain gave +2.42 on the same mornings. That sort gives +0.14 over 1,211 mornings of
+  2017-25, so it was luck in 2026, and the model leans partly the same way. With momentum and volatility taken
+  out the model keeps +1.2 (standard error 1.6), which alone proves nothing.
+- So a second run, fixed before any answer: same instructions and mark, 392 other stocks on 99 mornings.
+- VERIFIED: the first run's questions rebuild byte for byte; 12 rules broken one at a time were each caught.
+
 ### 2026-12-23 — test(desk): ask the model to score every new high, mark fixed first
 
 - `tests/eval/ai_rating.py`: 128 mornings and 612 stocks from February to November 2026, a wider list than

@@ -32,6 +32,19 @@ def test_only_new_highs_on_volume_are_shown() -> None:
     assert ask(A=bars()) is None
 
 
+def test_the_second_run_shows_only_other_highs() -> None:
+    def peaked(at: int) -> list[DailyBar]:
+        rows = bars()
+        b = rows[at]
+        return [*rows[:at], DailyBar(b.day, b.open, 200.0, b.low, b.close, b.volume), *rows[at + 1 :]]
+
+    # A year high, one 100 days ago that is still above, and one inside the last 55 days.
+    stocks = {"YEAR": bars(), "A": peaked(200), "B": peaked(200), "RECENT": peaked(280)}
+    q = rating.question(DAY, bars(jump=0), stocks, random.Random(1), quarter=True)
+    assert q is not None and {o["symbol"] for o in q["stocks"]} == {"A", "B"}
+    assert "three-month" in rating.SYSTEM_QUARTER and "three-month" not in rating.SYSTEM
+
+
 def test_a_later_bar_is_refused() -> None:
     with pytest.raises(ValueError, match="answer"):
         ask(A=bars(), B=bars(301))
@@ -50,7 +63,7 @@ def reply(*rows: tuple[str, object]) -> dict:
 
 
 @pytest.mark.parametrize("answer", [
-    reply(("A", 90)), reply(("A", 90), ("A", 10)), reply(("A", 90), ("B", "high")), reply(("A", 90), ("B", 101)),
+    reply(("A", 90)), reply(("A", 90), ("A", 10)), reply(("A", 90), ("A", 10), ("B", 5)), reply(("A", 90), ("B", "high")), reply(("A", 90), ("B", 101)),
     reply(("A", 90), ("B", 10), ("C", 5)), reply(("A", True), ("B", 10)), {"scores": "none"}, None,
 ])
 def test_an_incomplete_answer_is_thrown_away(answer: object) -> None:
