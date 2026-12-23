@@ -695,3 +695,37 @@ async def test_a_disconnected_account_is_reported_once_not_every_scan(monkeypatc
     for _ in range(3):
         await s._run_alpaca_accounts(max_runs=1)
     assert caplog.text.count("Reconnect Alpaca.") == 1 and "Traceback" not in caplog.text
+
+
+async def test_flatten_all_leaves_a_clean_book_and_the_desk_starts_again_when_allowed(world, outbox, monkeypatch) -> None:
+    """The owner's book on 2026-12-23: a desk short, a desk long, SPY held as cash and
+    shares no decision owns."""
+    from app.services.broker.broker_store import get_broker_store
+
+    monkeypatch.setenv("DESK_CASH_FUND", "SPY")
+    await _short_qqq_beside_spy(world, monkeypatch)
+    world.bars["AAPL"] = new_high()
+    world.sim.set_price("AAPL", world.bars["AAPL"][-1].close)
+    await world.run(take("shares", "4w"))
+    world.sim.set_price("GILD", 160.0)
+    world.sim.held["GILD"] = _Held(200, 155.0)
+    await fleet_tick(monkeypatch)
+    assert set(world.sim.held) == {"QQQ", "AAPL", "SPY", "GILD"}
+
+    async with api_client() as api:
+        out = (await api.post("/api/v1/positions/flatten-all")).json()
+    for _ in range(3):
+        await fleet_tick(monkeypatch)
+    assert not world.sim.held, out
+    assert all(d.closed_at for d in await decisions() if d.fill_qty)
+    resting = [o.symbol for o in world.sim.orders.values() if o.status.value in ("accepted", "new", "pending")]
+    assert resting == [], "an old stop left behind could open a position"
+    store = get_broker_store()
+    [conn] = await store.list_connections(FIXTURE_USER)
+    assert not conn.auto_approve_consent
+
+    await store.set_auto_approve_consent(conn.id, enabled=True)
+    world.bars["MSFT"] = new_high()
+    world.sim.set_price("MSFT", world.bars["MSFT"][-1].close)
+    result, _ = await world.run(take("shares", "4w"))
+    assert [p["symbol"] for p in result["picks"]] == ["MSFT"] and world.sim.held["MSFT"].qty > 0

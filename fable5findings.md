@@ -355,6 +355,14 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-23 — test(desk): rehearse flatten-all on the owner's book
+
+- The owner plans to flatten and start clean. New scenario: a desk short, a desk long, SPY held as cash and
+  unowned GILD shares all close, no order is left resting, automatic trades go off, and the desk trades
+  again once they are allowed. No product code changed.
+- VERIFIED: it fails when consent is kept. It does NOT catch the short-cover veto of 2026-12-22, which
+  `test_a_short_can_be_closed_while_idle_cash_sits_in_spy` covers. NOT verified: the real button on Alpaca.
+
 ### 2026-12-23 — feat(desk): score the AI against simple choices, end a halt at the next session
 
 - Owner asked for both. `desk_setups` (migration 0028) keeps every setup the model answered on, with its
