@@ -355,6 +355,16 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-23 — fix(desk): the dry run crashed on a removed name
+
+- `python -m trading_agents.desk.dry_run` raised AttributeError on `opp.INDEX_ETFS`, removed on 2026-12-22.
+  Nothing tested it. It now uses `opp.FUNDS`, as the live desk does. The live desk was never affected.
+- Measured with the live scanner, 22 sessions from 2026-11-20: 18 stock setups on 6 days, none on the
+  other 16. SPY was more than 2% under its 200-day average on 6 of them, when no stock is offered.
+  Earlier sessions have too little history loaded to count.
+- VERIFIED: the new test fails without the fix; 862 agent tests pass. Broker, saved orders and breaker
+  read back in production and agree. NOT done: flatten-all, which is the owner's tap.
+
 ### 2026-12-23 — test(desk): rehearse flatten-all on the owner's book
 
 - The owner plans to flatten and start clean. New scenario: a desk short, a desk long, SPY held as cash and

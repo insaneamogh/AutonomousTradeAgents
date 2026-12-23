@@ -29,10 +29,9 @@ async def run(*, agent: bool, limit: int) -> None:
         return
     print(f"history {len(bars)} symbols, last session {market.as_of}, market {market.mode} "
           f"({market.spy_vs_200d_pct:+.1f}% vs 200-day, volatility {market.spy_vol_pct:.0f}%)")
-    funds = {*opp.INDEX_ETFS, *opp.MACRO_ETFS}
     live = await data.quotes([*symbols, "SPY"])
     found = [o for s in symbols if s in bars for o in opp.daily_setups(s, bars[s], market)]
-    found += [o for s in sorted(funds & bars.keys()) for o in opp.fund_setups(s, bars[s], market)]
+    found += [o for s in opp.FUNDS if s in bars for o in opp.fund_setups(s, bars[s], market)]
     if "SPY" in live:
         spy = (live["SPY"].price / bars["SPY"][-1].close - 1) * 100
         found += [o for s in symbols if s in live and s in bars
