@@ -56,7 +56,8 @@ def test_a_setup_shown_again_counts_once_on_its_first_showing() -> None:
 def test_buying_more_on_good_mornings_is_not_counted_as_choosing() -> None:
     good = [[(9.0, True), (9.0, True), (9.0, False)]] * 20
     bad = [[(-9.0, True), (-9.0, False), (-9.0, False)]] * 20
-    assert replay.edge([*good, *bad]) == 0
+    everything = [[(9.0, True)] * 3] * 20
+    assert replay.edge([*good, *bad, *everything]) == 0
 
 
 def test_skill_is_found_and_guessing_is_not() -> None:

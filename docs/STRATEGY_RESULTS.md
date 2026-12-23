@@ -188,6 +188,29 @@ cleared, the first one (February 2018) leaves +5.6% and +3.2% a year.
 **This account**, 2026-09-02 to 12-22: 13 closed options, 1 winner, -$9,055. Shares +$1,245
 with open positions. Total -$7,812.
 
+### Does the AI choose well? (2026-12-23)
+
+`ai_replay.py` showed the desk's model 46 mornings from February to November 2026 that had at least two
+stock setups, with the live prompt, real names and that morning's headlines. Its training data ends in
+January 2026. Results are against SPY over the same days, by the live scorecard's rules.
+
+| Choice | Taken | Against SPY | Refused | Against SPY |
+|---|---:|---:|---:|---:|
+| The AI | 109 | +1.01% | 20 | -2.26% |
+| First four on the list, no AI | 107 | +1.01% | 22 | -1.96% |
+| Every setup | 129 | +0.50% | 0 | |
+
+**It fails the mark set beforehand.** Taken less refused on the same morning is +1.8 points, 95% range -5.1 to
++9.2, and random choices did as well 35% of the time. Only 14 mornings had both, so skill is not ruled out
+either. The clearer finding needs no statistics: **on 36 of 46 mornings the AI chose exactly the first four on
+the list.** It took 136 of 158 new highs and mostly refused for lack of room. Its instructions tell it to take
+the available ones. Trades it was more confident in did no better (4 and 5 of 5: -0.4%; 3 of 5: +3.8%; few
+trades, so weak evidence).
+
+"First four" is itself unproven: in 2017-25 it gave +0.5 points on the same morning, range -0.9 to +1.9.
+The hidden-name part was not run, because with these instructions it would mostly measure that list order.
+Telling a one-point edge from luck needs about 840 mornings.
+
 ## The signals trading on paper before the desk
 
 23,350 signals, 57 symbols, against holding the same basket, net of 10 bps a round trip:

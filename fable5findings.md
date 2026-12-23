@@ -355,6 +355,17 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-23 — docs(desk): the replay says the AI mostly follows the list
+
+- 46 real-name mornings, $0.63 of model calls through the normal ledger, stopped by its own limit. The AI's
+  choice equals "first four on the list" on 36 of them. It fails the mark; 14 mornings with both a pick and
+  a refusal are too few to rule skill in or out. docs/STRATEGY_RESULTS.md has the table.
+- Not run: 62 mornings with one setup, and the hidden-name part. Neither is worth paying for until the
+  instructions ask for a judgement. A replay call costs 1.4 cents, more than a live one.
+- TIME LIMIT: Sonnet 4.6 retires no sooner than 2027-02-17 and newer Sonnet and Opus models know 2026, so
+  the real-name test only works on the current model.
+- VERIFIED: seven rules of the replay broken one at a time were each caught, control passed.
+
 ### 2026-12-23 — test(desk): replay past mornings to the model, rules fixed first
 
 - `tests/eval/ai_replay.py` shows the desk's model past mornings through the live scanner, prompt and
