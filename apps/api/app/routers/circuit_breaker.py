@@ -33,6 +33,7 @@ def _to_response(s: cb.CircuitBreakerStatus) -> CircuitBreakerResponse:
         halted_at=s.halted_at,
         observed_drawdown_pct=s.observed_drawdown_pct,
         threshold_pct=s.threshold_pct,
+        resumes_at=s.resumes_at,
     )
 
 

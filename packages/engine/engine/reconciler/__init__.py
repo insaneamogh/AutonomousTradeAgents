@@ -11,11 +11,16 @@ Public surface:
     )
 
 Architecture rule (PLAN.md §6.4 + §12): the reconciler is the only thing
-that flips ``circuit_breaker_state``. Halt persists until the user
-explicitly acknowledges via the API — no auto-unhalt on a new trading day.
+that flips ``circuit_breaker_state``. A halt lasts until the user acknowledges
+it, or on the autonomous paper desk until the next session opens.
 """
 
-from engine.reconciler.breaker import BreakerTransition, evaluate_breaker
+from engine.reconciler.breaker import (
+    BreakerTransition,
+    evaluate_breaker,
+    next_session_open,
+    start_session,
+)
 from engine.reconciler.poller import (
     AlpacaBrokerPoller,
     BrokerPoller,
@@ -39,5 +44,7 @@ __all__ = [
     "ReconcilerConfig",
     "ReconcilerTickResult",
     "evaluate_breaker",
+    "next_session_open",
+    "start_session",
     "write_snapshot",
 ]

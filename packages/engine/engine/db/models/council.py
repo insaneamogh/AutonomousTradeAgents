@@ -7,6 +7,7 @@
     decision_reviews     Phase 4 operator hand-grading (mig 0006).
     llm_calls            Cost ledger: every Anthropic call (mig 0007).
     ghost_outcomes       What non-executed picks would have done (mig 0008).
+    desk_setups          What the desk's model was shown and chose (mig 0028).
 
 This is the LLM-facing half of the schema. It records proposals and
 rationale; it never records an authorization to trade — that decision is
@@ -16,12 +17,14 @@ made by the deterministic risk engine and lands in ``trading``.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -347,3 +350,29 @@ class ChatActionPreview(Base):
     token: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     action: Mapped[dict] = mapped_column(JSONB, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class DeskSetup(Base):
+    """One setup the desk's model was asked about, chosen or not, with the price at
+    that moment. ``trading_agents.desk.scorecard`` follows each one by the setup's own
+    rules, so the model's choices can be compared with what it turned down."""
+
+    __tablename__ = "desk_setups"
+    __table_args__ = (UniqueConstraint("user_id", "day", "setup_id", name="uq_desk_setups_user_day_setup"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    setup_id: Mapped[str] = mapped_column(String(48), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(16), nullable=False)
+    picked: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    price: Mapped[float] = mapped_column(Float, nullable=False)
+    spy_price: Mapped[float] = mapped_column(Float, nullable=False)
+    # The last finished day and its closes as they read then. A later split or dividend
+    # changes that day's adjusted close, and the ratio corrects the two prices above.
+    ref_day: Mapped[date] = mapped_column(Date, nullable=False)
+    ref_close: Mapped[float] = mapped_column(Float, nullable=False)
+    spy_ref_close: Mapped[float] = mapped_column(Float, nullable=False)
+    asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

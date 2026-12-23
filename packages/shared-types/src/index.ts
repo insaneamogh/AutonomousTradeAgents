@@ -389,6 +389,8 @@ export interface CircuitBreakerResponse {
   haltedAt: string | null;
   observedDrawdownPct: number | null;
   thresholdPct: number | null;
+  /** When trading restarts by itself. Absent: only the user can restart it. */
+  resumesAt?: string | null;
 }
 
 // ─────────────────────────────────────────────────────────────────────

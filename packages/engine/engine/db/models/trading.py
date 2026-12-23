@@ -174,8 +174,8 @@ class CircuitBreakerState(Base):
 
     When ``status='halted'`` the orchestrator must not propose any new BUY
     orders. SELL/exit orders are still allowed (to flatten). The halt
-    persists until the user explicitly acknowledges — there is NO automatic
-    un-halt on a new trading day. This is intentional.
+    persists until the user explicitly acknowledges. Only the autonomous paper
+    desk clears it by itself, at the next session (``breaker.start_session``).
     """
 
     __tablename__ = "circuit_breaker_state"

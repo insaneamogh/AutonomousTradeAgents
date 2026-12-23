@@ -1,8 +1,8 @@
 """evaluate_breaker — flip ``circuit_breaker_state`` to halted when drawdown breaches threshold.
 
-PLAN.md §12 + AGENTV1's Step 8 ("don't auto-unhalt"): once halted, the row
-stays halted until the user explicitly acknowledges. This function only
-TRIPS — it never un-trips.
+``evaluate_breaker`` only TRIPS. Once halted, the row stays halted until the user
+acknowledges it, or until ``start_session`` clears it on an account that restarts by
+itself (the owner's choice on 2026-12-23, for the paper desk only).
 
 Idempotent: calling repeatedly on the same already-halted user is a no-op.
 """
@@ -12,14 +12,16 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from engine.db.models import CircuitBreakerState, PositionsSnapshot
+from engine.features.market_calendar import us_market_session_bounds
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,6 +39,44 @@ class BreakerTransition:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def next_session_open(after: datetime) -> datetime | None:
+    """When the first US session on a later New York day opens."""
+    day = after.astimezone(ZoneInfo("America/New_York")).date()
+    for ahead in range(1, 11):
+        bounds = us_market_session_bounds(day + timedelta(days=ahead))
+        if bounds is not None:
+            return bounds[0]
+    return None
+
+
+async def start_session(
+    session: AsyncSession, *, user_id: uuid.UUID, now: datetime, restart_halts: bool
+) -> str | None:
+    """Arm the breaker again for a new session. Returns the status it cleared, or None.
+
+    An acknowledged halt covers the day it was acknowledged. Left alone it switched the
+    breaker off for good: ``evaluate_breaker`` skips every status but "normal".
+    A halt nobody acknowledged is cleared only with ``restart_halts``.
+    """
+    row = await session.get(CircuitBreakerState, user_id)
+    if row is None or row.status == "normal" or (row.status == "halted" and not restart_halts):
+        return None
+    since = row.halted_at if row.status == "halted" else row.acknowledged_at or row.halted_at
+    opens = next_session_open(since) if since else now
+    if opens is None or now < opens:
+        return None
+    was = row.status
+    # Only if nothing changed it since it was read, for example a fresh acknowledgement.
+    cleared = await session.execute(
+        update(CircuitBreakerState)
+        .where(CircuitBreakerState.user_id == user_id, CircuitBreakerState.status == was)
+        .values(status="normal")
+        .returning(CircuitBreakerState.user_id)
+    )
+    await session.commit()
+    return was if cleared.scalar_one_or_none() else None
 
 
 async def evaluate_breaker(

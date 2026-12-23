@@ -29,11 +29,32 @@ export interface DeskRun {
   passed: { symbol: string; reason: string }[];
 }
 
+interface ScoreGroup {
+  setups: number;
+  finished: number;
+  gainPct: number | null;
+  vsSpyPct: number | null;
+}
+
+/** Every setup the AI was shown, followed by the same rules whether it took it or not. */
+export interface DeskScore {
+  since: string;
+  at: string;
+  taken: ScoreGroup;
+  refused: ScoreGroup;
+  every: ScoreGroup;
+  verdict: { state: 'early' | 'unclear' | 'better' | 'worse'; text: string };
+  /** Setups that have not seen a close yet. */
+  waiting: number;
+  money: { trades: number; pnl: number; spyPnl: number };
+}
+
 export interface DeskStatus {
   enabled: boolean;
   everyMinutes: number;
   nextAt: string | null;
   latest: DeskRun | null;
+  score?: DeskScore | null;
 }
 
 export function useDesk() {

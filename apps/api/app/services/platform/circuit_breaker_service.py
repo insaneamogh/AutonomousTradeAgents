@@ -5,10 +5,11 @@ drawdown breach (deterministic, engine-side). This service is the read +
 acknowledge surface the mobile app needs to render DESIGN.md's mandated
 persistent danger banner and let the user clear it.
 
-Acknowledge semantics (PLAN.md §12 — the halt does NOT auto-clear): the
-user explicitly acknowledges the drawdown, which flips the row to
-``manual_override`` and stamps who/when. Only then do new BUYs pass the
-``drawdown_halt`` risk rule again (it blocks only while status=='halted').
+The user acknowledges the drawdown, which flips the row to ``manual_override``
+and stamps who/when. New BUYs then pass the ``drawdown_halt`` risk rule again (it
+blocks only while status=='halted'), and the breaker is armed again at the next
+session. The autonomous paper desk needs no acknowledgement: its halt ends at the
+next session, which ``resumes_at`` names (engine.reconciler.breaker.start_session).
 Postgres-only — MockStore dev mode is never halted.
 """
 
@@ -32,9 +33,24 @@ class CircuitBreakerStatus:
     halted_at: datetime | None = None
     observed_drawdown_pct: float | None = None
     threshold_pct: float | None = None
+    resumes_at: datetime | None = None
+    """When trading restarts by itself. None: only the user can restart it."""
 
 
 _NORMAL = CircuitBreakerStatus(halted=False)
+
+
+async def _resumes_at(user_id: str, halted_at: datetime | None) -> datetime | None:
+    from app.services.council.desk import restarts_by_itself
+    from app.services.council.scheduler import _eligible_alpaca_accounts
+    from engine.reconciler import next_session_open
+
+    if halted_at is None:
+        return None
+    for conn in await _eligible_alpaca_accounts():
+        if str(conn.user_id) == user_id and await restarts_by_itself(conn):
+            return next_session_open(halted_at)
+    return None
 
 
 async def get_status(user_id: str) -> CircuitBreakerStatus:
@@ -65,6 +81,7 @@ async def get_status(user_id: str) -> CircuitBreakerStatus:
         threshold_pct=(
             float(row.halt_threshold_pct) if row.halt_threshold_pct is not None else None
         ),
+        resumes_at=await _resumes_at(str(uid), row.halted_at),
     )
 
 

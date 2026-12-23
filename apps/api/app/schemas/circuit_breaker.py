@@ -13,3 +13,4 @@ class CircuitBreakerResponse(CamelCaseModel):
     halted_at: datetime | None = None
     observed_drawdown_pct: float | None = None
     threshold_pct: float | None = None
+    resumes_at: datetime | None = None

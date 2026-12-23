@@ -31,6 +31,7 @@ from engine.db.models.accounts import (
 from engine.db.models.council import (
     AgentDecision,
     DecisionReview,
+    DeskSetup,
     GhostOutcome,
     LlmCall,
     StrategyConfidence,
@@ -51,6 +52,7 @@ __all__ = [
     "BrokerConnection",
     "CircuitBreakerState",
     "DecisionReview",
+    "DeskSetup",
     "DeviceToken",
     "GhostOutcome",
     "IvHistory",

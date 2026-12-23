@@ -3,8 +3,8 @@
 If the user's circuit breaker is already halted (drawdown threshold breached
 on a prior tick), block every proposal that is a NEW BET. Exits — a SELL
 that only closes/reduces a long, or a BUY that only covers/reduces a short —
-are allowed so the user can flatten. Halt persists until the user explicitly
-acknowledges — no automatic un-halt on a new trading day.
+are allowed so the user can flatten. This rule never clears a halt. See
+``reconciler.breaker`` for who does.
 
 If the breaker is NOT halted but today's P&L has just crossed the threshold,
 flip the breaker AND block this proposal. Subsequent ticks see the persisted
@@ -65,8 +65,7 @@ def drawdown_halt(
             approved=False,
             reason=(
                 f"Daily drawdown {context.daily_pnl_pct:.2f}% breached halt "
-                f"threshold {caps.daily_drawdown_halt_pct:.2f}%. Agent halted; "
-                "user must acknowledge to resume."
+                f"threshold {caps.daily_drawdown_halt_pct:.2f}%. New trades are halted."
             ),
             veto_rule="drawdown_halt_just_tripped",
         )

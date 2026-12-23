@@ -23,6 +23,7 @@ from sqlalchemy import select
 
 from app.services.broker.broker_store import BrokerConnectionRecord
 from app.services.broker.broker_use import with_broker_client
+from app.services.council import desk_score
 from app.services.orders import cash_fund
 from app.services.platform.trading_mode import get_setting_store, live_trading_state, trading_mode
 from engine.env import env_flag
@@ -65,6 +66,13 @@ async def desk_enabled() -> bool:
     return trading_mode() == "paper" and not (await live_trading_state()).enabled
 
 
+async def restarts_by_itself(conn: Any) -> bool:
+    """Whether a drawdown halt ends at the next session without the owner's tap:
+    only on a paper account that lets the desk trade. The owner asked for it on
+    2026-12-23. In ten years of tests, a next-day restart cost nothing."""
+    return bool(conn.is_paper and conn.auto_approve_consent) and await desk_enabled()
+
+
 def interval_minutes() -> int:
     try:
         return max(5, int(os.environ.get("DESK_INTERVAL_MINUTES", "5")))
@@ -102,7 +110,8 @@ async def status(user_id: str, now: datetime | None = None) -> dict[str, Any]:
         c.user_id == user_id and c.auto_approve_consent for c in await _eligible_alpaca_accounts())
     following = next_run(now, _checked.get(user_id) or (datetime.fromisoformat(latest["at"]) if latest else None)) if on else None
     return {"enabled": on, "everyMinutes": interval_minutes(),
-            "nextAt": following.isoformat() if following else None, "latest": latest}
+            "nextAt": following.isoformat() if following else None, "latest": latest,
+            "score": await desk_score.saved(user_id)}
 
 
 async def _last_run(user_id: str) -> dict[str, Any] | None:
@@ -397,6 +406,19 @@ async def run_desk(
             run["cashFund"] = await cash_fund.rebalance(conn, live["SPY"].price, session_factory=session_factory)
         except Exception:
             logger.exception("desk: the SPY cash holding could not be adjusted")
+    try:
+        prices = {s: q.price for s, q in live.items()}
+        if ask and choice.problem is None:
+            await desk_score.remember(
+                session_factory, user_id, shown=[o for o, _ in offered],
+                picked={p.opportunity.id for p in choice.picks}, bars=bars, prices=prices, now=now)
+        if "SPY" in live:
+            await desk_score.update(
+                session_factory, user_id, positions=by_symbol, bars=bars, spy_now=prices["SPY"],
+                decisions=[*open_rows, *(d for d in closed_rows if _is_desk(d))],
+                today=today, late=late, now=now)
+    except Exception:
+        logger.exception("desk: the scorecard could not be updated")
     names = {o.id: o.symbol for o, _ in offered}
     _checked[user_id] = now
     if not ask and last and same_day:

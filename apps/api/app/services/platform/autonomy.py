@@ -225,7 +225,7 @@ async def _check_breaker(user_id: str) -> AutonomyCheck:
             id="breaker", label="Circuit breaker", ok=False, severity="blocker",
             detail="The drawdown breaker is latched: "
             + (s.reason or "trading is halted") + ".",
-            fix="Acknowledge the breaker",
+            fix="Restarts at the next market open" if s.resumes_at else "Acknowledge the breaker",
         )
     return AutonomyCheck(
         id="breaker", label="Circuit breaker", ok=True, severity="blocker",

@@ -3,8 +3,8 @@
 //
 // Renders nothing until the reconciler has halted the account on a daily
 // drawdown breach. While halted, new BUYs are blocked server-side by the
-// deterministic `drawdown_halt` rule; this banner is the only way the user
-// clears it — "Acknowledge & resume" flips the breaker to manual_override.
+// deterministic `drawdown_halt` rule. "Acknowledge & resume" flips the breaker
+// to manual_override. The autonomous paper desk also restarts by itself, at `resumesAt`.
 // Kept prominent + non-dismissable-without-acknowledging on purpose.
 
 import { Text, View } from 'react-native';
@@ -52,6 +52,9 @@ export function CircuitBreakerBanner({ onReviewPositions }: { onReviewPositions?
       <Text className="text-[14px] leading-[20px] text-white/90">
         {data.reason ?? `Daily drawdown limit hit${dd}.`} New buys are blocked; sells to flatten
         still go through.
+        {data.resumesAt
+          ? ` Trading restarts by itself ${new Date(data.resumesAt).toLocaleString(undefined, { weekday: 'long', hour: 'numeric', minute: '2-digit' })}.`
+          : ''}
       </Text>
       <DrawdownMeter data={data} />
       {ack.isError ? <Text accessibilityLiveRegion="polite" className="text-white">Could not resume trading. Try again.</Text> : null}

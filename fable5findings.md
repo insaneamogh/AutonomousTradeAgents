@@ -355,6 +355,20 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-23 — feat(desk): score the AI against simple choices, end a halt at the next session
+
+- Owner asked for both. `desk_setups` (migration 0028) keeps every setup the model answered on, with its
+  price. `desk/scorecard.py` follows taken and refused setups by the same rules. `desk_score.py` saves the
+  result twice a session, `GET /agent/desk` returns it as `score`, and the Agents tab shows it.
+- `reconciler.breaker.start_session` ends a halt at the first session on a later New York day, only on a
+  paper account that lets the desk trade. A day already down 3% at that point halts again.
+- BUG found on the way: an acknowledged halt stayed `manual_override` for good and `evaluate_breaker` skips
+  every status but `normal`, so the owner's breaker could not latch since 2026-12-14. New trades were
+  still refused on a day down 3%. It is now armed again at the next session, for every account.
+- VERIFIED: 2,434 Python and 236 app tests pass; 22 rules broken one at a time were each caught; both screens
+  checked in a browser at phone size with sample data.
+  NOT verified: a real halt and restart, and a score made from a live session.
+
 ### 2026-12-23 — fix(risk): let a short be bought back, and show the desk its own plans
 
 - At 20:33 UTC on 2026-12-22 the desk tried to close its 2-share QQQ short and `sector_concentration`

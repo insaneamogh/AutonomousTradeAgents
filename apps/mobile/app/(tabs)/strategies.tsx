@@ -8,6 +8,7 @@ import { DirectionPill, HeroHeadline } from '@/components/bento';
 import { AgentActivity } from '@/components/daybook/AgentActivity';
 import { AgentPipeline } from '@/components/daybook/AgentPipeline';
 import { DeskCard } from '@/components/daybook/DeskCard';
+import { DeskScore } from '@/components/daybook/DeskScore';
 import { MarketScan } from '@/components/daybook/AgentProgress';
 import { AccordionCard } from '@/components/daybook/MotionPrimitives';
 import { PaperComparison } from '@/components/daybook/PaperComparison';
@@ -40,6 +41,7 @@ export default function StrategiesScreen() {
         </View>
 
         <DeskCard />
+        <DeskScore />
 
         <AgentPipeline />
 

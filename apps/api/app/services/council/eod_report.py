@@ -119,7 +119,7 @@ def render_report(r: DailyReport) -> tuple[str, str]:
     lines.append(f"Council decisions {r.decisions_today}, LLM{scope} {_spend(r.llm_spend_usd)} "
                  f"over {r.llm_calls} call(s)")
     if r.breaker_status == "halted":
-        lines.append("Breaker HALTED: no new entries until acknowledged")
+        lines.append("Breaker HALTED: no new entries")
     if r.ghost is not None:
         lines.append(
             f"Ghost marks: created {r.ghost.get('created', 0)}, "

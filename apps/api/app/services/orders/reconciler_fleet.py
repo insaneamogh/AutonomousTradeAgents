@@ -28,6 +28,7 @@ import contextlib
 import logging
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from app.services.broker.broker_use import with_broker_client
@@ -235,6 +236,30 @@ class ReconcilerFleet:
             )
         return self._mock_reconciler
 
+    async def _start_session(self, uid: str, conns: list) -> bool:
+        """Re-arm the breaker when a new session opens, and end a halt on the
+        autonomous paper desk. Returns whether this account restarts by itself."""
+        from app.services.council.desk import restarts_by_itself
+        from engine.reconciler import start_session
+
+        restarts = any([await restarts_by_itself(c) for c in conns])
+        async with self.session_factory() as session:
+            cleared = await start_session(
+                session, user_id=uuid.UUID(uid), now=datetime.now(UTC), restart_halts=restarts
+            )
+        if cleared:
+            logger.warning("fleet: new session, breaker armed again for user=%s (was %s)", uid, cleared)
+        if cleared == "halted":
+            from app.services.notifications.notifications import (
+                schedule_position_event_notification,
+            )
+
+            schedule_position_event_notification(
+                user_id=uid, title="Trading restarted", data_kind="ops_alert",
+                body="A new session has opened, so the desk can trade again after its halt.",
+            )
+        return restarts
+
     async def tick(self) -> int:
         """One fleet pass. Returns the number of users reconciled."""
         conns = []
@@ -343,6 +368,15 @@ class ReconcilerFleet:
             except Exception:
                 logger.exception("fleet: account identity check failed for user=%s", uid)
 
+            restarts = False
+            if broker_name == "alpaca":
+                try:
+                    restarts = await self._start_session(
+                        uid, [c for c in conns if (c.user_id, c.broker) == (uid, broker_name)]
+                    )
+                except Exception:
+                    logger.exception("fleet: could not re-arm the breaker for user=%s", uid)
+
             try:
                 result = await self._reconciler_for(uid, broker_name).tick()
                 completed("Reconciler")
@@ -361,8 +395,9 @@ class ReconcilerFleet:
                         title="Trading halted",
                         body=(
                             "The daily drawdown breaker tripped. New entries are "
-                            "blocked until you acknowledge it in the app; open "
-                            "positions keep their exits."
+                            + ("blocked until the next market open" if restarts
+                               else "blocked until you acknowledge it in the app")
+                            + "; open positions keep their exits."
                         ),
                     )
             except Exception:
