@@ -57,6 +57,7 @@ class _FakeStore:
 class _FakeExecuteResult:
     risk_blocked: bool = False
     risk_veto_rule: str | None = None
+    risk_reason: str | None = None
     order: Any = None
 
 

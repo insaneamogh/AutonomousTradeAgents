@@ -25,7 +25,7 @@ export function DeskScore() {
 function Card({ score }: { score: Score }) {
   const ink = useInk();
   const groups = [
-    ['AI took', score.taken],
+    ['AI chose', score.taken],
     ['AI refused', score.refused],
     ['Every setup', score.every],
   ] as const;
@@ -68,7 +68,7 @@ function Card({ score }: { score: Score }) {
         </Text>
       ) : null}
       <Text style={[styles.small, { color: ink.textTertiary }]}>
-        {`Since ${day(score.since)}, updated ${day(score.at)}. Each setup is followed by the same rules, taken or not.${
+        {`Since ${day(score.since)}, updated ${day(score.at)}. Each setup is followed by the same rules, whether or not it was chosen or could be placed.${
           score.waiting ? ` ${score.waiting} not measured yet.` : ''
         }`}
       </Text>

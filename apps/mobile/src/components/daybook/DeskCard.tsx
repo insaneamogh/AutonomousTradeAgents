@@ -20,6 +20,18 @@ const MARKET = {
 } as const;
 const FORMS = { shares: 'Shares', call: 'Call option', put: 'Put option' } as const;
 
+const OUTCOMES = {
+  placed: 'Placed',
+  waiting: 'Waiting to be placed',
+  blocked: 'Not placed',
+  expired: 'Not placed in time',
+} as const;
+
+const outcomeText = (pick: DeskPick) =>
+  pick.outcome
+    ? [OUTCOMES[pick.outcome], pick.outcomeReason].filter(Boolean).join(': ')
+    : null;
+
 /** "20m" → "20 minutes", "180m" → "3 hours", "60d" → "about 3 months". */
 export function holdText(hold: string): string {
   const n = parseInt(hold, 10);
@@ -117,6 +129,11 @@ export function DeskCard() {
               No trade chosen in the last look.
             </Text>
           ) : null}
+          {run.noShortRoom?.length ? (
+            <Text style={[styles.small, { color: ink.textSecondary }]}>
+              {`Left out, the limit on short sales is used up: ${run.noShortRoom.join(', ')}`}
+            </Text>
+          ) : null}
           {run.passed.length ? (
             <PressScale
               accessibilityRole="button"
@@ -163,7 +180,7 @@ function Pick({ pick }: { pick: DeskPick }) {
   return (
     <View
       accessible
-      accessibilityLabel={`${pick.symbol}, ${form}, hold ${holdText(pick.hold)}, conviction ${pick.conviction} of 5. ${pick.reason}`}
+      accessibilityLabel={`${pick.symbol}, ${form}, hold ${holdText(pick.hold)}, conviction ${pick.conviction} of 5. ${outcomeText(pick) ?? ''} ${pick.reason}`}
       style={[styles.row, { borderTopColor: ink.hairline }]}
     >
       <CompanyLogo symbol={pick.symbol} size={34} />
@@ -185,6 +202,9 @@ function Pick({ pick }: { pick: DeskPick }) {
         <Text style={[styles.small, { color: ink.accentText }]}>
           {`${form} · hold ${holdText(pick.hold)}`}
         </Text>
+        {pick.outcome ? (
+          <Text style={[styles.small, { color: ink.textPrimary }]}>{outcomeText(pick)}</Text>
+        ) : null}
         <Text style={[styles.small, { color: ink.textSecondary }]}>{pick.reason}</Text>
       </View>
     </View>

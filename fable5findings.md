@@ -355,6 +355,14 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-24 — fix(desk): the record was checked against outside sources, and eight faults fixed
+- **Checked and right.** All 87 filled orders match Alpaca in quantity and price, and every profit since 2026-12-15 recomputes from fills. A separate implementation on Yahoo prices found the same setups 59 times in 60 over 7,480 stock-days. All nine scorecard rows match a hand calculation. Strong moves on IEX prices matched the full tape 33 times, with 5 missed and none invented.
+- **Found by the check.** "The money in SPY" used whole-day moves: IEF, sold two minutes after the open, credited SPY with $32. It now uses SPY at the minutes each trade opened and closed. Shorts were offered with no room under the 10% limit. The app did not say whether a pick was placed.
+- **Found by a blind review** (another Opus agent, given a description and no code): a held stock that left the list lost its exit rule; 24 calls could run out before the close; a waiting pick was bought at any price; same-day setups counted as independent; the verdict mixed kinds of setup. Fixed.
+- **Raised and already handled:** stops are GTC and rest overnight, half days, duplicate orders, option expiry, Flatten all, the two SPY loops.
+- VERIFIED: all Python groups and 238 app tests. Each new rule was broken once and a test failed.
+- OPEN, owner's choice: idle cash stays in SPY in a falling market, and SPY's own fall counts toward the 3% halt. Late exits judge 3:30 prices as the close, so a few will differ from the scorecard.
+
 ### 2026-12-24 — test(india): the desk's setups do not beat NIFTY
 - `lab/fetch_nse.py` (4,434 sessions, keyless) and `lab/nse_highs.py`. Rules and mark fixed first. New highs: +0.16% a trade, t -0.2. Gaps: -0.51%, t -0.7. **No Indian automatic trading was added.**
 - After the first run I found that one split correction also erased two real one-day crashes (Infibeam 2018, 63 Moons 2013). I narrowed it and ran again. New highs did not change; gaps went from +0.90% to -0.51%. Both runs failed.

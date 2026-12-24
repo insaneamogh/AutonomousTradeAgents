@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -69,25 +69,27 @@ async def remember(
         await session.commit()
 
 
+def _opened(decision: Any) -> datetime:
+    return decision.user_responded_at or decision.triggered_at
+
+
 def _real(
-    decisions: Sequence[Any], positions: Mapping[str, Any], setups: Sequence[DeskSetup],
-    spy: Sequence[Any], spy_now: float,
+    decisions: Sequence[Any], positions: Mapping[str, Any],
+    spy_at: Callable[[datetime], float | None], spy_now: float,
 ) -> list[scorecard.Money]:
-    asked = {(s.symbol, s.day): s for s in setups if s.picked}
-    closes = {b.day: b.close for b in spy}
+    """SPY is priced at the moments each trade opened and closed. A whole day's move beside a
+    trade sold at the open credited SPY with $32 it never made (2026-12-23)."""
     out = []
     for d in decisions:
         proposal = d.proposal or {}
         is_option = bool(proposal.get("isOption", proposal.get("is_option")))
-        opened = d.triggered_at.astimezone(_NY).date()
-        s = asked.get((d.symbol, opened))
-        start = (scorecard.adjusted(s.spy_price, s.ref_day, s.spy_ref_close, spy) if s else None) or closes.get(opened)
+        start = spy_at(_opened(d)) or spy_now
         if d.closed_at is not None:
-            pnl, end = d.realized_pnl, closes.get(d.closed_at.astimezone(_NY).date(), spy_now)
+            pnl, end = d.realized_pnl, spy_at(d.closed_at) or spy_now
         else:
             held = positions.get(str((is_option and proposal.get("occSymbol")) or d.symbol).upper())
             pnl, end = held.unrealized_pl if held else None, spy_now
-        if pnl is None or not start:
+        if pnl is None:
             continue
         rules = KINDS.get((d.selected_strategy or "").removeprefix("desk_"))
         multiplier = int(proposal.get("multiplier") or 1) if is_option else 1
@@ -117,7 +119,8 @@ async def update(
     setups = [scorecard.Setup(r.day, r.symbol, r.kind, r.picked, r.price, r.spy_price,
                               r.ref_day, r.ref_close, r.spy_ref_close) for r in rows]
     result = scorecard.score(setups, bars)
+    spy_at = await data.spy_history(min(map(_opened, decisions)), now) if decisions else (lambda _when: None)
     body = {**result, "since": result["since"].isoformat(), "part": part, "at": now.isoformat(),
-            "money": scorecard.money(_real(decisions, positions, rows, bars["SPY"], spy_now))}
+            "money": scorecard.money(_real(decisions, positions, spy_at, spy_now))}
     await get_setting_store().set(score_key(user_id), json.dumps(body), changed_by="desk")
     return body

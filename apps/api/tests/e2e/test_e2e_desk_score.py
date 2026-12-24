@@ -130,3 +130,20 @@ async def test_a_broken_scorecard_never_stops_the_desk(two, outbox, monkeypatch)
     result, _ = await two.run(take("shares"))
     assert result["picks"] and two.sim.held and await desk_score.saved(FIXTURE_USER) is None
     assert (await desk.status(FIXTURE_USER))["latest"]["picks"]
+
+
+async def test_real_money_is_compared_with_spy_over_the_hours_it_was_held(two, outbox, monkeypatch) -> None:
+    """IEF was sold two minutes after the open on 2026-12-23, and SPY was credited with the whole day."""
+    await two.run(take("shares"))
+    [d] = await decisions()
+    sold = d.user_responded_at + timedelta(minutes=30)
+    async with async_session_factory()() as s:
+        await s.execute(update(type(d)).values(closed_at=sold, realized_pnl=-2))
+        await s.commit()
+    two.sim.held.clear()
+    two.spy_then = lambda when: 200.0 if when < sold else 201.0
+    two.quotes["SPY"] = flat(210.0)  # SPY's rise after the sale is not the trade's to match.
+    monkeypatch.setattr(desk, "minutes_left", lambda _now: 25)
+    await two.run(nothing)
+    money = (await score())["money"]
+    assert money["pnl"] == -2 and money["spyPnl"] == pytest.approx(float(d.fill_avg_price) * d.fill_qty * 0.005, abs=0.02)

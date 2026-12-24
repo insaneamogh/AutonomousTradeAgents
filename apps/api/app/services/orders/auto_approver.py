@@ -101,6 +101,16 @@ _tries: dict[str, dict[str, int]] = {}
 """Per user, how often each waiting proposal was tried. One that a risk rule or
 the broker refuses goes behind the others, or it would hold up all of them."""
 
+WAITED = timedelta(minutes=3)
+MOVED_PCT = 2.5
+
+_refusals: dict[str, str] = {}
+"""Why the last try of a waiting proposal was refused, for the app to show."""
+
+
+def last_refusal(proposal_id: str) -> str | None:
+    return _refusals.get(proposal_id)
+
 
 def _env_int(name: str, default: int) -> int:
     """Env override with the SAME fail-to-default contract as
@@ -241,6 +251,27 @@ async def _verified_proposal_ids(
                 ):
                     verified.add(pid)
         return verified
+
+
+async def _moved_away(proposal: ApprovalProposalDto, now: datetime) -> str | None:
+    """Why a pick that waited should not be bought now: its size and stop were worked out at a
+    price that has gone. An unreadable quote does not block, as the risk check still runs."""
+    from app.services.council.desk import desk_enabled
+    from trading_agents.desk import data
+
+    if now - _aware(proposal.proposed_at) < WAITED or not await desk_enabled() \
+            or proposal.is_option or proposal.qty <= 0:
+        return None
+    try:
+        quote = (await data.quotes([proposal.symbol])).get(proposal.symbol)
+    except Exception:
+        logger.warning("auto_approver: no fresh price for %s", proposal.symbol, exc_info=True)
+        return None
+    drafted = proposal.estimated_notional / proposal.qty
+    if quote is None or drafted <= 0:
+        return None
+    moved = (quote.price / drafted - 1) * 100
+    return f"The price moved {moved:+.1f}% since it was chosen." if abs(moved) > MOVED_PCT else None
 
 
 async def _stamp_auto_approval(
@@ -386,6 +417,11 @@ async def auto_approve_for_user(
             return 0
 
         _tries[user_id] = {p.id: tries.get(p.id, 0) + (p is proposal) for p in eligible}
+        if why := await _moved_away(proposal, now):
+            _refusals[proposal.id] = why
+            logger.info("auto_approver: %s left waiting: %s", proposal.symbol, why)
+            return 0
+
         result = await execute_proposal(
             user_id=user_id,
             proposal_id=proposal.id,
@@ -403,6 +439,7 @@ async def auto_approve_for_user(
         return 0
 
     if result.risk_blocked:
+        _refusals[proposal.id] = result.risk_reason or str(result.risk_veto_rule)
         # Stays pending on purpose. The condition may clear by the next
         # tick; retrying it in a loop here would turn one veto into a hot
         # loop (CLAUDE.md §4.4 / PLAN_AUTO_APPROVE.md §5).

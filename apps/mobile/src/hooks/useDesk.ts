@@ -12,6 +12,9 @@ export interface DeskPick {
   hold: string;
   conviction: number;
   reason: string;
+  /** What became of it. Absent on runs saved before 24 December 2026. */
+  outcome?: 'placed' | 'waiting' | 'blocked' | 'expired';
+  outcomeReason?: string | null;
 }
 
 export interface DeskRun {
@@ -19,6 +22,8 @@ export interface DeskRun {
   scanned?: number;
   found?: number;
   offered?: number;
+  /** Setups left out because the limit on short sales is used up. */
+  noShortRoom?: string[];
   market?: { state: 'rising' | 'choppy' | 'falling' };
   market_view?: string;
   problem: string | null;

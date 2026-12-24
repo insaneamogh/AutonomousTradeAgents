@@ -10,11 +10,12 @@ chose the form, the hold and some of the exits.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from math import sqrt
-from statistics import fmean, variance
+from statistics import fmean
 from typing import Any
 
 from engine.features.technicals import DailyBar
@@ -28,7 +29,7 @@ from trading_agents.desk.opportunities import (
 COST_PCT = 0.1
 """A round trip, as in the backtests."""
 ENOUGH = 20
-"""Finished setups needed on each side before the two are compared."""
+"""Finished setups, and different days, needed on each side before the two are compared."""
 _LOOKBACK = 260
 
 
@@ -117,22 +118,49 @@ def _points(x: float) -> str:
     return f"{abs(x):.1f} points"
 
 
+def _apart(taken: Sequence[Result], refused: Sequence[Result]) -> list[Result]:
+    """Refusals of something the model did take while it was still running are the same move
+    counted on both sides, so they are left out."""
+    return [r for r in refused if not any(
+        t.setup.symbol == r.setup.symbol and t.setup.day <= r.end and r.setup.day <= t.end for t in taken)]
+
+
+def _gap(taken: Sequence[Result], refused: Sequence[Result]) -> tuple[float, float]:
+    """How much better a taken setup did than a refused one of the SAME kind, and the standard
+    error of that. Setups of one day move together, so each day counts as one piece of luck."""
+    weights, days, total = [], defaultdict(float), 0.0
+    for kind in {r.setup.kind for r in taken}:
+        a = [r for r in taken if r.setup.kind == kind]
+        b = [r for r in refused if r.setup.kind == kind]
+        w = len(a) * len(b) / (len(a) + len(b))
+        mean_a, mean_b = fmean(r.vs_spy_pct for r in a), fmean(r.vs_spy_pct for r in b)
+        weights.append(w)
+        total += w * (mean_a - mean_b)
+        for side, rows, mean in ((1, a, mean_a), (-1, b, mean_b)):
+            for r in rows:
+                days[r.setup.day] += side * w * (r.vs_spy_pct - mean) / len(rows)
+    n = len(days)
+    return total / sum(weights), sqrt(sum(x * x for x in days.values()) * n / (n - 1)) / sum(weights)
+
+
 def verdict(taken: Sequence[Result], refused: Sequence[Result]) -> dict[str, str]:
-    """Judged on finished setups only. "Clear" is two standard errors, and setups that ran
-    over the same days are not independent, so read it as a hint and not as proof."""
-    a = [r.vs_spy_pct for r in taken if r.finished]
-    b = [r.vs_spy_pct for r in refused if r.finished]
-    if min(len(a), len(b)) < ENOUGH:
+    """Judged on finished setups of kinds the model both took and refused, once there are
+    enough of them on enough different days. "Clear" is two standard errors."""
+    a, b = [r for r in taken if r.finished], [r for r in refused if r.finished]
+    both = {r.setup.kind for r in a} & {r.setup.kind for r in b}
+    like_a, like_b = [r for r in a if r.setup.kind in both], [r for r in b if r.setup.kind in both]
+    if min(len(like_a), len(like_b), len({r.setup.day for r in like_a}), len({r.setup.day for r in like_b})) < ENOUGH:
         return {"state": "early", "text": (
-            f"Too early to judge. {len(a)} taken and {len(b)} refused setups have finished, "
-            f"and it needs {ENOUGH} of each.")}
-    gap, noise = fmean(a) - fmean(b), sqrt(variance(a) / len(a) + variance(b) / len(b))
-    against = f"Against SPY, its trades {'gained' if fmean(a) >= 0 else 'lost'} {_points(fmean(a))} each."
+            f"Too early to judge. {len(a)} chosen and {len(b)} refused setups have finished. It needs {ENOUGH} "
+            f"of each, on {ENOUGH} different days, of kinds it has both chosen and refused.")}
+    gap, noise = _gap(like_a, like_b)
+    average = fmean(r.vs_spy_pct for r in a)
+    against = f"Against SPY, its trades {'gained' if average >= 0 else 'lost'} {_points(average)} each."
     if abs(gap) < 2 * noise:
-        return {"state": "unclear", "text": f"No clear difference between what the AI took and refused. {against}"}
+        return {"state": "unclear", "text": f"No clear difference between what the AI chose and refused. {against}"}
     return {"state": "better" if gap > 0 else "worse", "text": (
-        f"What the AI took did {_points(gap)} {'better' if gap > 0 else 'worse'} a trade than what it refused. "
-        f"{against}")}
+        f"What the AI chose did {_points(gap)} {'better' if gap > 0 else 'worse'} a trade than the same kind of setup "
+        f"it refused. {against}")}
 
 
 @dataclass(frozen=True)
@@ -155,7 +183,7 @@ def score(setups: Sequence[Setup], bars: Mapping[str, Sequence[DailyBar]]) -> di
     spy = bars.get("SPY") or []
     results = [r for s in setups if (r := follow(s, bars.get(s.symbol) or [], spy))]
     taken = once(r for r in results if r.setup.picked)
-    refused = once(r for r in results if not r.setup.picked)
+    refused = _apart(taken, once(r for r in results if not r.setup.picked))
     return {
         "since": min((s.day for s in setups), default=None),
         "taken": summary(taken), "refused": summary(refused), "every": summary(once(results)),

@@ -45,6 +45,8 @@ logger = logging.getLogger("api.desk")
 _NY = ZoneInfo("America/New_York")
 _UNIVERSE_KEY = "desk.universe"
 AI_CALLS_A_DAY = 24
+LATE_CALLS = 6
+"""Kept for the last hour, or a busy morning would leave nobody to judge the close."""
 CHECK_TRADES_EVERY = timedelta(hours=1)
 BEFORE_CLOSE = 30
 """Minutes left when today counts as a finished day, for fund setups, rule exits and stops."""
@@ -56,6 +58,7 @@ _checked: dict[str, datetime] = {}
 """When each account was last looked at, for the next-look time in the app."""
 
 _history: tuple[date, dict[str, list[Any]]] | None = None
+_strays: tuple[date, dict[str, list[Any]]] | None = None
 
 
 async def desk_enabled() -> bool:
@@ -109,10 +112,44 @@ async def status(user_id: str, now: datetime | None = None) -> dict[str, Any]:
         latest = {**latest, "problem": None}  # Yesterday's limit or halt is not today's.
     on = await desk_enabled() and any(
         c.user_id == user_id and c.auto_approve_consent for c in await _eligible_alpaca_accounts())
+    if latest:
+        latest = {**latest, "picks": await _with_outcome(user_id, latest)}
     following = next_run(now, _checked.get(user_id) or (datetime.fromisoformat(latest["at"]) if latest else None)) if on else None
     return {"enabled": on, "everyMinutes": interval_minutes(),
             "nextAt": following.isoformat() if following else None, "latest": latest,
             "score": await desk_score.saved(user_id)}
+
+
+async def _with_outcome(user_id: str, run: dict[str, Any]) -> list[dict[str, Any]]:
+    """What became of each pick: "placed", "waiting", "blocked" or "expired", and why."""
+    from app.services.orders.auto_approver import last_refusal
+    from engine.db.models import AgentDecision as D
+    from engine.db.session import async_session_factory
+
+    picks = run.get("picks") or []
+    if not picks or not env_flag("USE_POSTGRES"):
+        return picks
+    asked = datetime.fromisoformat(run["at"])
+    async with async_session_factory()() as session:
+        rows = (await session.execute(select(D).where(
+            D.user_id == uuid.UUID(user_id), D.symbol.in_([p["symbol"] for p in picks]),
+            D.selected_strategy.like("desk\\_%"), D.triggered_at >= asked - timedelta(minutes=1),
+        ).order_by(D.triggered_at))).scalars().all()
+    made = {d.symbol: d for d in rows}
+    out = []
+    for p in picks:
+        d, why = made.get(p["symbol"]), None
+        proposal = (d.proposal or {}) if d else {}
+        if d is None or not d.risk_approved:
+            outcome, why = "blocked", (d.risk_reason if d else None) or "The trade could not be drafted."
+        elif d.fill_qty:
+            outcome = "placed"
+        else:
+            why = last_refusal(str(proposal.get("id")))
+            old = datetime.now(UTC) - d.triggered_at > timedelta(hours=1)
+            outcome = "waiting" if d.user_response == "approved" or not old else "expired"
+        out.append({**p, "outcome": outcome, "outcomeReason": why})
+    return out
 
 
 async def _last_run(user_id: str) -> dict[str, Any] | None:
@@ -150,6 +187,17 @@ async def _bars(today: date) -> dict[str, list[Any]]:
     if _history is None or _history[0] != today:
         _history = (today, await data.daily_bars(await _universe(today), today))
     return _history[1]
+
+
+async def _off_list(symbols: set[str], today: date) -> dict[str, list[Any]]:
+    """History for trades whose stock has left the list, so their exit rules still run."""
+    global _strays
+    if _strays is None or _strays[0] != today:
+        _strays = (today, {})
+    if wanted := sorted(symbols - _strays[1].keys()):
+        got = await data.daily_bars(wanted, today)
+        _strays[1].update({s: got[s] for s in wanted if s in got})
+    return {s: b for s, b in _strays[1].items() if s in symbols}
 
 
 async def _desk_decisions(session_factory: Any, user_id: str) -> tuple[list[Any], list[Any], set[str]]:
@@ -279,8 +327,11 @@ async def run_desk(
                      "spy_volatility_pct": market.spy_vol_pct}
 
     stocks = [s for s in bars if s not in opp.FUNDS]
-    live = await data.quotes([*stocks, *opp.FUNDS])
     today = now.astimezone(_NY).date()
+    open_rows, closed_rows, seen = await _desk_decisions(session_factory, user_id)
+    strays = await _off_list({d.symbol for d in open_rows} - bars.keys(), today)
+    bars = {**bars, **strays}
+    live = await data.quotes([*stocks, *strays, *opp.FUNDS])
     late = left <= BEFORE_CLOSE
     found = [o for s in stocks for o in opp.daily_setups(s, bars[s], market)]
     found += [o for s in opp.FUNDS if s in bars for o in opp.fund_setups(s, bars[s], market)]
@@ -295,7 +346,6 @@ async def run_desk(
         spy_day = (live["SPY"].price / spy[-1].close - 1) * 100
         found += [o for s in stocks if s in live for o in opp.day_setups(s, bars[s], live[s], spy_day)]
 
-    open_rows, closed_rows, seen = await _desk_decisions(session_factory, user_id)
     async with with_broker_client(user_id, broker="alpaca", is_paper=True) as (broker, _):
         equity = await broker.get_account_equity()
         positions = await broker.list_positions()
@@ -332,6 +382,10 @@ async def run_desk(
     budget = cash_fund.investable(equity) if fund_on else equity
     share_slots = max(0, min(int((budget - sum(p.market_value for p in trades_held)) // slot),
                              caps.max_open_positions - len(trades_held)))
+    # Shorts have a smaller limit of their own. Without this the agent spends its choice on
+    # one that the risk check then refuses.
+    short_room = equity * caps.max_short_gross_pct / 100 - sum(abs(p.market_value) for p in positions if p.qty < 0)
+    short_slots = 0 if caps.forbid_short_phase_0 else max(0, int(short_room / (equity * caps.max_short_position_pct / 100)))
     history = [_closed(d) for d in closed_rows]
     rest = record.resting(history, now)
     halted = (await load_db_risk_state(session_factory, user_id=user_id)).drawdown_halted
@@ -341,16 +395,19 @@ async def run_desk(
     may_open = trades_left != 0  # None is no count limit.
     busy = seen | {(p.symbol[:-15] if p.is_option else p.symbol).upper() for p in positions}
 
-    offered = []
+    offered, full = [], []
     for o in opp.balance([o for o in found if o.symbol not in busy]):
         forms = [f for f in o.rules.forms
                  if (o.kind, f) not in rest and (share_slots > 0 if f == "shares" else options_on)]
+        if o.rules.direction == "short" and not short_slots:
+            full.append(o.symbol)
+            continue
         if forms and may_open and not halted:
             offered.append((o, forms))
     if on_tally is not None:
         on_tally(SweepTally(watchlist_size=len(bars), cleared_math=len({o.symbol for o in found}),
                             admitted_to_llm=len(offered), capped_breakdown={}, generated_at=now))
-    run |= {"scanned": len(bars), "found": sum(o.rules.offered for o in found), "offered": len(offered)}
+    run |= {"scanned": len(bars), "found": sum(o.rules.offered for o in found), "offered": len(offered), "noShortRoom": full}
 
     # Code looks every few minutes. The model is asked only about something it has not
     # seen today, or once an hour about open trades.
@@ -365,9 +422,10 @@ async def run_desk(
     problem = ("New trades are halted after a drawdown." if halted
                else "Today's limit of new trades is used up." if not may_open else None)
     choice = Choice(problem=problem)
-    ask = due and asked < AI_CALLS_A_DAY and bool(offered or trades)
+    ask = due and asked < AI_CALLS_A_DAY - (LATE_CALLS if left > 60 else 0) and bool(offered or trades)
     if ask:
-        room: dict[str, Any] = {"new_share_positions": share_slots, "options_allowed": options_on}
+        room: dict[str, Any] = {"new_share_positions": share_slots, "new_short_positions": short_slots,
+                                "options_allowed": options_on}
         if trades_left is not None:
             room["new_trades_left_today"] = trades_left
         try:
@@ -396,6 +454,9 @@ async def run_desk(
     picks = {}
     for p in choice.picks:
         if p.form == "shares" and sum(q["form"] == "shares" for q in picks.values()) >= share_slots:
+            continue
+        short = p.opportunity.rules.direction == "short"
+        if short and sum(q["direction"] == "short" for q in picks.values()) >= short_slots:
             continue
         picks[p.opportunity.symbol] = _as_pick(p, choice, now)
     if picks:

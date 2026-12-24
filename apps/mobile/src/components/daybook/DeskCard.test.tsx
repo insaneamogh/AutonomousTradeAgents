@@ -32,6 +32,16 @@ it('shows a pick with its form, hold and reason', () => {
   expect(text).toContain('Broken trend.');
 });
 
+it('says what became of a pick, and which shorts had no room', () => {
+  const pick = {
+    symbol: 'IYT', kind: 'fade', direction: 'short', form: 'shares', hold: '4d', conviction: 3,
+    reason: 'Too fast.', outcome: 'blocked', outcomeReason: 'Too many shorts',
+  };
+  const text = shown({ data: { ...on, latest: { ...run, picks: [pick], noShortRoom: ['XLB'] } } });
+  expect(text).toContain('Not placed: Too many shorts');
+  expect(text).toContain('used up: XLB');
+});
+
 it('names a short sale and shows where idle cash went', () => {
   const pick = {
     symbol: 'KRE',

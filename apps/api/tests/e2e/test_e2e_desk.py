@@ -91,7 +91,8 @@ async def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     sim = SimBroker()
     conn = await seed_account(auto_approve=True)
     patch_broker(monkeypatch, sim, conn)
-    w = SimpleNamespace(monkeypatch=monkeypatch, sim=sim, conn=conn, news={}, bars={}, quotes={}, chain=())
+    w = SimpleNamespace(monkeypatch=monkeypatch, sim=sim, conn=conn, news={}, bars={}, quotes={}, chain=(),
+                        spy_then=lambda _when: 200.0)
 
     async def bars(_today: Any) -> dict:
         return w.bars
@@ -101,6 +102,9 @@ async def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     async def headlines(_symbols: Any, _now: Any) -> dict:
         return w.news
+
+    async def spy_history(_start: Any, _now: Any) -> Any:
+        return w.spy_then
 
     async def chain(_symbol: str, **_: Any) -> tuple:
         return w.chain
@@ -120,6 +124,7 @@ async def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(desk, "minutes_left", lambda _now: 200)
     monkeypatch.setattr(data, "quotes", quotes)
     monkeypatch.setattr(data, "headlines", headlines)
+    monkeypatch.setattr(data, "spy_history", spy_history)
     monkeypatch.setattr(drafter, "_fetch_option_candidates", chain)
     monkeypatch.setattr(auto_approver, "is_us_market_open", lambda _now: True)
 
@@ -518,10 +523,15 @@ async def test_the_agent_is_asked_only_about_something_new(world, outbox) -> Non
 
 
 async def test_a_failed_reply_is_retried_but_never_without_limit(world, outbox, monkeypatch) -> None:
-    monkeypatch.setattr(desk, "AI_CALLS_A_DAY", 3)
+    monkeypatch.setattr(desk, "AI_CALLS_A_DAY", 4)
+    monkeypatch.setattr(desk, "LATE_CALLS", 1)
     world.bars = {"SPY": history(UP), "AAPL": new_high()}
     asked = [len((await world.run(lambda _f: "not json"))[1].prompts) for _ in range(5)]
     assert asked == [1, 1, 1, 0, 0]
+    # The last hour has its own.
+    monkeypatch.setattr(desk, "minutes_left", lambda _now: 55)
+    asked = [len((await world.run(lambda _f: "not json"))[1].prompts) for _ in range(3)]
+    assert asked == [1, 0, 0]
 
 
 def fund_drop(drop: float = 9.0) -> list[DailyBar]:
@@ -556,6 +566,7 @@ async def test_a_bounce_already_open_still_leaves_but_no_new_one_is_bought(world
 
 
 async def test_near_the_close_today_counts_as_a_finished_day(world, outbox, monkeypatch) -> None:
+    monkeypatch.setenv("ALLOW_SHORTS", "1")
     world.bars = {"SPY": history(UP), "XLK": history(DOWN)}
     last = world.bars["XLK"][-1].close
     world.quotes = {"XLK": Quote(last * 1.09, last, last * 1.09, last, 1e6)}
@@ -670,6 +681,95 @@ async def _short_qqq_beside_spy(world, monkeypatch) -> None:
 
 def end_first(_facts: Any) -> dict:
     return {**nothing(_facts), "exits": [{"id": "P1", "reason": "News broke the reason."}]}
+
+
+async def test_a_trade_whose_stock_left_the_list_still_ends_on_its_own_rule(world, outbox, monkeypatch) -> None:
+    world.bars = {"SPY": history(UP), "AAPL": new_high()}
+    world.sim.set_price("AAPL", world.bars["AAPL"][-1].close)
+    await world.run(take("shares"))
+    assert "AAPL" in world.sim.held
+    async with async_session_factory()() as s:
+        await s.execute(update(AgentDecision).values(user_responded_at=datetime.now(UTC) - timedelta(days=2)))
+        await s.commit()
+    del world.bars["AAPL"]
+    monkeypatch.setattr(desk, "_strays", None)
+
+    async def download(symbols: Any, _today: Any) -> dict:
+        assert symbols == ["AAPL"]
+        return {"AAPL": history(DOWN), "QQQ": history(UP)}
+
+    monkeypatch.setattr(data, "daily_bars", download)
+    result, _ = await world.run(nothing)
+    assert [(e["symbol"], e["by"]) for e in result["exits"]] == [("AAPL", "rule")] and "AAPL" not in world.sim.held
+
+
+async def test_a_pick_that_waited_is_not_bought_after_its_price_has_gone(world, outbox, monkeypatch) -> None:
+    from app.services.orders import auto_approver
+
+    monkeypatch.setattr(auto_approver, "WAITED", timedelta(0))
+    world.bars = {"SPY": history(UP), "AAPL": new_high()}
+    price = world.bars["AAPL"][-1].close
+    world.sim.set_price("AAPL", price)
+    world.quotes = {"AAPL": Quote(price * 0.95, price, price, price * 0.95, 1e6)}
+    await world.run(take("shares"))
+    [d] = await decisions()
+    assert not world.sim.held and "moved -5.0%" in auto_approver.last_refusal(d.proposal["id"])
+    world.quotes = {"AAPL": Quote(price * 0.99, price, price, price * 0.95, 1e6)}
+    await fleet_tick(monkeypatch)
+    assert "AAPL" in world.sim.held
+
+
+async def test_shorts_are_not_offered_once_their_own_limit_is_full(world, outbox, monkeypatch) -> None:
+    """On 2026-12-24 four older shorts had used 8% of the 10% limit and the agent was not told."""
+    monkeypatch.setenv("ALLOW_SHORTS", "1")
+    world.bars = {"SPY": history(UP), "QQQ": jumped_fund(), "KRE": jumped_fund()}
+    for s in ("QQQ", "KRE"):
+        world.sim.set_price(s, world.bars[s][-1].close)
+    world.sim.set_price("PLUG", 1.0)
+    both = lambda f: {**nothing(f), "picks": [  # noqa: E731
+        {"id": o["id"], "form": "shares", "hold": "4d", "conviction": 3, "reason": "Too fast."} for o in f["opportunities"]]}
+    seen: list[dict] = []
+
+    world.sim.held["PLUG"] = _Held(qty=-9000, avg=1.0)
+    world.sim.cash += 9000  # What the sale brought in.
+    result, _ = await world.run(lambda f: seen.append(f) or both(f))
+    assert seen == [] and result["picks"] == [] and sorted(result["noShortRoom"]) == ["KRE", "QQQ"]
+
+    world.sim.held["PLUG"] = _Held(qty=-7000, avg=1.0)
+    world.sim.cash -= 2000
+    await fleet_tick(monkeypatch)  # The risk check reads the account as last saved.
+    result, _ = await world.run(lambda f: seen.append(f) or both(f))
+    assert seen[0]["room"]["new_short_positions"] == 1 and len(result["picks"]) == 1
+    [d] = [d for d in await decisions() if d.fill_qty]
+    assert world.sim.held[d.symbol].qty < 0
+
+
+async def test_the_app_says_what_became_of_each_pick(world, outbox, monkeypatch) -> None:
+    from app.services.orders import auto_approver
+
+    async def picks() -> dict:
+        async with api_client() as api:
+            return {p["symbol"]: p for p in (await api.get("/api/v1/agent/desk")).json()["latest"]["picks"]}
+
+    async def refused(**_: Any) -> Any:
+        return SimpleNamespace(risk_blocked=True, risk_veto_rule="sector", risk_reason="Too much of one sector.")
+
+    world.bars = {"SPY": history(UP), "AAPL": new_high()}
+    world.sim.set_price("AAPL", world.bars["AAPL"][-1].close)
+    real = auto_approver.execute_proposal
+    monkeypatch.setattr(auto_approver, "execute_proposal", refused)
+    await world.run(take("shares"))
+    got = (await picks())["AAPL"]
+    assert (got["outcome"], got["outcomeReason"]) == ("waiting", "Too much of one sector.")
+    monkeypatch.setattr(auto_approver, "execute_proposal", real)
+    for _ in range(3):
+        await fleet_tick(monkeypatch)
+    assert (await picks())["AAPL"]["outcome"] == "placed"
+    async with async_session_factory()() as s:
+        await s.execute(update(AgentDecision).values(fill_qty=None, user_response=None, risk_approved=False, risk_reason="No room."))
+        await s.commit()
+    got = (await picks())["AAPL"]
+    assert (got["outcome"], got["outcomeReason"]) == ("blocked", "No room.")
 
 
 async def test_a_short_can_be_closed_while_idle_cash_sits_in_spy(world, outbox, monkeypatch) -> None:

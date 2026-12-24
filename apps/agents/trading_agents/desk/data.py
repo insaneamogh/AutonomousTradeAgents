@@ -6,7 +6,8 @@ import asyncio
 import logging
 import os
 import re
-from collections.abc import Sequence
+from bisect import bisect_right
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from statistics import median
 from typing import Any
@@ -107,6 +108,36 @@ async def quotes(symbols: Sequence[str]) -> dict[str, Quote]:
                                 float(bar.low), float(bar.volume))
         await asyncio.sleep(_PAUSE_S)
     return out
+
+
+async def spy_history(start: datetime, now: datetime) -> Callable[[datetime], float | None]:
+    """SPY's price at any moment since ``start``, from five-minute bars. None for the last
+    quarter of an hour, which this data plan does not serve, and for before ``start``.
+    Dividends are left out, as they are from the trades it is compared with."""
+    from alpaca.data.enums import Adjustment, DataFeed
+    from alpaca.data.requests import StockBarsRequest
+    from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
+
+    end = now - timedelta(minutes=16)
+    if end <= start:
+        return lambda _when: None
+    raw = await asyncio.to_thread(_client().get_stock_bars, StockBarsRequest(
+        symbol_or_symbols="SPY", timeframe=TimeFrame(5, TimeFrameUnit.Minute),
+        adjustment=Adjustment.SPLIT, feed=DataFeed.SIP, start=start - timedelta(minutes=10), end=end))
+    bars = sorted(raw.data.get("SPY", []), key=lambda b: b.timestamp)
+    if not bars:
+        raise RuntimeError("SPY's five-minute history is empty")
+    return lambda when: price_at(bars, when) if when <= end else None
+
+
+def price_at(bars: Sequence[Any], when: datetime) -> float | None:
+    """The price at a moment: the nearer end of the five-minute bar it falls in, or the
+    last close when nothing traded."""
+    i = bisect_right(bars, when, key=lambda b: b.timestamp) - 1
+    if i < 0:
+        return None
+    early = when - bars[i].timestamp < timedelta(minutes=2, seconds=30)
+    return float(bars[i].open if early else bars[i].close)
 
 
 async def headlines(symbols: Sequence[str], now: datetime) -> dict[str, list[str]]:

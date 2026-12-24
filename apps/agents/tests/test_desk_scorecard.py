@@ -95,8 +95,8 @@ def test_a_setup_shown_every_day_is_one_trade_until_that_trade_ends() -> None:
     assert [(k.setup.symbol, (k.setup.day - START).days) for k in kept] == [("AAA", 1), ("BBB", 3), ("AAA", 5)]
 
 
-def many(values: list[float], finished: bool = True) -> list[sc.Result]:
-    return [sc.Result(setup(), v, v, finished, START) for v in values]
+def many(values: list[float], finished: bool = True, kind: str = "high_year", one_day: bool = False) -> list[sc.Result]:
+    return [sc.Result(setup(kind, day=1 if one_day else i), v, v, finished, START) for i, v in enumerate(values)]
 
 
 def test_the_verdict_waits_for_enough_finished_setups_on_both_sides() -> None:
@@ -108,8 +108,34 @@ def test_the_verdict_waits_for_enough_finished_setups_on_both_sides() -> None:
 
 
 def test_a_small_gap_is_not_called_a_win() -> None:
-    out = sc.verdict(many([10.0, -9.0] * 10), many([9.0, -10.0] * 10))
+    out = sc.verdict(many([10.0, -9.0] * 10), many([-10.0, 9.0] * 10))
     assert out["state"] == "unclear" and "gained 0.5 points" in out["text"]
+
+
+def test_twenty_setups_on_one_day_are_not_twenty_pieces_of_evidence() -> None:
+    good, bad = many([5.0, 6.0] * 10, one_day=True), many([-5.0, -6.0] * 10)
+    assert sc.verdict(good, bad)["state"] == "early"
+    # Two setups a day that move together: the same average, half the evidence.
+    one = many([4.0, -3.4] * 10)
+    twice = [r for r in one for _ in range(2)]
+    none = many([0.0] * 20)
+    assert sc._gap(twice, none)[1] == pytest.approx(sc._gap(one, none)[1])
+
+
+def test_the_ai_is_compared_within_a_kind_not_between_kinds() -> None:
+    """It takes good kinds and refuses poor ones at random. That is the kind's merit, not its own."""
+    taken = many([5.0] * 20) + many([-5.0] * 2, kind="gap_run")
+    refused = many([5.0] * 2) + many([-5.0] * 20, kind="gap_run")
+    gap, _ = sc._gap(taken, refused)
+    assert gap == pytest.approx(0)
+    assert sc.verdict(many([5.0] * 20), many([-5.0] * 20, kind="gap_run"))["state"] == "early"
+
+
+def test_a_refusal_of_what_was_taken_the_next_day_is_not_counted_against_it() -> None:
+    history = {"SPY": bars([50] * 6), "AAA": bars([100] * 6)}
+    later = setup(day=2)
+    assert sc.score([setup(picked=False), later], history)["refused"]["setups"] == 0
+    assert sc.score([setup(picked=False)], history)["refused"]["setups"] == 1
 
 
 def test_money_compares_longs_with_spy_and_counts_shorts_in_full() -> None:
@@ -122,3 +148,15 @@ def test_the_score_keeps_taken_and_refused_apart() -> None:
     out = sc.score([setup(), setup(symbol="BBB", picked=False), setup(symbol="GONE")], history)
     assert (out["taken"]["gainPct"], out["refused"]["gainPct"]) == (2.9, -5.1)
     assert out["every"]["setups"] == 2 and out["waiting"] == 1 and out["since"] == START + timedelta(days=1)
+
+
+def test_a_price_is_read_from_the_five_minutes_it_falls_in() -> None:
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from trading_agents.desk.data import price_at
+
+    nine = datetime(2026, 12, 23, 14, 30, tzinfo=UTC)
+    bars = [SimpleNamespace(timestamp=nine + timedelta(minutes=5 * i), open=100 + i, close=100.5 + i) for i in range(3)]
+    at = lambda minutes: price_at(bars, nine + timedelta(minutes=minutes))  # noqa: E731
+    assert [at(-1), at(0), at(2), at(3), at(5), at(14), at(300)] == [None, 100, 100, 100.5, 101, 102.5, 102.5]

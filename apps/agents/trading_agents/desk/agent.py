@@ -31,7 +31,8 @@ Nobody will confirm your choices, so decide.
 
 Choose every new trade that is worth its costs, and any open trades that
 should end now. No number of trades is a target: one, ten or none can be right.
-"room" is what the account can still hold, so put the best first.
+"room" is what the account can still hold (short sales have their own, smaller
+limit), so put the best first.
 For each new trade pick:
 - form: one of the forms listed for it. shares; or call (an option that
   profits if it rises, and can lose everything). Shares with direction "down"
