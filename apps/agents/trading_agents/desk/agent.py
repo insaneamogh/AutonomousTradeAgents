@@ -46,7 +46,8 @@ How to judge:
   ones unless you can name a specific reason not to, such as a takeover
   price, news that explains a one-off move, or too much of one industry.
 - Idle cash already sits in SPY and is sold when you pick a trade. So a trade
-  has to be worth more than holding SPY, and picking nothing is fine.
+  has to be worth more than holding SPY, and picking nothing is fine. In a
+  falling market it is kept as cash instead, so a trade must beat cash.
 - Use shares unless the case for a call is strong. This account lost $9,000
   on 13 short-dated options, and shares made money. Calls on new highs only
   broke even in tests.

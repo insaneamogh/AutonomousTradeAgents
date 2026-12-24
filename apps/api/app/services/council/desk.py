@@ -467,7 +467,8 @@ async def run_desk(
         )
     if "SPY" in live:
         try:
-            run["cashFund"] = await cash_fund.rebalance(conn, live["SPY"].price, session_factory=session_factory)
+            run["cashFund"] = await cash_fund.rebalance(
+                conn, live["SPY"].price, session_factory=session_factory, falling=market.mode == "falling")
         except Exception:
             logger.exception("desk: the SPY cash holding could not be adjusted")
     try:

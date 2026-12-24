@@ -355,6 +355,11 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-24 — feat(desk): idle money goes to cash in a falling market
+- The owner's decision. `cash_fund.rebalance(falling=...)` sells all SPY when the desk's market state is "falling" (SPY closed over 2% under its 200-day average) and buys it back when it is not. Trades are left alone, and a drawdown halt does not stop the sale.
+- It costs return: 8.0% a year against 9.7% since 1994, with a worst fall of 23% against 51%. Table in `docs/STRATEGY_RESULTS.md`.
+- VERIFIED: all Python groups pass, and the desk test fails when the market state is not passed on.
+
 ### 2026-12-24 — fix(desk): the record was checked against outside sources, and eight faults fixed
 - **Checked and right.** All 87 filled orders match Alpaca in quantity and price, and every profit since 2026-12-15 recomputes from fills. A separate implementation on Yahoo prices found the same setups 59 times in 60 over 7,480 stock-days. All nine scorecard rows match a hand calculation. Strong moves on IEX prices matched the full tape 33 times, with 5 missed and none invented.
 - **Found by the check.** "The money in SPY" used whole-day moves: IEF, sold two minutes after the open, credited SPY with $32. It now uses SPY at the minutes each trade opened and closed. Shorts were offered with no room under the 10% limit. The app did not say whether a pick was placed.

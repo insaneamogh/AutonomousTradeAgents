@@ -719,6 +719,20 @@ async def test_a_pick_that_waited_is_not_bought_after_its_price_has_gone(world, 
     assert "AAPL" in world.sim.held
 
 
+@pytest.mark.parametrize(("spy", "expected"), [(UP, True), (DOWN, False)])
+async def test_idle_cash_follows_the_market_state(world, outbox, monkeypatch, spy, expected) -> None:
+    monkeypatch.setenv("DESK_CASH_FUND", "SPY")
+    world.bars = {"SPY": history(spy)}
+    price = spy[-1]
+    world.sim.set_price("SPY", price)
+    world.quotes = {"SPY": Quote(price, price, price, price, 1e6)}
+    if not expected:
+        world.sim.held["SPY"] = _Held(qty=100, avg=price)
+    result, _ = await world.run(nothing)
+    assert result["cashFund"]["side"] == ("BUY" if expected else "SELL")
+    assert ("SPY" in world.sim.held) is expected
+
+
 async def test_shorts_are_not_offered_once_their_own_limit_is_full(world, outbox, monkeypatch) -> None:
     """On 2026-12-24 four older shorts had used 8% of the 10% limit and the agent was not told."""
     monkeypatch.setenv("ALLOW_SHORTS", "1")

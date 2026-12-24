@@ -149,6 +149,20 @@ One-year highs, with the rest of 90% of the account in SPY and 10% in cash:
 **That row is flattering.** It used simpler rules than the app and one lucky order of picks. See
 the next section before quoting it.
 
+**Cash in a falling market** (2026-12-24, the owner's choice). 90% in SPY, moved to cash after a close more
+than 2% under the 200-day average and back when it is above that line. Dividends in, 5 bps a switch, no interest
+on the cash.
+
+| | Always in SPY | Worst fall | Cash when falling | Worst fall | Switches |
+|---|---:|---:|---:|---:|---:|
+| 1994-2026 | +9.7% a year | -51% | +8.0% a year | -23% | 182 |
+| 2010-2026 | +12.4% | -31% | +7.9% | -21% | 92 |
+| 2008-2009 | -9.4% | -48% | +4.1% | -12% | 16 |
+| 2022 | -16.4% | -22% | -19.7% | -20% | 19 |
+
+It is insurance: it halves the worst falls and costs return in most other years. It does not help in a market that
+falls and bounces, such as 2022.
+
 ### The whole desk as one account
 
 `whole_desk.py` runs every setup together with the app's own sizing, stops, limits, losing-run

@@ -28,8 +28,8 @@ async def fund(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     sim.set_price("SPY", PRICE)
     conn = SimpleNamespace(user_id=FIXTURE_USER, id=connection.id, is_paper=True, auto_approve_consent=True)
 
-    async def run() -> Any:
-        made = await cash_fund.rebalance(conn, PRICE, session_factory=async_session_factory())
+    async def run(**kw: Any) -> Any:
+        made = await cash_fund.rebalance(conn, PRICE, session_factory=async_session_factory(), **kw)
         await fleet_tick(monkeypatch)
         return made
 
@@ -66,6 +66,31 @@ async def test_a_full_book_leaves_no_spy_and_never_goes_short(fund, outbox) -> N
     fund.sim.cash = 0.0
     assert (await fund.run())["qty"] == 10
     assert held(fund.sim) == 0 and await fund.run() is None
+
+
+async def test_a_falling_market_turns_spy_into_cash_and_a_better_one_brings_it_back(fund, outbox) -> None:
+    await fund.run()
+    fund.sim.set_price("GLD", 100.0)
+    fund.sim.held["GLD"] = _Held(qty=50, avg=100.0)
+    fund.sim.cash -= 5_000
+    made = await fund.run(falling=True)
+    assert (made["side"], made["qty"], held(fund.sim)) == ("SELL", 180, 0)
+    assert fund.sim.held["GLD"].qty == 50  # Trades are left alone.
+    assert await fund.run(falling=True) is None
+    assert (await fund.run())["side"] == "BUY" and held(fund.sim) == 170
+
+
+async def test_a_halt_does_not_stop_the_move_to_cash(fund, outbox, monkeypatch) -> None:
+    from dataclasses import replace
+
+    await fund.run()
+    real = executor._build_risk_context
+
+    async def halted(*a: Any, **k: Any) -> Any:
+        return replace(await real(*a, **k), drawdown_halted=True, drawdown_halt_reason="test")
+
+    monkeypatch.setattr(executor, "_build_risk_context", halted)
+    assert (await fund.run(falling=True))["side"] == "SELL" and held(fund.sim) == 0
 
 
 async def test_a_halt_stops_buying(fund, outbox, monkeypatch) -> None:

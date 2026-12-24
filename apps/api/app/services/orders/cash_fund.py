@@ -52,9 +52,11 @@ def without_cash_fund(context: RiskContext) -> RiskContext:
         p for p in context.open_positions if p.is_option or p.symbol.upper() != SYMBOL))
 
 
-def order_for(equity: float, held_qty: int, price: float, trades: float) -> int:
+def order_for(equity: float, held_qty: int, price: float, trades: float, *, falling: bool = False) -> int:
     """Signed SPY shares to trade. ``trades`` is every other long position plus
-    orders still on their way."""
+    orders still on their way. In a falling market idle money is cash, so all SPY goes."""
+    if falling:
+        return -held_qty
     held = held_qty * price
     gap = max(0.0, investable(equity) - trades) - held
     if gap > equity * BUY_STEP_PCT / 100:
@@ -87,8 +89,12 @@ async def _busy(session: Any, uid: uuid.UUID) -> bool:
     ).limit(1))).scalar_one_or_none() is not None
 
 
-async def rebalance(conn: BrokerConnectionRecord, price: float, *, session_factory: Any) -> dict[str, Any] | None:
-    """Buy or sell SPY toward its target. Returns the order made, or None."""
+async def rebalance(
+    conn: BrokerConnectionRecord, price: float, *, session_factory: Any, falling: bool = False,
+) -> dict[str, Any] | None:
+    """Buy or sell SPY toward its target. Returns the order made, or None. ``falling`` is the
+    desk's market state: SPY closed over 2% under its 200-day average. The owner asked on
+    2026-12-24 for cash then."""
     from app.services.orders.executor import _build_risk_context
     from app.services.orders.order_store import (
         mark_order_submit_failed,
@@ -111,7 +117,7 @@ async def rebalance(conn: BrokerConnectionRecord, price: float, *, session_facto
         context = await _build_risk_context(broker, user_id=conn.user_id, source="alpaca")
         held = sum(p.qty for p in context.open_positions if not p.is_option and p.symbol.upper() == SYMBOL)
         trades = sum(p.market_value for p in without_cash_fund(context).open_positions if p.qty > 0)
-        qty = order_for(context.account_equity, max(0, held), price, trades + waiting)
+        qty = order_for(context.account_equity, max(0, held), price, trades + waiting, falling=falling)
         if qty == 0:
             return None
         buying = qty > 0
