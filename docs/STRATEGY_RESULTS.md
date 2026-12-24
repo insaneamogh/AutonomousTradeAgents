@@ -108,6 +108,24 @@ live scanner matched the lab on 2,943 of 2,943 sampled stock-days.
 to -0.09%, t about -2 against SPY. A sharp fall sold short: -0.06% to -0.08%, t about -3.5. Strong
 moves held five days: +0.38% against SPY, t 1.0.
 
+**A strong move today, on ten years (2026-12-25).** Eight of the desk's first ten trades were this setup, so
+`day_run.py` replayed the live trigger: bought as it crosses +2.5%, held five sessions, 8% stop. Rules and
+mark (above zero in both halves, t of 2) were fixed first.
+
+| | Trades | Net each | Against SPY | t |
+|---|---:|---:|---:|---:|
+| 2017-21 | 16,576 | +0.25% | -0.12% | -3.0 |
+| 2022-26 | 17,416 | +0.12% | -0.19% | -2.9 |
+| Choppy market only | 2,553 | -0.46% | -0.44% | -2.0 |
+
+**Fails, and is no longer offered.** It beat SPY in 3 of 10 years, and did no better than buying any stock
+above its 50-day average on the same days (-0.17%). A higher trigger (+3%, +4%) also trailed. The +0.38%
+above came from 60 stocks in one year. Daily bars do not give the time of the crossing, so SPY is priced
+midway through the day. Bought at SPY's close instead, the result is still -0.08%.
+
+**A daily limit on the other setups** (1, 2, 3, 5 or none) moved the whole desk by less than its own luck:
++13.9% to +17.0% in 2017-21 and +13.2% to +14.6% in 2022-26, in no order. None was added.
+
 **Options** (Black-Scholes at 1.1x realised volatility, 2% of premium each way, so approximate).
 Stock calls 30 days out mostly lost, up to 12% of premium a trade. At 52 days, only new highs came near break-even (-0.5%
 and +4.5%). Bought puts on SPY or QQQ lost in 15 of 16 versions. In-the-money index calls 3 to 6 months out gained,

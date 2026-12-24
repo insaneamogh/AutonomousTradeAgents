@@ -340,7 +340,11 @@ async def test_the_desk_is_off_unless_asked_and_never_beside_real_money(world, m
     assert not world.sim.held
 
 
-async def test_todays_quotes_feed_the_day_setups(world, outbox) -> None:
+@pytest.mark.parametrize("offered", [True, False])
+async def test_a_strong_move_today_is_seen_but_offered_only_when_switched_on(world, outbox, monkeypatch, offered) -> None:
+    """Eight of the ten trades of 2026-12-24 were this setup. Ten years of data put it behind SPY."""
+    assert not desk.opp.KINDS["day_run"].offered
+    monkeypatch.setitem(desk.opp.KINDS, "day_run", replace(desk.opp.KINDS["day_run"], offered=offered))
     world.bars = {"SPY": history(UP), "AAPL": history([c + 40 * (i > 298) for i, c in enumerate(UP)])}
     last = world.bars["AAPL"][-1].close
     spy = world.bars["SPY"][-1].close
@@ -348,7 +352,26 @@ async def test_todays_quotes_feed_the_day_setups(world, outbox) -> None:
                     "AAPL": Quote(last * 1.05, last * 1.01, last * 1.051, last, 1e6)}
     seen: list[dict] = []
     await world.run(lambda f: seen.append(f) or nothing(f))
-    assert "day_run:AAPL" in {o["id"] for o in seen[0]["opportunities"]}
+    assert [o["id"] for f in seen for o in f["opportunities"]] == (["day_run:AAPL"] if offered else [])
+
+
+async def test_open_strong_move_trades_still_end_on_their_stop(world, outbox, monkeypatch) -> None:
+    world.bars = {"SPY": history(UP), "AAPL": history([c + 40 * (i > 298) for i, c in enumerate(UP)])}
+    last, spy = world.bars["AAPL"][-1].close, world.bars["SPY"][-1].close
+    world.sim.set_price("AAPL", last * 1.05)
+    world.quotes = {"SPY": Quote(spy * 1.01, spy, spy * 1.01, spy, 1e6),
+                    "AAPL": Quote(last * 1.05, last * 1.01, last * 1.051, last, 1e6)}
+    monkeypatch.setitem(desk.opp.KINDS, "day_run", replace(desk.opp.KINDS["day_run"], offered=True))
+    await world.run(take("shares", "5d"))
+    assert "AAPL" in world.sim.held
+    monkeypatch.setitem(desk.opp.KINDS, "day_run", replace(desk.opp.KINDS["day_run"], offered=False))
+    await age_trades()
+    fell = last * 1.05 * 0.91
+    world.sim.set_price("AAPL", fell)
+    world.quotes = {"AAPL": Quote(fell, last, last, fell, 1e6)}
+    monkeypatch.setattr(desk, "minutes_left", lambda _now: 25)
+    result, _ = await world.run(nothing)
+    assert [e["symbol"] for e in result["exits"]] == ["AAPL"] and "AAPL" not in world.sim.held
 
 
 async def test_a_stock_already_held_is_not_offered_again(world, outbox) -> None:

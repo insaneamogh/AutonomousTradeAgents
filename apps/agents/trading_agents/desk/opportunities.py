@@ -74,8 +74,9 @@ KINDS: dict[str, Kind] = {
     ),
     "day_run": Kind(
         "Strong move today with the market", 5, 10, 8.0, ("shares",),
-        tested="1,081 past trades in one year: lost when sold the same day, +0.4% better than SPY when "
-               "held five days. Weak evidence.",
+        tested="33,992 past trades: +0.2% each after costs, 0.15% behind SPY over the same days, behind "
+               "it in both halves of ten years and in every kind of market.",
+        offered=False,
     ),
 }
 

@@ -355,6 +355,13 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-25 — fix(desk): stop buying strong moves of the day
+- The owner asked why eight of ten trades were the same bet. Three causes: in a choppy market this was nearly the only setup found, it fires on any stock up 2.5% while SPY is up, and the model is asked as each one appears, so it said yes eight times. No rule limits trades of one kind.
+- Its evidence was 60 stocks in one year, t 1.0. `lab/day_run.py` replays the live trigger on ten years: 33,992 trades, 0.15% behind SPY each, t -4.1, behind in both halves. A second method gave -0.17%. `offered=False`, like bounces. Open trades keep their stop, time limit and hourly review.
+- Tried and not added: a daily limit on the remaining setups. 1 to unlimited made no consistent difference.
+- Consequence: fewer trades in choppy markets, and more of the money in SPY.
+- VERIFIED: all Python groups. New tests cover the lab, the setup not being offered, and an open one still being sold on a bad close.
+
 ### 2026-12-25 — fix(desk): size and stop come from the price now, not yesterday's close
 - First session of the trial: ten AI trades, all filled, all with a stop. Checking them showed every broker stop was measured from the day before's close. `last_price` in the features is the last finished daily bar, and `day_run` buys stocks already up 2.5 to 3%, so stops sat about 18.6% under the fill instead of 16%.
 - The desk now passes its live quote as `last_price`. Size, stop, risk checks and an option's spot use it. It also corrects `_moved_away`, which compared a waiting pick with yesterday's close and would have refused a stock for the very rise it was picked for.

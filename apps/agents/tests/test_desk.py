@@ -159,14 +159,14 @@ def test_later_prices_cannot_change_an_earlier_scan() -> None:
 
 def test_one_crowded_kind_cannot_hide_the_rest() -> None:
     found = [opp.Opportunity(f"high_year:L{i}", f"L{i}", "high_year", i) for i in range(100)]
-    found += [opp.Opportunity("gap_run:D", "D", "gap_run", 1), opp.Opportunity("day_run:L99", "L99", "day_run", 1)]
+    found += [opp.Opportunity("gap_run:D", "D", "gap_run", 1), opp.Opportunity("macro:L99", "L99", "macro", 1)]
     out = opp.balance(found, 10)
     assert len(out) == 10 and "gap_run:D" in {o.id for o in out}
     assert len({o.symbol for o in out}) == 10
 
 
-def test_fund_bounces_are_found_but_no_longer_offered() -> None:
-    found = [opp.Opportunity("bounce:XLK", "XLK", "bounce", 99.0), opp.Opportunity("macro:GLD", "GLD", "macro", 1.0)]
+def test_setups_that_trail_spy_are_found_but_no_longer_offered() -> None:
+    found = [opp.Opportunity("bounce:XLK", "XLK", "bounce", 99.0), opp.Opportunity("day_run:AXON", "AXON", "day_run", 3.0), opp.Opportunity("macro:GLD", "GLD", "macro", 1.0)]
     assert [o.id for o in opp.balance(found)] == ["macro:GLD"]
 
 
