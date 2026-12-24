@@ -95,7 +95,8 @@ export function OperationsSafety({ d, refresh }: { d: Report; refresh: () => voi
           )}
           <StyledText strong>
             Automatic approvals: {s.autoApprove.enabled ? 'enabled' : 'off'} · busiest user{' '}
-            {s.autoApprove.todayBusiestUser} of {s.autoApprove.maxPerUserPerDay} today (
+            {s.autoApprove.todayBusiestUser}
+            {s.autoApprove.maxPerUserPerDay == null ? '' : ` of ${s.autoApprove.maxPerUserPerDay}`} today (
             {s.autoApprove.todayTotal} in total, UTC day)
           </StyledText>
           <StyledText>

@@ -5,7 +5,7 @@ writes an audit row, and stops — every entry is human-gated. Called from
 ``ReconcilerFleet.tick()`` AFTER ``manage_positions_for_user`` (exits free
 premium before entries consume it; do not reorder).
 
-Eight gates, ALL of them, or nothing executes:
+Nine gates, ALL of them, or nothing executes:
 
   1. ``AUTO_APPROVE_ENABLED`` env — the operator's master switch. Default
      OFF.
@@ -15,9 +15,15 @@ Eight gates, ALL of them, or nothing executes:
       in-app toggle (added on top of the plan's original design; mirrors
       live-trading's operator-env + per-connection-consent shape exactly).
   3. The regular US session is open right now (``is_us_market_open``).
+  3b. While the desk runs, the proposal is the desk's own. Any other scan's
+      proposals wait for a tap. On 2026-12-23 five of them, queued while this
+      was switched off, were traded the moment it came back on and used up
+      the desk's trades for the day.
   4. The proposal is fresh — age <= ``AUTO_APPROVE_MAX_AGE_MIN``. A stale
      thesis is not worth executing blind.
   5. Auto-approvals today (per user, per UTC day) < ``AUTO_APPROVE_MAX_PER_DAY``.
+     Unset means 5, or no count limit while the desk runs: the owner asked on
+     2026-12-24 for risk caps, stops and the halt to decide, not a number.
   6. Per-tick cap of ONE.
   7. The drawdown circuit breaker is not tripped for this user.
 
@@ -91,6 +97,10 @@ logger = logging.getLogger("api.auto_approver")
 _DEFAULT_MAX_PER_DAY = 5
 _DEFAULT_MAX_AGE_MIN = 60
 
+_tries: dict[str, dict[str, int]] = {}
+"""Per user, how often each waiting proposal was tried. One that a risk rule or
+the broker refuses goes behind the others, or it would hold up all of them."""
+
 
 def _env_int(name: str, default: int) -> int:
     """Env override with the SAME fail-to-default contract as
@@ -147,9 +157,21 @@ async def _resolve_paper_connection(user_id: str) -> BrokerConnectionRecord | No
     )
 
 
-async def approvals_left_today(session_factory: async_sessionmaker, user_id: str) -> int:
-    """How many more trades may open unattended today."""
-    allowed = _env_int("AUTO_APPROVE_MAX_PER_DAY", _DEFAULT_MAX_PER_DAY)
+async def daily_limit() -> int | None:
+    """Unattended trades allowed per day; None is no count limit. A malformed
+    setting is not "unset": it falls back to the default, never to no limit."""
+    from app.services.council.desk import desk_enabled
+
+    if not os.environ.get("AUTO_APPROVE_MAX_PER_DAY", "").strip() and await desk_enabled():
+        return None
+    return _env_int("AUTO_APPROVE_MAX_PER_DAY", _DEFAULT_MAX_PER_DAY)
+
+
+async def approvals_left_today(session_factory: async_sessionmaker, user_id: str) -> int | None:
+    """How many more trades may open unattended today; None is no count limit."""
+    allowed = await daily_limit()
+    if allowed is None:
+        return None
     return max(0, allowed - await _auto_approvals_today(session_factory, user_id))
 
 
@@ -190,13 +212,16 @@ async def _verified_proposal_ids(
 
     from sqlalchemy import select, text
 
+    from app.services.council.desk import desk_enabled
     from engine.db.models import AgentDecision
 
     proposal_id = AgentDecision.proposal["id"].astext
+    # Gate 3b.
+    whose = [AgentDecision.selected_strategy.like("desk\\_%")] if await desk_enabled() else []
     async with session_factory() as session:
         rows = await session.execute(
             select(proposal_id, AgentDecision.reasoning)
-            .where(AgentDecision.user_id == uid, proposal_id.in_(proposal_ids))
+            .where(AgentDecision.user_id == uid, proposal_id.in_(proposal_ids), *whose)
             # A promoted review rule leaves the proposal pending for the user.
             # This gate is never on the exit or manual execution paths.
             .where(text("""NOT EXISTS (
@@ -332,20 +357,21 @@ async def auto_approve_for_user(
         if not eligible:
             return 0
 
-        max_per_day = _env_int("AUTO_APPROVE_MAX_PER_DAY", _DEFAULT_MAX_PER_DAY)
+        max_per_day = await daily_limit()
 
         # Gate 5 — daily budget.
         today_count = await _auto_approvals_today(session_factory, user_id)
-        if today_count >= max_per_day:
+        if max_per_day is not None and today_count >= max_per_day:
             logger.info(
                 "auto_approver: daily budget reached (%d/%d) for user=%s",
                 today_count, max_per_day, user_id,
             )
             return 0
 
-        # Gate 6 — per-tick cap of ONE. Oldest-proposed first: the fairest
-        # queueing order, and also the one closest to aging out anyway.
-        proposal = min(eligible, key=lambda p: _aware(p.proposed_at))
+        # Gate 6 — per-tick cap of ONE. Least tried first, then oldest-proposed:
+        # the fairest queueing order, and the one closest to aging out anyway.
+        tries = _tries.get(user_id, {})
+        proposal = min(eligible, key=lambda p: (tries.get(p.id, 0), _aware(p.proposed_at)))
 
         # Gate 7 — the drawdown circuit breaker. This reads the SAME
         # persisted halt state ``execute_proposal`` re-checks inside the
@@ -359,6 +385,7 @@ async def auto_approve_for_user(
             )
             return 0
 
+        _tries[user_id] = {p.id: tries.get(p.id, 0) + (p is proposal) for p in eligible}
         result = await execute_proposal(
             user_id=user_id,
             proposal_id=proposal.id,

@@ -42,7 +42,8 @@ export interface Report {
       enabled: boolean;
       todayTotal: number;
       todayBusiestUser: number;
-      maxPerUserPerDay: number;
+      /** null: no limit on the number of trades. */
+      maxPerUserPerDay: number | null;
     };
   } | null;
   paper: {

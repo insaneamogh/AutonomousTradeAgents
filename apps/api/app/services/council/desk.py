@@ -32,7 +32,6 @@ from engine.risk import RiskCaps
 from trading_agents.desk import data, record
 from trading_agents.desk import opportunities as opp
 from trading_agents.desk.agent import (
-    MAX_PICKS,
     Choice,
     OpenTrade,
     Pick,
@@ -337,13 +336,14 @@ async def run_desk(
     options_on = env_flag("ALLOW_OPTIONS")
     # A pick past the daily limit would only wait for a tap and expire.
     trades_left = await approvals_left_today(session_factory, user_id)
+    may_open = trades_left != 0  # None is no count limit.
     busy = seen | {(p.symbol[:-15] if p.is_option else p.symbol).upper() for p in positions}
 
     offered = []
     for o in opp.balance([o for o in found if o.symbol not in busy]):
         forms = [f for f in o.rules.forms
                  if (o.kind, f) not in rest and (share_slots > 0 if f == "shares" else options_on)]
-        if forms and trades_left and not halted:
+        if forms and may_open and not halted:
             offered.append((o, forms))
     if on_tally is not None:
         on_tally(SweepTally(watchlist_size=len(bars), cleared_math=len({o.symbol for o in found}),
@@ -361,12 +361,13 @@ async def run_desk(
     fresh = {o.id for o, _ in offered} - known
     due = bool(fresh) or bool(trades and (asked_at is None or now - asked_at >= CHECK_TRADES_EVERY))
     problem = ("New trades are halted after a drawdown." if halted
-               else "Today's limit of new trades is used up." if not trades_left else None)
+               else "Today's limit of new trades is used up." if not may_open else None)
     choice = Choice(problem=problem)
     ask = due and asked < AI_CALLS_A_DAY and bool(offered or trades)
     if ask:
-        room: dict[str, Any] = {"new_share_positions": share_slots, "options_allowed": options_on,
-                                "new_trades_left_today": trades_left}
+        room: dict[str, Any] = {"new_share_positions": share_slots, "options_allowed": options_on}
+        if trades_left is not None:
+            room["new_trades_left_today"] = trades_left
         try:
             news = await data.headlines([o.symbol for o, _ in offered] + [t.symbol for t in trades], now)
         except Exception:
@@ -379,7 +380,7 @@ async def run_desk(
         choice = await decide(
             llm, build_prompt(market=market, minutes_left=left, offered=offered, open_trades=trades,
                               record=record.summary(history), news=news, room=room, passed=passed),
-            offered, trades, max_picks=min(MAX_PICKS, trades_left), user_id=user_id)
+            offered, trades, max_picks=trades_left, user_id=user_id)
 
     by_ref = {t.ref: d for t, d in zip(trades, still_open, strict=True)}
     not_closed = []

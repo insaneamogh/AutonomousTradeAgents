@@ -3,7 +3,7 @@
 // Shows the account's current entry-approval mode:
 //   ASK  — every proposal waits for a human tap. The shipped default.
 //   AUTO — the reconciler's sweeper may execute a pending proposal by
-//          itself, up to the daily cap, on the paper account only.
+//          itself, within the risk limits, on the paper account only.
 //
 // Arming a real autonomous-trading feature is not a cosmetic switch, so
 // turning it ON requires an explicit confirmation naming the actual
@@ -89,7 +89,7 @@ export function AutoApprovePill({
     ? 'Auto-approve unavailable. Connect a broker in Settings first.'
     : armed
       ? 'Auto-approve is on. The agent can open paper trades without your ' +
-        'approval, up to the daily cap. Double tap to turn off.'
+        'approval, within the risk limits. Double tap to turn off.'
       : 'Auto-approve is off. Every trade waits for your approval. Double ' +
         'tap to turn on autonomous entries.';
 
@@ -112,8 +112,8 @@ export function AutoApprovePill({
                   Allow automatic entries?
                 </Text>
                 <Text className="text-[15px] leading-6 text-text-secondary dark:text-text-secondary-dark">
-                  Morrow can open Alpaca paper positions without asking each time. Risk checks and
-                  daily limits still apply.
+                  Morrow can open Alpaca paper positions without asking each time. Position
+                  limits, stops and the daily loss halt still apply.
                 </Text>
                 <View className="flex-row gap-3">
                   <View className="flex-1">

@@ -18,7 +18,6 @@ from trading_agents.desk.opportunities import Form, Market, Opportunity, as_prom
 from trading_agents.llm import LLM, Model
 from trading_agents.nodes.quant import clean_text
 
-MAX_PICKS = 4
 _HOLD = re.compile(r"(\d{1,4})\s*(m|h|d|w|y)")
 _SESSIONS = {"d": 1, "w": 5, "y": 252}
 MIN_HOLD = timedelta(minutes=5)
@@ -30,8 +29,10 @@ You run an autonomous paper trading desk. Code has already found every
 opportunity below and will size, risk-check and place whatever you choose.
 Nobody will confirm your choices, so decide.
 
-Choose up to 4 new trades that are worth their costs, and any open trades that
-should end now. For each new trade pick:
+Choose every new trade that is worth its costs, and any open trades that
+should end now. No number of trades is a target: one, ten or none can be right.
+"room" is what the account can still hold, so put the best first.
+For each new trade pick:
 - form: one of the forms listed for it. shares; or call (an option that
   profits if it rises, and can lose everything). Shares with direction "down"
   are sold short: they profit if the price falls.
@@ -157,7 +158,7 @@ def build_prompt(
 
 def read_reply(
     data: object, offered: Sequence[tuple[Opportunity, Sequence[Form]]],
-    open_trades: Sequence[OpenTrade], *, max_picks: int,
+    open_trades: Sequence[OpenTrade], *, max_picks: int | None,
 ) -> Choice:
     if not isinstance(data, dict) or not isinstance(data.get("picks"), list):
         return Choice(problem="The agent's reply could not be read, so nothing was opened.")
@@ -178,7 +179,7 @@ def read_reply(
             dropped.append(f"{name}: no reason given")
         elif any(p.opportunity.symbol == found[0].symbol for p in picks):
             dropped.append(f"{name}: repeated")
-        elif len(picks) >= max_picks:
+        elif max_picks is not None and len(picks) >= max_picks:
             dropped.append(f"{name}: over the limit of {max_picks}")
         else:
             conviction = row.get("conviction")
@@ -203,7 +204,7 @@ def read_reply(
 
 async def decide(
     llm: LLM, prompt: str, offered: Sequence[tuple[Opportunity, Sequence[Form]]],
-    open_trades: Sequence[OpenTrade], *, max_picks: int, user_id: str | None,
+    open_trades: Sequence[OpenTrade], *, max_picks: int | None, user_id: str | None,
 ) -> Choice:
     """A failed or refused call opens and closes nothing."""
     from trading_agents.budget import BudgetBlocked
@@ -212,7 +213,7 @@ async def decide(
         return Choice(problem="No model is configured, so nothing was opened.")
     try:
         reply = await llm.complete(
-            system=SYSTEM, user=prompt, task="desk", model=Model.SONNET, max_tokens=2000, user_id=user_id)
+            system=SYSTEM, user=prompt, task="desk", model=Model.SONNET, max_tokens=4000, user_id=user_id)
         data = LLM.parse_json(reply.text)
     except BudgetBlocked as exc:
         return Choice(problem=f"Model budget: {clean_text(exc, 120)}. Nothing was opened.")

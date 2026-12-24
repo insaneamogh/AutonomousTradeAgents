@@ -26,7 +26,7 @@ The API resolves a feature provider before running a decision. Hosted runs, conn
 | `TRADING_MODE` | `paper` | Which Alpaca account is used: `paper` (default) or `live`. Real orders also need `LIVE_TRADING_ENABLED`. Nothing is simulated in-process; with no connected account an approval is refused and the proposal stays pending |
 | `AUTO_APPROVE_ENABLED` | **off** | Operator master switch for the equity sweeper. Needs `auto_approve_consent` (below, a DB field not an env var) on top before anything executes |
 | `AUTO_APPROVE_MAX_AGE_MIN` | `60` | A pending proposal older than this is never auto-approved |
-| `AUTO_APPROVE_MAX_PER_DAY` | `5` | Per user, per UTC day |
+| `AUTO_APPROVE_MAX_PER_DAY` | `5`, or none while the desk runs | Per user, per UTC day |
 | `AUTO_TRADE_ENABLED` | **off** | Master switch for the options council's `open_option_trade` / `adjust_option_position` actually reaching the broker. Independent of `AUTO_APPROVE_ENABLED` — flipping one does not flip the other |
 | `ALLOW_OPTIONS` | **off** | `1` = the council may consider options at all for a symbol. Off ⇒ `options_disabled` vetoes every option. Both this **and** a watchlist row's `asset_class='option'` are required |
 | `USE_OPTIONS_AGENT` | off | `1` = eligible direct graph calls may use the Bull/Bear council. `0` returns options to the older single-drafter path (still human-approval-gated, no `AUTO_TRADE_ENABLED` involved) |

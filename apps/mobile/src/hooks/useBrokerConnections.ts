@@ -31,7 +31,7 @@ export interface BrokerConnection {
    * `docs/PLAN_AUTO_APPROVE.md`). When true — AND the server's
    * `AUTO_APPROVE_ENABLED` flag is on — the reconciler's sweeper may
    * execute a pending proposal on this connection with no human tap, up
-   * to the daily cap, stamping `approvalMode: 'auto'` on the decision row.
+   * to the risk limits, stamping `approvalMode: 'auto'` on the decision row.
    * Paper-only is enforced server-side (plan §2, gate 2) and is NOT
    * something this flag can override.
    */

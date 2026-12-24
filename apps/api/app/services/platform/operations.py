@@ -179,7 +179,7 @@ async def report(user_id: str) -> dict[str, Any]:
             }
 
         async def safety() -> dict[str, Any]:
-            from app.services.orders.auto_approver import _DEFAULT_MAX_PER_DAY, _env_int
+            from app.services.orders.auto_approver import daily_limit
             from app.services.platform import circuit_breaker_service as cb
 
             paused = {r["key"] for r in await rows(
@@ -207,7 +207,7 @@ async def report(user_id: str) -> dict[str, Any]:
                 "autoApprove": {
                     "enabled": env_flag("AUTO_APPROVE_ENABLED"),
                     "todayTotal": counts["total"], "todayBusiestUser": counts["busiest"],
-                    "maxPerUserPerDay": _env_int("AUTO_APPROVE_MAX_PER_DAY", _DEFAULT_MAX_PER_DAY),
+                    "maxPerUserPerDay": await daily_limit(),
                 },
             }
 

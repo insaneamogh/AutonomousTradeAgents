@@ -91,7 +91,7 @@ async def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     sim = SimBroker()
     conn = await seed_account(auto_approve=True)
     patch_broker(monkeypatch, sim, conn)
-    w = SimpleNamespace(sim=sim, conn=conn, news={}, bars={}, quotes={}, chain=())
+    w = SimpleNamespace(monkeypatch=monkeypatch, sim=sim, conn=conn, news={}, bars={}, quotes={}, chain=())
 
     async def bars(_today: Any) -> dict:
         return w.bars
@@ -186,6 +186,26 @@ async def test_a_new_high_is_bought_unattended_and_sold_on_its_own_rule(world, o
     async with api_client() as api:
         latest = (await api.get("/api/v1/agent/desk")).json()["latest"]
     assert latest["exits"][0]["symbol"] == "AAPL"
+
+
+@pytest.mark.parametrize(("flag", "strategy", "bought"), [
+    ("agent", "momentum", False), ("agent", "deskless", False), ("agent", "desk_high_year", True), ("", "momentum", True)])
+async def test_only_the_desks_own_trades_open_unattended_while_it_runs(
+    world, outbox, monkeypatch, flag, strategy, bought) -> None:
+    """The older scan queues proposals while auto is off. Turning it on must not trade them."""
+    world.bars = {"SPY": history(UP), "AAPL": new_high()}
+    world.sim.set_price("AAPL", world.bars["AAPL"][-1].close)
+    account = SimpleNamespace(user_id=FIXTURE_USER, is_paper=True, id=world.conn.id, auto_approve_consent=True)
+    await desk.run_desk(account, world.features, session_factory=async_session_factory(), llm=Model(take("shares")))
+    async with async_session_factory()() as s:
+        await s.execute(update(AgentDecision).values(selected_strategy=strategy))
+        await s.commit()
+    monkeypatch.setenv("MORROW_DESK", flag)
+    for _ in range(3):
+        await fleet_tick(monkeypatch)
+    [d] = await decisions()
+    assert ("AAPL" in world.sim.held) is bought
+    assert (d.user_response == "approved") is bought  # Otherwise still waiting for a tap.
 
 
 async def test_the_scheduler_itself_can_run_the_desk(world, outbox, monkeypatch) -> None:
@@ -355,6 +375,23 @@ async def test_the_daily_limit_stops_new_picks_but_not_exits(world, outbox, monk
         lambda f: seen.append(f) or {**nothing(f), "exits": [{"id": "P1", "reason": "Done."}]}, later=True)
     assert seen[0]["opportunities"] == [] and result["picks"] == []
     assert result["exits"][0]["by"] == "agent" and not world.sim.held
+
+
+async def test_the_number_of_trades_a_day_is_not_limited_but_the_book_is(world, outbox) -> None:
+    names = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "JPM", "XOM", "JNJ", "WMT", "CAT"]
+    world.bars = {"SPY": history(UP)} | {s: new_high() for s in names}
+    for s in names:
+        world.sim.set_price(s, world.bars[s][-1].close)
+    result, model = await world.run(lambda f: {**nothing(f), "picks": [
+        {"id": o["id"], "form": "shares", "hold": "3d", "conviction": 5, "reason": "Good."}
+        for o in f["opportunities"]]})
+    assert len(result["picks"]) == 10
+    assert "new_trades_left_today" not in model.prompts[0]
+    for _ in range(12):
+        await fleet_tick(world.monkeypatch)
+    held = {d.symbol for d in await decisions() if d.fill_qty}
+    # More than five in a day. Too many alike are still refused, and do not hold up the rest.
+    assert {"JPM", "XOM", "JNJ", "WMT", "CAT"} < held and len(held) < 10, held
 
 
 async def test_the_loop_survives_an_error_and_tries_again(monkeypatch) -> None:

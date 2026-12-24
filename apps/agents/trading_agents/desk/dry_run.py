@@ -49,7 +49,7 @@ async def run(*, agent: bool, limit: int) -> None:
     choice = await decide(
         LLM(), build_prompt(market=market, minutes_left=240, offered=offered, open_trades=[], record=[],
                             news=news, room={"new_share_positions": 10, "options_allowed": True}),
-        offered, [], max_picks=4, user_id=None)
+        offered, [], max_picks=None, user_id=None)
     print(f"\n{choice.market_view}\nproblem: {choice.problem}; dropped: {list(choice.dropped)}")
     for p in choice.picks:
         print(f"  TAKE {p.opportunity.id} as {p.form} for {p.hold}, conviction {p.conviction}: {p.reason}")

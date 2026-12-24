@@ -92,12 +92,14 @@ def _install_happy_path(
     execute call, or the literal string ``"STAMPED"`` for a stamp call.
     """
     calls: list[tuple[str, str]] = []
+    aa._tries.clear()
 
     monkeypatch.setenv("AUTO_APPROVE_ENABLED", "1")
     monkeypatch.setenv("TRADING_MODE", "paper")
     monkeypatch.delenv("LIVE_TRADING_ENABLED", raising=False)
     monkeypatch.delenv("AUTO_APPROVE_MAX_AGE_MIN", raising=False)
     monkeypatch.delenv("AUTO_APPROVE_MAX_PER_DAY", raising=False)
+    monkeypatch.delenv("MORROW_DESK", raising=False)
 
     async def fake_resolve_conn(user_id: str) -> _FakeConn | None:
         return _FakeConn(auto_approve_consent=consent)
@@ -282,6 +284,16 @@ async def test_stops_at_the_daily_budget(monkeypatch: pytest.MonkeyPatch) -> Non
     assert calls == []
 
 
+@pytest.mark.parametrize(("setting", "expected"), [(None, 1), ("5", 0), ("typo", 0)])
+async def test_the_desk_has_no_daily_count_unless_one_is_set(
+    monkeypatch: pytest.MonkeyPatch, setting: str | None, expected: int) -> None:
+    _install_happy_path(monkeypatch, today_count=40)
+    monkeypatch.setenv("MORROW_DESK", "agent")
+    if setting:
+        monkeypatch.setenv("AUTO_APPROVE_MAX_PER_DAY", setting)
+    assert await aa.auto_approve_for_user(user_id="u1", session_factory=_Sentinel()) == expected
+
+
 async def test_proceeds_when_under_the_daily_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _install_happy_path(monkeypatch, today_count=4)
     n = await aa.auto_approve_for_user(user_id="u1", session_factory=_Sentinel())
@@ -308,6 +320,19 @@ async def test_at_most_one_per_tick(monkeypatch: pytest.MonkeyPatch) -> None:
 # ─────────────────────────────────────────────────────────────────────
 # Gate 7 — drawdown circuit breaker
 # ─────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("how", ["blocked", "raises"])
+async def test_a_refused_proposal_does_not_hold_up_the_others(
+    monkeypatch: pytest.MonkeyPatch, how: str) -> None:
+    now = datetime.now(UTC)
+    calls = _install_happy_path(
+        monkeypatch, pending=[_FakeProposal(id=f"p-{i}", proposed_at=now - timedelta(minutes=9 - i)) for i in range(3)],
+        execute_result=_FakeExecuteResult(risk_blocked=True, risk_veto_rule="correlation_cap"),
+        execute_side_effect=RuntimeError("broker said no") if how == "raises" else None)
+    for _ in range(4):
+        assert await aa.auto_approve_for_user(user_id="u1", session_factory=_Sentinel()) == 0
+    assert [c[0] for c in calls] == ["p-0", "p-1", "p-2", "p-0"]
 
 
 async def test_refuses_when_the_breaker_is_tripped(monkeypatch: pytest.MonkeyPatch) -> None:

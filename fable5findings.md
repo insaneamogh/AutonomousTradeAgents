@@ -355,6 +355,14 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-24 — fix(desk): only the desk's picks trade by themselves, with no count limit
+- **What happened on 2026-12-23.** Flatten all switched auto off at 11:36 UTC, so the older scan served the account and queued about 40 proposals. The owner switched auto on at 16:58. The sweeper then traded five of those (PLUG, WULF, BA, PG, LQD) and used up the day's five, so the desk's own pick, XLU, never went in.
+- While the desk runs, only `desk_*` decisions are approved automatically. Others wait for a tap.
+- The owner asked for no limit on the number of trades. `AUTO_APPROVE_MAX_PER_DAY` unset now means no count limit while the desk runs (5 otherwise). The four-picks-per-look limit is gone too, and the prompt says no number is a target. Position size, 15 positions, correlation, sector, stops and the 3% halt are unchanged.
+- **Found by the new test:** a pick refused by a risk rule stayed first in line and blocked every later pick for up to an hour. The least-tried now goes first, still one attempt per tick.
+- VERIFIED: every Python group passes (agents 1416, api 755, e2e 176, eval 121), app 236, types and lint clean. Each new rule was broken once and a test failed.
+- OPEN: not yet seen in a live session. The prompt changed, so earlier replays describe the old one. The five older-scan trades are still open with their own stops and targets.
+
 ### 2026-12-23 — docs(desk): the AI's choosing did not repeat, so nothing live changes
 
 - Repeat on 392 other stocks: -1.17 points, random did as well 91%. Both runs pooled +0.72, range -0.8 to +2.2.

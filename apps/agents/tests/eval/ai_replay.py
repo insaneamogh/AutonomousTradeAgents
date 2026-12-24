@@ -192,7 +192,7 @@ async def ask(questions: Sequence[Mapping[str, Any]], done: set[int], out: Path,
     from engine.db import async_session_factory
     from engine.db.models import LlmCall
     from trading_agents.desk import data
-    from trading_agents.desk.agent import MAX_PICKS, build_prompt, decide
+    from trading_agents.desk.agent import build_prompt, decide
     from trading_agents.llm import LLM
 
     llm = LLM()
@@ -216,7 +216,7 @@ async def ask(questions: Sequence[Mapping[str, Any]], done: set[int], out: Path,
                 market=opp.Market(date.min, *q["market"]), minutes_left=380, offered=offered, open_trades=[],
                 record=[], news=news,
                 room={"new_share_positions": 15, "options_allowed": True, "new_trades_left_today": 5}),
-            offered, [], max_picks=MAX_PICKS, user_id=None)
+            offered, [], max_picks=4, user_id=None)
         with out.open("a") as f:
             f.write(json.dumps({
                 "n": q["n"], "problem": choice.problem, "news": news, "view": choice.market_view,
