@@ -355,6 +355,13 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-24 — f08d16230 feat(desk): leave out what cannot be shorted, and start the six-month record
+- The first unattended picks on the flat account were two shorts. XLB filled. IYT was refused by `shortable_check` after the model had spent a choice on it. The desk now asks the broker first and leaves such funds out (`cannotShort`). A lookup that fails changes nothing: the risk check still decides.
+- `DESK_RECORD_START=2026-12-24` on Railway: the owner's six-month paper trial starts that day. Earlier setups and trades are kept but not scored.
+- Desk calls were logged with the role "unknown". They now say "desk".
+- Decided, no code: options keep the same order as shares, model first and then the order. The owner suggested buying first and reviewing after. One call covers every new idea and costs about a cent, while a reversed option pays its spread twice, and calls only broke even in tests. Open trades are already reviewed at most hourly.
+- VERIFIED: all Python groups except the replay evals, 238 app tests. Both new rules were broken once and their tests failed.
+
 ### 2026-12-24 — feat(desk): idle money goes to cash in a falling market
 - The owner's decision. `cash_fund.rebalance(falling=...)` sells all SPY when the desk's market state is "falling" (SPY closed over 2% under its 200-day average) and buys it back when it is not. Trades are left alone, and a drawdown halt does not stop the sale.
 - It costs return: 8.0% a year against 9.7% since 1994, with a worst fall of 23% against 51%. Table in `docs/STRATEGY_RESULTS.md`.
