@@ -356,6 +356,9 @@ def test_event_review_tag():
     from trading_agents.cost_ledger import infer_role_from_system_prompt
 
     assert infer_role_from_system_prompt(quant._VETO_PROMPT) == "event_veto"
+    from trading_agents.desk.agent import SYSTEM
+
+    assert infer_role_from_system_prompt(SYSTEM) == "desk"
 
 
 def test_indian_equities_run_unattended_on_paper_only() -> None:

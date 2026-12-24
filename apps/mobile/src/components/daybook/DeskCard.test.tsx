@@ -37,9 +37,10 @@ it('says what became of a pick, and which shorts had no room', () => {
     symbol: 'IYT', kind: 'fade', direction: 'short', form: 'shares', hold: '4d', conviction: 3,
     reason: 'Too fast.', outcome: 'blocked', outcomeReason: 'Too many shorts',
   };
-  const text = shown({ data: { ...on, latest: { ...run, picks: [pick], noShortRoom: ['XLB'] } } });
+  const text = shown({ data: { ...on, latest: { ...run, picks: [pick], noShortRoom: ['XLB'], cannotShort: ['IYT'] } } });
   expect(text).toContain('Not placed: Too many shorts');
   expect(text).toContain('used up: XLB');
+  expect(text).toContain('does not allow a short sale: IYT');
 });
 
 it('names a short sale and shows where idle cash went', () => {

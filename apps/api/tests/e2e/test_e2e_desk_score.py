@@ -147,3 +147,21 @@ async def test_real_money_is_compared_with_spy_over_the_hours_it_was_held(two, o
     await two.run(nothing)
     money = (await score())["money"]
     assert money["pnl"] == -2 and money["spyPnl"] == pytest.approx(float(d.fill_avg_price) * d.fill_qty * 0.005, abs=0.02)
+
+
+async def test_the_record_can_start_on_a_chosen_day(two, outbox, monkeypatch) -> None:
+    """Setups and trades from before the trial stay stored but are not scored."""
+    await two.run(take("shares"))
+    [d] = await decisions()
+    async with async_session_factory()() as s:
+        await s.execute(update(DeskSetup).where(DeskSetup.symbol == d.symbol).values(
+            day=DeskSetup.day - timedelta(days=3)))
+        await s.execute(update(type(d)).values(user_responded_at=d.user_responded_at - timedelta(days=3)))
+        await s.commit()
+    assert (await score())["since"] == desk_score.datetime.now(desk_score._NY).date().isoformat()
+    today = desk_score.datetime.now(desk_score._NY).date()
+    monkeypatch.setenv("DESK_RECORD_START", today.isoformat())
+    await two.run(nothing)
+    after = await score()
+    assert after["since"] == today.isoformat() and after["money"]["trades"] == 0
+    assert len(await rows()) == 2

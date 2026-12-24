@@ -240,6 +240,23 @@ def _closed(decision: Any) -> record.Closed:
         100.0 * float(decision.realized_pnl) / paid if paid else 0.0, decision.closed_at)
 
 
+async def _barred(broker: Any, symbols: set[str]) -> set[str]:
+    """Those the broker says cannot be sold short freely. The risk check refuses them anyway,
+    so asking the agent only wastes its choice, as IYT did on 2026-12-24. Unknown stays in:
+    the risk check has the last word."""
+    lookup = getattr(broker, "get_asset_info", None)
+    out = set()
+    for symbol in sorted(symbols) if lookup else ():
+        try:
+            asset = await lookup(symbol)
+        except Exception:
+            logger.warning("desk: could not look up whether %s can be shorted", symbol, exc_info=True)
+            continue
+        if asset is not None and (asset.shortable is False or asset.easy_to_borrow is False):
+            out.add(symbol)
+    return out
+
+
 def _held_for(decision: Any, now: datetime) -> str:
     age = now - (decision.user_responded_at or decision.triggered_at)
     return f"{age.days} days" if age.days else f"{int(age.total_seconds() // 60)} minutes"
@@ -349,6 +366,7 @@ async def run_desk(
     async with with_broker_client(user_id, broker="alpaca", is_paper=True) as (broker, _):
         equity = await broker.get_account_equity()
         positions = await broker.list_positions()
+        barred = await _barred(broker, {o.symbol for o in found if o.rules.direction == "short"} - seen)
     caps = RiskCaps.from_env()
 
     # The setup's own exits come first and need no model.
@@ -395,10 +413,13 @@ async def run_desk(
     may_open = trades_left != 0  # None is no count limit.
     busy = seen | {(p.symbol[:-15] if p.is_option else p.symbol).upper() for p in positions}
 
-    offered, full = [], []
+    offered, full, cannot = [], [], []
     for o in opp.balance([o for o in found if o.symbol not in busy]):
         forms = [f for f in o.rules.forms
                  if (o.kind, f) not in rest and (share_slots > 0 if f == "shares" else options_on)]
+        if o.rules.direction == "short" and o.symbol in barred:
+            cannot.append(o.symbol)
+            continue
         if o.rules.direction == "short" and not short_slots:
             full.append(o.symbol)
             continue
@@ -407,7 +428,8 @@ async def run_desk(
     if on_tally is not None:
         on_tally(SweepTally(watchlist_size=len(bars), cleared_math=len({o.symbol for o in found}),
                             admitted_to_llm=len(offered), capped_breakdown={}, generated_at=now))
-    run |= {"scanned": len(bars), "found": sum(o.rules.offered for o in found), "offered": len(offered), "noShortRoom": full}
+    run |= {"scanned": len(bars), "found": sum(o.rules.offered for o in found), "offered": len(offered), "noShortRoom": full,
+            "cannotShort": cannot}
 
     # Code looks every few minutes. The model is asked only about something it has not
     # seen today, or once an hour about open trades.

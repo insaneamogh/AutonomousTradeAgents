@@ -733,6 +733,27 @@ async def test_idle_cash_follows_the_market_state(world, outbox, monkeypatch, sp
     assert ("SPY" in world.sim.held) is expected
 
 
+async def test_a_fund_the_broker_will_not_lend_never_reaches_the_agent(world, outbox, monkeypatch) -> None:
+    """On 2026-12-24 the agent chose IYT and the risk check refused it."""
+    monkeypatch.setenv("ALLOW_SHORTS", "1")
+    world.bars = {"SPY": history(UP), "QQQ": jumped_fund(), "KRE": jumped_fund(), "XLB": jumped_fund()}
+    for s in ("QQQ", "KRE", "XLB"):
+        world.sim.set_price(s, world.bars[s][-1].close)
+    asked: list[str] = []
+
+    async def asset(symbol: str) -> Any:
+        asked.append(symbol)
+        if symbol == "XLB":
+            raise TimeoutError  # Not known is not a no: the risk check decides.
+        return SimpleNamespace(shortable=symbol != "KRE", easy_to_borrow=symbol != "KRE")
+
+    monkeypatch.setattr(world.sim, "get_asset_info", asset, raising=False)
+    seen: list[dict] = []
+    result, _ = await world.run(lambda f: seen.append(f) or nothing(f))
+    assert sorted(o["symbol"] for o in seen[0]["opportunities"]) == ["QQQ", "XLB"]
+    assert result["cannotShort"] == ["KRE"] and sorted(asked) == ["KRE", "QQQ", "XLB"]
+
+
 async def test_shorts_are_not_offered_once_their_own_limit_is_full(world, outbox, monkeypatch) -> None:
     """On 2026-12-24 four older shorts had used 8% of the 10% limit and the agent was not told."""
     monkeypatch.setenv("ALLOW_SHORTS", "1")

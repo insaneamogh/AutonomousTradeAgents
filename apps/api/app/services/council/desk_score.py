@@ -7,6 +7,8 @@ desk and never stops a trade or an exit.
 from __future__ import annotations
 
 import json
+import logging
+import os
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
@@ -22,6 +24,18 @@ from trading_agents.desk import data, scorecard
 from trading_agents.desk.opportunities import KINDS, Opportunity
 
 _NY = ZoneInfo("America/New_York")
+logger = logging.getLogger("api.desk")
+
+
+def record_start() -> date | None:
+    """`DESK_RECORD_START`, the day the owner's paper trial began. Earlier setups and trades
+    stay in the database but are not scored."""
+    value = os.environ.get("DESK_RECORD_START", "").strip()
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        logger.warning("DESK_RECORD_START is not a date (%s), so everything is scored", value)
+        return None
 
 
 def score_key(user_id: str) -> str:
@@ -104,13 +118,17 @@ async def update(
     bars: Mapping[str, Sequence[Any]], spy_now: float, today: date, late: bool, now: datetime,
 ) -> dict[str, Any] | None:
     """Twice a session: on the first look, then again with the day's closing prices."""
-    part = f"{today}:{'close' if late else 'open'}"
+    first = record_start()
+    part = f"{today}:{'close' if late else 'open'}" + (f":from {first}" if first else "")
     before = await saved(user_id)
     if before and before.get("part") == part:
         return None
     async with session_factory() as session:
         rows = (await session.execute(select(DeskSetup).where(
             DeskSetup.user_id == uuid.UUID(user_id)).order_by(DeskSetup.asked_at))).scalars().all()
+    if first:
+        rows = [r for r in rows if r.day >= first]
+        decisions = [d for d in decisions if _opened(d).astimezone(_NY).date() >= first]
     if not rows:
         return None
     gone = sorted({r.symbol for r in rows} - bars.keys())

@@ -134,6 +134,11 @@ export function DeskCard() {
               {`Left out, the limit on short sales is used up: ${run.noShortRoom.join(', ')}`}
             </Text>
           ) : null}
+          {run.cannotShort?.length ? (
+            <Text style={[styles.small, { color: ink.textSecondary }]}>
+              {`Left out, the broker does not allow a short sale: ${run.cannotShort.join(', ')}`}
+            </Text>
+          ) : null}
           {run.passed.length ? (
             <PressScale
               accessibilityRole="button"

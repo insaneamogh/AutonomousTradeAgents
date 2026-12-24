@@ -24,6 +24,8 @@ export interface DeskRun {
   offered?: number;
   /** Setups left out because the limit on short sales is used up. */
   noShortRoom?: string[];
+  /** Setups left out because the broker does not lend the stock for a short sale. */
+  cannotShort?: string[];
   market?: { state: 'rising' | 'choppy' | 'falling' };
   market_view?: string;
   problem: string | null;
