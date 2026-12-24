@@ -710,8 +710,13 @@ async def test_a_pick_that_waited_is_not_bought_after_its_price_has_gone(world, 
     world.bars = {"SPY": history(UP), "AAPL": new_high()}
     price = world.bars["AAPL"][-1].close
     world.sim.set_price("AAPL", price)
-    world.quotes = {"AAPL": Quote(price * 0.95, price, price, price * 0.95, 1e6)}
-    await world.run(take("shares"))
+    world.quotes = {"AAPL": Quote(price, price, price, price, 1e6)}
+
+    def then_it_falls(facts: Any) -> Any:
+        world.quotes = {"AAPL": Quote(price * 0.95, price, price, price * 0.95, 1e6)}
+        return take("shares")(facts)
+
+    await world.run(then_it_falls)
     [d] = await decisions()
     assert not world.sim.held and "moved -5.0%" in auto_approver.last_refusal(d.proposal["id"])
     world.quotes = {"AAPL": Quote(price * 0.99, price, price, price * 0.95, 1e6)}
@@ -752,6 +757,28 @@ async def test_a_fund_the_broker_will_not_lend_never_reaches_the_agent(world, ou
     result, _ = await world.run(lambda f: seen.append(f) or nothing(f))
     assert sorted(o["symbol"] for o in seen[0]["opportunities"]) == ["QQQ", "XLB"]
     assert result["cannotShort"] == ["KRE"] and sorted(asked) == ["KRE", "QQQ", "XLB"]
+
+
+async def test_the_stop_and_size_come_from_the_price_now_not_yesterdays_close(world, outbox) -> None:
+    """On 2026-12-24 AXON was bought at 437.57 with a stop 16% under the day before's 423.93."""
+    bars = new_high()
+    before = bars[-1].close
+    now = round(before * 1.03, 2)
+    world.bars = {"SPY": history(UP), "AAPL": bars}
+    world.sim.set_price("AAPL", now)
+    world.quotes = {"AAPL": Quote(now, before, now, before, 1e6)}
+    run_features = world.features
+
+    async def yesterday(symbol: str, horizon: str) -> dict[str, Any]:
+        return {**await run_features(symbol, horizon), "last_price": before}
+
+    account = SimpleNamespace(user_id=FIXTURE_USER, is_paper=True, id=world.conn.id, auto_approve_consent=True)
+    result = await desk.run_desk(
+        account, yesterday, session_factory=async_session_factory(), llm=Model(take("shares", "5d")))
+    [pick], [d] = result["picks"], await decisions()
+    away = desk.opp.KINDS[pick["kind"]].stop_pct * desk.opp.EMERGENCY_STOP
+    assert float(d.proposal["stopLoss"]) == pytest.approx(now * (1 - away / 100), abs=0.01)
+    assert d.proposal["estimatedNotional"] == pytest.approx(d.proposal["qty"] * now, abs=1)
 
 
 async def test_shorts_are_not_offered_once_their_own_limit_is_full(world, outbox, monkeypatch) -> None:

@@ -355,6 +355,13 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-25 — fix(desk): size and stop come from the price now, not yesterday's close
+- First session of the trial: ten AI trades, all filled, all with a stop. Checking them showed every broker stop was measured from the day before's close. `last_price` in the features is the last finished daily bar, and `day_run` buys stocks already up 2.5 to 3%, so stops sat about 18.6% under the fill instead of 16%.
+- The desk now passes its live quote as `last_price`. Size, stop, risk checks and an option's spot use it. It also corrects `_moved_away`, which compared a waiting pick with yesterday's close and would have refused a stock for the very rise it was picked for.
+- The close-based stop was never affected: it uses the broker's average price.
+- The ten stops already at the broker were left as they are.
+- VERIFIED: all Python groups except the replay evals. The new test fails when the quote is not passed on. Not yet seen on a live order: the market is closed until 2026-12-28.
+
 ### 2026-12-24 — f08d16230 feat(desk): leave out what cannot be shorted, and start the six-month record
 - The first unattended picks on the flat account were two shorts. XLB filled. IYT was refused by `shortable_check` after the model had spent a choice on it. The desk now asks the broker first and leaves such funds out (`cannotShort`). A lookup that fails changes nothing: the risk check still decides.
 - `DESK_RECORD_START=2026-12-24` on Railway: the owner's six-month paper trial starts that day. Earlier setups and trades are kept but not scored.

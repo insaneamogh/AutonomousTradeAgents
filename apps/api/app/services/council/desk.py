@@ -290,13 +290,16 @@ def _planned(decision: Any) -> str:
     return f"{hold[:-1]} {'minutes' if hold[-1] == 'm' else 'sessions'}"
 
 
-def _with_picks(provider: Any, picks: dict[str, dict[str, Any]]) -> Any:
+def _with_picks(provider: Any, picks: dict[str, dict[str, Any]], prices: dict[str, float]) -> Any:
+    """The provider's price is the last finished day's close. A stock bought because it is up
+    3% today was sized from that and its emergency stop sat 18.6% away, not 16% (2026-12-24)."""
     @wraps(provider, updated=())
     async def _provider(symbol: str, horizon: str = "short") -> dict[str, Any]:
         features = provider(symbol, horizon)
         if inspect.isawaitable(features):
             features = await features
-        return {**features, "desk_pick": picks[symbol.upper()]}
+        now = prices.get(symbol.upper())
+        return {**features, **({"last_price": now} if now else {}), "desk_pick": picks[symbol.upper()]}
 
     return _provider
 
@@ -484,7 +487,7 @@ async def run_desk(
     if picks:
         await council(
             user_id, list(picks), force=False, skip_calendar_gate=True, skip_ghost_eval=True,
-            skip_reflect=True, feature_provider=_with_picks(provider, picks),
+            skip_reflect=True, feature_provider=_with_picks(provider, picks, {s: q.price for s, q in live.items()}),
             instrument_by_symbol={s: "equity" if p["form"] == "shares" else "option" for s, p in picks.items()},
         )
     if "SPY" in live:
