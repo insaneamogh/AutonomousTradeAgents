@@ -105,6 +105,8 @@ async def status(user_id: str, now: datetime | None = None) -> dict[str, Any]:
 
     now = now or datetime.now(UTC)
     latest = await _last_run(user_id)
+    if latest and datetime.fromisoformat(latest["at"]).astimezone(_NY).date() != now.astimezone(_NY).date():
+        latest = {**latest, "problem": None}  # Yesterday's limit or halt is not today's.
     on = await desk_enabled() and any(
         c.user_id == user_id and c.auto_approve_consent for c in await _eligible_alpaca_accounts())
     following = next_run(now, _checked.get(user_id) or (datetime.fromisoformat(latest["at"]) if latest else None)) if on else None

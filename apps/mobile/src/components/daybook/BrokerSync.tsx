@@ -4,6 +4,7 @@ import { Landmark } from 'lucide-react-native';
 
 import { MotionReveal } from '@/components/MotionReveal';
 import { useAccount } from '@/hooks/useAccount';
+import { ACCOUNT_BROKERS, isAccountBroker } from '@/lib/accountBrokers';
 import type { BrokerConnection } from '@/hooks/useBrokerConnections';
 
 import { Paper } from './Paper';
@@ -13,10 +14,10 @@ export function BrokerSync({ connection, reconnectStartedAt }: {
   reconnectStartedAt?: number;
 }) {
   const broker = connection.broker;
-  const supported = broker === 'alpaca' || broker === 'zerodha';
+  const supported = isAccountBroker(broker);
   const expired = connection.needsReconnect || connection.status === 'expired';
   const linked = connection.status === 'active' && !expired;
-  const accountQuery = useAccount(broker === 'zerodha' ? 'zerodha' : 'alpaca', supported && linked);
+  const accountQuery = useAccount(supported ? broker : 'alpaca', supported && linked);
   const { data, isError, refetch } = accountQuery;
   const cutoff = reconnectStartedAt ?? Date.parse(connection.createdAt);
   const captured = Date.parse(data?.capturedAt ?? '');
@@ -31,7 +32,7 @@ export function BrokerSync({ connection, reconnectStartedAt }: {
   }, [supported, linked, reconnectStartedAt, connection.tokenExpiresAt, refetch]);
 
   if (!supported || connection.status === 'revoked') return null;
-  const brokerName = broker === 'zerodha' ? 'Zerodha' : 'Alpaca';
+  const brokerName = ACCOUNT_BROKERS[broker];
   const syncStatus = expired ? 'Session expired' : snapshot ? 'Synced' : isError ? 'Sync unavailable' : 'Awaiting snapshot';
   const formatBalance = (value: number) => value.toLocaleString(connection.currency === 'INR' ? 'en-IN' : 'en-US', {
     style: 'currency', currency: connection.currency,

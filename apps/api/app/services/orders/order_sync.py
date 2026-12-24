@@ -1270,9 +1270,12 @@ async def _adopt_orphaned_fills(
         decision.fill_qty = adopted
         decision.fill_avg_price = Decimal(str(round(float(pos.avg_entry_price), 4)))
         claimed.add(key)
-        logger.warning(
-            "order_sync: ADOPTED orphaned fill for decision %s (%s) — %d @ %s. "
-            "The broker held this position with no local fill record, so every "
-            "fill_qty-gated exit (ratchet/stop/expiry sweep) was skipping it.",
+        # Every new entry comes through here on its first tick. It is a problem only
+        # when the fill went unrecorded for longer than that.
+        since = getattr(decision, "user_responded_at", None)
+        waited = datetime.now(UTC) - since if since else timedelta(days=1)
+        logger.log(
+            logging.WARNING if waited > timedelta(minutes=5) else logging.INFO,
+            "order_sync: recorded the fill of decision %s (%s) from the broker's position: %d @ %s",
             decision.id, key, adopted, decision.fill_avg_price,
         )

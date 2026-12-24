@@ -71,6 +71,7 @@ from app.services.broker.crypto import (
     is_available as crypto_available,
 )
 from app.services.broker.env_bootstrap import connection_source as _connection_source, env_paper_allowed
+from broker.nse_paper import ACCOUNT_NUMBER as NSE_PAPER_ACCOUNT
 
 logger = logging.getLogger("api.router.broker")
 
@@ -648,6 +649,25 @@ async def connect_with_credentials(
         access_token_expires_at=session.expires_at,
     )
     logger.info("broker: connected %s for user=%s", broker_id, user.id)
+    return CallbackResponse(connection=_to_response(rec))
+
+
+@router.post(
+    "/connect/nse-paper", response_model=CallbackResponse, response_model_by_alias=True)
+async def connect_nse_paper(
+    user: AuthedUser = Depends(require_real_auth),
+    store: BrokerStore = Depends(get_broker_store),
+) -> CallbackResponse:
+    """Open Morrow's own Indian paper account. It holds no credentials and has
+    no way to send an order; the stored token is a placeholder."""
+    _require_crypto()
+    await _refuse_second_india_broker(store, user.id, "nse_paper")
+    rec = await store.upsert_connection(
+        user_id=user.id, broker="nse_paper", is_paper=True, account_number=NSE_PAPER_ACCOUNT,
+        encrypted_access_token=encrypt_for_storage("no-credentials"),
+        encrypted_refresh_token=None, access_token_expires_at=None,
+    )
+    logger.info("broker: opened the NSE paper account for user=%s", user.id)
     return CallbackResponse(connection=_to_response(rec))
 
 

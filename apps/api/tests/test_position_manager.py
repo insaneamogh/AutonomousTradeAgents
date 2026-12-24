@@ -1602,7 +1602,8 @@ async def test_a_submit_that_raises_is_marked_terminal_not_left_in_flight(
     async def fake_persist(**_kw):
         return row_id
 
-    async def fake_mark(order_row_id):
+    async def fake_mark(order_row_id, exc):
+        assert str(exc)  # The reason is kept.
         marked.append(order_row_id)
 
     monkeypatch.setattr(position_manager_mod, "with_broker_client", fake_broker_cm)
@@ -1639,7 +1640,8 @@ async def test_an_unmanaged_close_whose_submit_raises_is_marked_terminal(
     row_id = uuid.uuid4()
     marked: list[object] = []
 
-    async def fake_mark(order_row_id):
+    async def fake_mark(order_row_id, exc):
+        assert str(exc)  # The reason is kept.
         marked.append(order_row_id)
 
     monkeypatch.setattr(position_manager_mod, "with_broker_client", fake_broker_cm)

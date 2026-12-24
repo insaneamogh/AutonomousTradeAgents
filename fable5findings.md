@@ -355,6 +355,14 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-24 — feat(india): a paper account that needs no broker; fix false alarms on the status screen
+- **Audit.** The status screen read other accounts: it showed the old operator account's -3.01% halt and its last run a week ago, and "never used", which nothing has ever recorded. All three now read the signed-in user. Yesterday's "limit used up" no longer shows today.
+- A refused order now keeps the broker's reason. 17 rejected rows had none, including six exits on 2026-12-21 whose cause cannot be recovered.
+- "ADOPTED orphaned fill" was logged as a warning for every normal entry. It is a warning only when a fill stayed unrecorded for five minutes.
+- **India.** Paper mode was on, but it needed a connected broker with a token renewed daily, and none was connected. `nse_paper` needs none. See `docs/INDIA_BROKERS.md`.
+- VERIFIED: all Python groups and 237 app tests pass. On real NSE prices at 13:15 IST, in a throwaway database: connected, analysed 12 stocks, approved TCS, filled 17 at 2,472.94, equity 999,947.70 after charges.
+- OPEN: `positions_snapshot` is 647 MB (a row every 30 seconds, never removed). Removing old rows needs the owner's yes. Autonomous Indian trading needs a backtest on NSE data first; NSE's daily archive is readable back to 2017.
+
 ### 2026-12-24 — test(desk): trading after earnings surprises does not pass
 - Owner asked for the backtest. Rules and mark were written into `lab/earnings_surprise.py` before any return was seen. Result in `docs/STRATEGY_RESULTS.md`: long t 1.6, short t 0.3 on 2022-26, mark 2.9. **Nothing added to the desk.**
 - `lab/fetch_results.py` reads SEC release times and profits, keyless, including companies that have gone. This replaces the 50-stock test of 2026-12-15, which had 35 trades.

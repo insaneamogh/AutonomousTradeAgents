@@ -135,8 +135,8 @@ async def rebalance(conn: BrokerConnectionRecord, price: float, *, session_facto
             order = await broker.place_order(OrderRequest(
                 symbol=SYMBOL, side=side, qty=size, order_type=OrderType.MARKET,
                 time_in_force=TimeInForce.DAY, client_order_id=client_id))
-        except Exception:
-            await mark_order_submit_failed(row)
+        except Exception as exc:
+            await mark_order_submit_failed(row, exc)
             raise
         if row is not None:
             await persist_order_result(order_row_id=row, broker_order=order)

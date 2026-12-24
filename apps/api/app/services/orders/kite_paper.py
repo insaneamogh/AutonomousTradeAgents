@@ -45,7 +45,7 @@ import logging
 import os
 import uuid
 from collections.abc import Callable
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -63,6 +63,8 @@ _SESSION_CLOSE = time(15, 30)
 _BUYS = (Side.BUY, Side.BUY_TO_OPEN)
 _OPEN = ("accepted", "triggered")
 GTT_PAPER_PREFIX = "gtt:paper-"
+OLDEST_QUOTE = timedelta(minutes=5)
+"""For feeds that say when a price was struck (nse_paper): never fill on an older one."""
 
 
 def zerodha_paper_enabled() -> bool:
@@ -350,6 +352,9 @@ class KitePaperBroker:
         if not self._market_open(now):
             return
         quote = (await self._md.quotes([row.symbol])).get(row.symbol) or {}
+        as_of = quote.get("as_of")
+        if as_of is not None and now - as_of > OLDEST_QUOTE:
+            quote = {}
         bid, ask, last = _book(quote)
         buying = Side(row.side) in _BUYS
         px = (ask if buying else bid) or last

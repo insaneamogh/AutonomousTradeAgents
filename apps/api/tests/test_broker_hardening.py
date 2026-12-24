@@ -176,7 +176,8 @@ def test_catalog_lists_four_and_reports_missing_names_only(
     r = client.get("/api/v1/broker/catalog", headers=_h(access))
     assert r.status_code == 200
     items = {i["id"]: i for i in r.json()}
-    assert set(items) == {"alpaca", "zerodha", "groww", "indmoney"}
+    assert set(items) == {"alpaca", "zerodha", "groww", "indmoney", "nse_paper"}
+    assert (items["nse_paper"]["status"], items["nse_paper"]["auth"]) == ("available", "none")
     assert items["alpaca"]["status"] == "needs_server_config"
     assert items["alpaca"]["missingConfig"] == [
         "ALPACA_OAUTH_CLIENT_ID", "ALPACA_OAUTH_CLIENT_SECRET",

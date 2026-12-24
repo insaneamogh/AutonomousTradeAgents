@@ -15,7 +15,7 @@ from app.services.broker import alpaca_oauth, zerodha_connect
 from app.services.broker.india_connect import CREDENTIAL_FIELDS, CredentialField
 from broker.india import india_paper_enabled
 
-AuthKind = Literal["oauth", "request_token", "api_key"]
+AuthKind = Literal["oauth", "request_token", "api_key", "none"]
 CatalogStatus = Literal["available", "needs_server_config", "planned"]
 
 
@@ -41,6 +41,7 @@ BROKER_MARKETS: dict[str, tuple[str, str]] = {
     "zerodha": ("IN", "INR"),
     "groww": ("IN", "INR"),
     "indmoney": ("IN", "INR"),
+    "nse_paper": ("IN", "INR"),
 }
 
 
@@ -70,6 +71,16 @@ def build_catalog() -> list[BrokerCatalogEntry]:
             note="Connect your own Alpaca paper account. Live trading is disabled.",
             missing_config=alpaca_missing,
             connect_path="/api/v1/broker/connect/alpaca/start",
+        ),
+        BrokerCatalogEntry(
+            id="nse_paper", name="NSE paper", market="IN", currency="INR",
+            auth="none", status="available",
+            supports_paper=True, supports_options=False,
+            note=(
+                "Practice with Indian stocks at live NSE prices. No broker, login or real "
+                "money. Prices come from a free public feed. You approve every trade"
+            ),
+            connect_path="/api/v1/broker/connect/nse-paper",
         ),
         BrokerCatalogEntry(
             id="zerodha", name="Zerodha (Kite)", market="IN", currency="INR",

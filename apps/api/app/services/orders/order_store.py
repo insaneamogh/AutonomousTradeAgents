@@ -259,7 +259,9 @@ async def persist_linked_order_submit(
     )
 
 
-async def mark_order_submit_failed(order_row_id: uuid.UUID | None) -> None:
+async def mark_order_submit_failed(
+    order_row_id: uuid.UUID | None, exc: BaseException | None = None
+) -> None:
     """Move a ``pending`` row whose broker submit RAISED to ``rejected``.
 
     Without this the row stays ``pending`` with no ``broker_order_id``
@@ -283,7 +285,8 @@ async def mark_order_submit_failed(order_row_id: uuid.UUID | None) -> None:
             .where(Order.id == order_row_id)
             .where(Order.status == "pending")
             .where(Order.broker_order_id.is_(None))
-            .values(status="rejected")
+            .values(status="rejected",
+                    rejected_reason=f"{type(exc).__name__}: {exc}"[:500] if exc else None)
         )
         await session.commit()
 

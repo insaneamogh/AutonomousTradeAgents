@@ -25,7 +25,7 @@ from engine.risk.markets import INDIA_BROKERS
 
 logger = logging.getLogger("api.india_connect")
 
-LABELS = {"zerodha": "Zerodha", "groww": "Groww", "indmoney": "INDmoney"}
+LABELS = {"zerodha": "Zerodha", "groww": "Groww", "indmoney": "INDmoney", "nse_paper": "NSE paper"}
 
 _transport: httpx.AsyncBaseTransport | None = None
 """Tests set this to an ``httpx.MockTransport``."""

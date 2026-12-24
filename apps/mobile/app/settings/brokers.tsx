@@ -16,6 +16,7 @@ import {
   startZerodhaConnect,
   useBrokerCatalog,
   useBrokerConnections,
+  useOpenNsePaper,
   useRevokeBrokerConnection,
   useSetLiveTradingConsent,
   useVerifyBrokerConnection,
@@ -86,6 +87,8 @@ export function BrokersCard() {
   const [zerodhaPending, setZerodhaPending] = useState(false);
   const [reconnecting, setReconnecting] = useState<string | null>(null);
   const waiting = Boolean(pendingState) || zerodhaPending;
+  const nsePaper = useOpenNsePaper();
+  const isDemo = useIsDemoSession();
 
   // The user may back out of the browser without finishing. When the app
   // comes back to the foreground, stop waiting and re-read the connections:
@@ -241,8 +244,35 @@ export function BrokersCard() {
       );
     }
 
+    if (entry.auth === 'none' && !active) {
+      return (
+        <Card key={entry.id} variant="default" className="gap-3">
+          <Text className="font-sans text-[15px] font-semibold text-text-primary dark:text-text-primary-dark">
+            Indian paper account
+          </Text>
+          <Text className="font-sans text-[14px] leading-[21px] text-text-secondary dark:text-text-secondary-dark">
+            {entry.note}.
+          </Text>
+          <Button
+            label={nsePaper.isPending ? 'Opening…' : 'Start with ₹10,00,000 paper money'}
+            onPress={() => {
+              setConnectError(null);
+              nsePaper.mutate(undefined, {
+                onError: (err) =>
+                  setConnectError(detailFromError(err, "Couldn't open the Indian paper account.")),
+              });
+            }}
+            disabled={nsePaper.isPending || isDemo}
+            fullWidth
+            accessibilityLabel="Open the Indian paper account"
+            testID="connect-nse-paper"
+          />
+        </Card>
+      );
+    }
+
     // available
-    if (!isAlpaca && !isZerodha && !entry.fields?.length) {
+    if (!isAlpaca && !isZerodha && !entry.fields?.length && !active) {
       return (
         <Card
           key={entry.id}
@@ -368,6 +398,7 @@ const BROKER_NAMES: Record<string, string> = {
   zerodha: 'Zerodha',
   groww: 'Groww',
   indmoney: 'INDmoney',
+  nse_paper: 'NSE',
 };
 
 function brokerLabel(connection: BrokerConnection): string {

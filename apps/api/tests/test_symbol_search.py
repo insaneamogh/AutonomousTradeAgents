@@ -305,3 +305,22 @@ def test_add_nonexistent_symbol_is_422_via_assert_tradable(
     r = client.post("/api/v1/watchlist", json={"symbol": "ZZZZZ"}, headers=headers)
     assert r.status_code == 422
     assert "ZZZZZ" in r.json()["detail"]
+
+
+async def test_nse_stocks_are_found_only_when_asked_for(monkeypatch) -> None:
+    from broker.nse_paper import NsePaperData
+
+    async def stocks(_self, _exchange):
+        return [{"tradingsymbol": "TCS", "name": "Tata Consultancy Services Limited"},
+                {"tradingsymbol": "NIFTY 50", "name": "NIFTY 50"}]
+
+    async def us():
+        return [ss.SymbolHit("TCSX", "Some US Fund", True)]
+
+    monkeypatch.setattr(NsePaperData, "instruments", stocks)
+    monkeypatch.setattr(ss, "_universe", us)
+    assert [h.symbol for h in await ss.search_symbols("tcs")] == ["TCSX"]
+    assert [h.symbol for h in await ss.search_symbols("tcs", india=True)] == ["NSE:TCS", "TCSX"]
+    assert [h.symbol for h in await ss.search_symbols("nse:tcs", india=True)][0] == "NSE:TCS"
+    assert [h.symbol for h in await ss.search_symbols("tata cons", india=True)] == ["NSE:TCS"]
+    assert await ss.search_symbols("nifty 50", india=True) == []

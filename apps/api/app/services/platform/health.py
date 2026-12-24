@@ -27,6 +27,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 
+from app.core.ids import to_uuid
 from app.core.time import utc_now
 from app.schemas.health import ComponentHealth, HealthResponse
 from app.services.broker.broker_store import BrokerStore, get_broker_store
@@ -54,9 +55,9 @@ def _format_age(dt: datetime | None) -> str:
 # ─────────────────────────────────────────────────────────────────────
 
 
-async def _council_health(store: Store) -> ComponentHealth:
+async def _council_health(store: Store, user_id: str) -> ComponentHealth:
     try:
-        activity = await store.list_activity(limit=50)
+        activity = await store.list_activity(user_id, limit=50)
     except Exception as exc:  # noqa: BLE001
         logger.warning("health: council read failed — %s", exc)
         return ComponentHealth(status="unknown", label="Unavailable")
@@ -71,6 +72,7 @@ async def _council_health(store: Store) -> ComponentHealth:
     last_dt = last.timestamp
     cutoff = utc_now() - timedelta(hours=24)
     today_count = sum(1 for a in activity if a.timestamp >= cutoff)
+    many = "+" if today_count == len(activity) == 50 else ""
 
     # Stale if no run in the last 4 hours of business time (rough).
     if last_dt < utc_now() - timedelta(hours=8):
@@ -80,14 +82,14 @@ async def _council_health(store: Store) -> ComponentHealth:
 
     return ComponentHealth(
         status=status,
-        label=f"{today_count} run{'s' if today_count != 1 else ''} in last 24h · last {_format_age(last_dt)}",
+        label=f"{today_count}{many} run{'s' if today_count != 1 else ''} in last 24h · last {_format_age(last_dt)}",
         last_event_at=last_dt,
     )
 
 
-async def _approvals_health(store: Store) -> ComponentHealth:
+async def _approvals_health(store: Store, user_id: str) -> ComponentHealth:
     try:
-        pending = await store.list_pending()
+        pending = await store.list_pending(user_id)
     except Exception as exc:  # noqa: BLE001
         logger.warning("health: approvals read failed — %s", exc)
         return ComponentHealth(status="unknown", label="Unavailable")
@@ -128,19 +130,11 @@ async def _broker_health(
         )
     conn = active[0]
     env_tag = "paper" if conn.is_paper else "live"
-    label = f"{conn.broker.title()} {env_tag} · "
-    if conn.last_used_at is not None:
-        label += f"last used {_format_age(conn.last_used_at)}"
-    else:
-        label += "never used"
-    return ComponentHealth(
-        status="ok",
-        label=label,
-        last_event_at=conn.last_used_at,
-    )
+    # Nothing records when a connection was last used, so nothing is claimed about it.
+    return ComponentHealth(status="ok", label=f"{conn.broker.title()} {env_tag} · connected")
 
 
-async def _reconciler_health() -> ComponentHealth:
+async def _reconciler_health(user_id: str) -> ComponentHealth:
     """Phase 0/1: only Postgres backs the reconciler. With MockStore we
     don't have a real tick to read; we return "unknown" so the UI shows
     a muted pill instead of a misleading green one.
@@ -159,13 +153,15 @@ async def _reconciler_health() -> ComponentHealth:
         from engine.db import async_session_factory
         from engine.db.models import CircuitBreakerState, PositionsSnapshot
 
+        uid = to_uuid(user_id)
         session_factory = async_session_factory()
         async with session_factory() as session:
             snap = (await session.execute(
-                select(PositionsSnapshot).order_by(desc(PositionsSnapshot.captured_at)).limit(1)
+                select(PositionsSnapshot).where(PositionsSnapshot.user_id == uid)
+                .order_by(desc(PositionsSnapshot.captured_at)).limit(1)
             )).scalar_one_or_none()
             breaker = (await session.execute(
-                select(CircuitBreakerState).limit(1)
+                select(CircuitBreakerState).where(CircuitBreakerState.user_id == uid)
             )).scalar_one_or_none()
     except Exception as exc:  # noqa: BLE001
         logger.warning("health: reconciler read failed — %s", exc)
@@ -282,10 +278,10 @@ async def build_health_report(*, user_id: str) -> HealthResponse:
     store = get_store()
     broker_store = get_broker_store()
 
-    council = await _council_health(store)
-    approvals = await _approvals_health(store)
+    council = await _council_health(store, user_id)
+    approvals = await _approvals_health(store, user_id)
     broker = await _broker_health(broker_store, user_id)
-    reconciler = await _reconciler_health()
+    reconciler = await _reconciler_health(user_id)
     llm_cost = await _llm_cost_health()
 
     return HealthResponse(

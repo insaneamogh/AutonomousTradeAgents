@@ -71,7 +71,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger("api.broker_use")
 
 SUPPORTED_BROKERS = ("alpaca", *INDIA_BROKERS)
-DEFAULT_BROKER_PREFERENCE = "alpaca,zerodha,groww,indmoney"
+DEFAULT_BROKER_PREFERENCE = "alpaca,zerodha,groww,indmoney,nse_paper"
 
 
 class BrokerUnavailableError(Exception):
@@ -245,7 +245,8 @@ def _paper_zerodha_if_enabled(
     because no order can reach the broker. Off: unchanged, a real client."""
     from app.services.orders.kite_paper import KitePaperBroker, zerodha_paper_enabled
 
-    if not zerodha_paper_enabled():
+    # The no-broker account is paper whatever the switch says.
+    if conn.broker != "nse_paper" and not zerodha_paper_enabled():
         return client, conn
     from dataclasses import replace
 
@@ -314,6 +315,12 @@ async def with_broker_client(
     elif conn.broker == "zerodha":
         client = _build_zerodha(access_token, conn)
         client, conn = _paper_zerodha_if_enabled(client, conn, user_id)
+    elif conn.broker == "nse_paper":
+        from app.services.broker import india_connect
+        from broker.nse_paper import NsePaperData
+
+        client, conn = _paper_zerodha_if_enabled(
+            NsePaperData(transport=india_connect._transport), conn, user_id)
     elif conn.broker in INDIA_BROKERS:
         client = _build_india_cash(access_token, conn)
         client, conn = _paper_zerodha_if_enabled(client, conn, user_id)

@@ -191,7 +191,7 @@ class BrokerCatalogItem(_Base):
     name: str
     market: str
     currency: str
-    auth: Literal["oauth", "request_token", "api_key"]
+    auth: Literal["oauth", "request_token", "api_key", "none"]
     status: Literal["available", "needs_server_config", "planned"]
     supports_paper: bool
     supports_options: bool

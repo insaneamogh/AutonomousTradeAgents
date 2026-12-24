@@ -43,8 +43,8 @@ def tradingsymbol_of(symbol: str) -> str:
 
 # Which broker trades which market. One place, so no loop hardcodes a
 # broker name again (docs/PLAN_ZERODHA.md Z1).
-INDIA_BROKERS: tuple[str, ...] = ("zerodha", "groww", "indmoney")
-"""A user has at most one of these connected (docs/INDIA_BROKERS.md)."""
+INDIA_BROKERS: tuple[str, ...] = ("zerodha", "groww", "indmoney", "nse_paper")
+"""``nse_paper`` is Morrow's own paper account and can never send an order. A user has at most one of these connected (docs/INDIA_BROKERS.md)."""
 BROKER_FOR_MARKET: dict[str, str] = {"US": "alpaca", "IN": "zerodha"}
 """The name a symbol routes by. For IN it stands for "the user's Indian
 broker": broker_use.with_broker_client resolves it to the connected one."""

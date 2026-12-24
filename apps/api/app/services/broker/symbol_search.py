@@ -88,7 +88,8 @@ def _score(hit: SymbolHit, q: str) -> int | None:
     happens to start with the same letters. Exact ticker beats prefix
     ticker beats name-start beats name-substring.
     """
-    sym = hit.symbol.upper()
+    sym = hit.symbol.upper().removeprefix("NSE:")
+    q = q.removeprefix("NSE:")
     name = hit.name.upper()
 
     if sym == q:
@@ -105,13 +106,28 @@ def _score(hit: SymbolHit, q: str) -> int | None:
     return None
 
 
-async def search_symbols(query: str, *, limit: int = 10) -> list[SymbolHit]:
+async def _nse_universe() -> list[SymbolHit]:
+    """NSE's own list of ordinary shares; empty when it cannot be read."""
+    from broker.india import IndiaBrokerError
+    from broker.nse_paper import NsePaperData
+
+    try:
+        rows = await NsePaperData().instruments("NSE")
+    except IndiaBrokerError as exc:
+        logger.warning("NSE stock list unavailable: %s", exc)
+        return []
+    # An index has a price but no shares to buy.
+    return [SymbolHit(f"NSE:{r['tradingsymbol']}", r["name"], False)
+            for r in rows if not r["tradingsymbol"].startswith("NIFTY ")]
+
+
+async def search_symbols(query: str, *, limit: int = 10, india: bool = False) -> list[SymbolHit]:
     """Ranked ticker/name matches for a typeahead. Empty query → []."""
     q = query.strip().upper()
     if not q:
         return []
 
-    universe = await _universe()
+    universe = [*await _universe(), *(await _nse_universe() if india else [])]
     scored: list[tuple[int, int, SymbolHit]] = []
     for hit in universe:
         rank = _score(hit, q)

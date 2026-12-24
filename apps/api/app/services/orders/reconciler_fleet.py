@@ -52,7 +52,7 @@ _FIXTURE_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 
 
-FLEET_BROKERS: tuple[str, ...] = ("alpaca", "zerodha", "groww", "indmoney")
+FLEET_BROKERS: tuple[str, ...] = ("alpaca", "zerodha", "groww", "indmoney", "nse_paper")
 """Every broker whose connections the fleet reconciles. Each (user,
 broker) pair is its own pass: its own poller, snapshot source, market
 clock and decision scope (engine.risk.markets decides which decisions a

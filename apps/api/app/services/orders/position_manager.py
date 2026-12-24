@@ -834,10 +834,10 @@ async def _close_unmanaged_position(*, user_id: str, symbol: str) -> dict:
                     client_order_id=client_order_id,
                 )
             )
-        except Exception:
+        except Exception as exc:
             # Same trap as the agent close: a `pending` row with no broker id
             # would block every later close request for this symbol.
-            await mark_order_submit_failed(order_row_id)
+            await mark_order_submit_failed(order_row_id, exc)
             raise
 
         if order_row_id is not None:
@@ -1420,10 +1420,10 @@ async def _close_position(
                     client_order_id=client_order_id,
                 )
             )
-        except Exception:
+        except Exception as exc:
             # Terminal, so the next tick retries under a fresh attempt id
             # instead of reading this row as "a close is in flight" forever.
-            await mark_order_submit_failed(order_row_id)
+            await mark_order_submit_failed(order_row_id, exc)
             raise
 
         if order_row_id is not None:

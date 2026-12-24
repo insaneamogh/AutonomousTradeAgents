@@ -151,6 +151,16 @@ export function useBrokerConnections() {
   });
 }
 
+/** Opens Morrow's own Indian paper account: no broker, no login. */
+export function useOpenNsePaper() {
+  const queryClient = useQueryClient();
+  const userId = useAuthStore((s) => s.user?.userId ?? null);
+  return useMutation({
+    mutationFn: () => request('/api/v1/broker/connect/nse-paper', { method: 'POST' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: brokerConnectionsKey(userId) }),
+  });
+}
+
 export function useRevokeBrokerConnection() {
   const queryClient = useQueryClient();
   const userId = useAuthStore((s) => s.user?.userId ?? null);

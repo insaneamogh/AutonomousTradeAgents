@@ -70,7 +70,7 @@ def quant_hold_reason(state: CouncilState) -> str | None:
     if indian and (context.get("execution_account") or {}).get("is_paper") is not True:
         return "Indian equities run unattended on a paper account only."
     if context.get("feature_source") not in (
-        ("kite", "groww", "indmoney") if indian else ("alpaca",)
+        ("kite", "groww", "indmoney", "nse_paper") if indian else ("alpaca",)
     ):
         return "Verified market features are unavailable."
     if context.get("portfolio_equity_source") != "account":

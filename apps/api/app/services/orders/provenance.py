@@ -12,7 +12,8 @@ logger = logging.getLogger("api.executor")
 
 # The data source a decision must name for each broker's account. An Indian
 # account's analysis must come from that same broker's candles.
-_FEATURE_BROKERS = {"alpaca": "alpaca", "zerodha": "kite", "groww": "groww", "indmoney": "indmoney"}
+_FEATURE_BROKERS = {"alpaca": "alpaca", "zerodha": "kite", "groww": "groww", "indmoney": "indmoney",
+                    "nse_paper": "nse_paper"}
 INDIA_FEATURE_SOURCES = tuple(v for k, v in _FEATURE_BROKERS.items() if k != "alpaca")
 _SOURCES_BY_MODE = {"quant": {"quant"}, "hybrid": {"quant", "model"}, "research": {"model"}}
 

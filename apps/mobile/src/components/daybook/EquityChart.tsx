@@ -6,6 +6,7 @@ import { request } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import { useBrokerConnections } from '@/hooks/useBrokerConnections';
 import { useAccount } from '@/hooks/useAccount';
+import { ACCOUNT_BROKERS, isAccountBroker } from '@/lib/accountBrokers';
 import { type, useInk } from './style';
 import { ChartLine } from './ChartLine';
 import { SlidingSegmentedControl } from './MotionPrimitives';
@@ -18,14 +19,14 @@ export function EquityChart() {
   const user = useAuthStore((s) => s.user?.userId);
   const connections = useBrokerConnections();
   const active = connections.data?.filter(
-    (c) => c.status === 'active' && ['alpaca', 'zerodha'].includes(c.broker),
+    (c) => c.status === 'active' && isAccountBroker(c.broker),
   );
   const [selected, choose] = useState('');
   const conn =
     active?.find((c) => c.broker === selected) ??
     active?.find((c) => c.broker === 'alpaca') ??
     active?.[0];
-  const broker = conn?.broker === 'zerodha' ? 'zerodha' : 'alpaca';
+  const broker = isAccountBroker(conn?.broker) ? conn.broker : 'alpaca';
   const [days, setDays] = useState(1);
   const account = useAccount(broker);
   const a = account.data;
@@ -81,7 +82,7 @@ export function EquityChart() {
                 { color: c === conn ? ink.accentPrimary : ink.textSecondary },
               ]}
             >
-              {c.broker} · {c.isPaper ? 'Paper' : 'Live'}
+              {isAccountBroker(c.broker) ? ACCOUNT_BROKERS[c.broker] : c.broker} · {c.isPaper ? 'Paper' : 'Live'}
             </Text>
           </PressScale>
         ))}

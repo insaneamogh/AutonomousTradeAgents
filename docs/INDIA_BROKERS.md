@@ -5,6 +5,22 @@ against a live account of any of them, and none has a sandbox.** Groww and
 INDmoney are cash equity (CNC delivery) only: F&O, brackets, GTC and IOC are
 refused.
 
+## Paper with no broker: `nse_paper`
+
+Settings, Broker connections, **Start with paper money**. One tap, no login, nothing to renew each day.
+It is a fourth "Indian broker" whose only job is prices, so the executor, exits, charges and reports
+are the ones the paper book below already uses. `broker/nse_paper.py` has no order methods, and the
+connection is paper whatever `INDIA_PAPER` says.
+
+- Quotes and daily candles: Yahoo's chart feed, 2 to 11 seconds old when checked on 2026-12-24. It is
+  unofficial and can change or stop. A price older than five minutes is refused, not filled. BSE quotes
+  came 15 minutes late, so BSE stocks do not fill.
+- Stock list: NSE's own `EQUITY_L.csv`. The app's symbol search shows NSE stocks once an Indian account
+  is connected.
+- No bid or ask in the feed: buys fill 0.05% above the last price and sells 0.05% below.
+- Cash equity only, bought and sold, no shorts. You approve every trade. There is no scheduled Indian
+  scan and no automatic approval: no setup has been tested on Indian stocks yet.
+
 ## What the owner needs
 
 | | Zerodha (Kite) | Groww | INDmoney (INDstocks) |

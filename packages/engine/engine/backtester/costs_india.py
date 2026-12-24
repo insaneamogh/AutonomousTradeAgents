@@ -107,10 +107,13 @@ def round_trip(
     """
     turnover = buy_value + sell_value
     terms = EQUITY_BROKERAGE.get(broker)
-    if terms is None and broker != "zerodha":
+    # The no-broker paper account pays what a discount broker charges.
+    if terms is None and broker not in ("zerodha", "nse_paper"):
         raise ValueError(f"no published charges for broker {broker!r}")
     if terms is not None and segment == "options":
         raise ValueError(f"{broker} options are not supported")
+    if broker == "nse_paper" and segment == "options":
+        raise ValueError("nse_paper options are not supported")
     if segment == "equity_delivery":
         brokerage = 0.0
         stt = STT_DELIVERY * turnover

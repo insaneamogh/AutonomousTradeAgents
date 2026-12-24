@@ -39,7 +39,8 @@ from engine.risk.markets import MARKET_FOR_BROKER, market_of
 
 logger = logging.getLogger("api.portfolio")
 
-_CURRENCY_BY_BROKER = {"alpaca": "USD", "zerodha": "INR", "groww": "INR", "indmoney": "INR"}
+_CURRENCY_BY_BROKER = {"alpaca": "USD", "zerodha": "INR", "groww": "INR", "indmoney": "INR",
+                       "nse_paper": "INR"}
 _MARKET_BY_BROKER = MARKET_FOR_BROKER
 
 

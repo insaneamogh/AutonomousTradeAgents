@@ -52,6 +52,7 @@ class _Broker:
     def __init__(self) -> None:
         self.seen: list[tuple[str, str]] = []
         self.price = _last()
+        self.priced_at = lambda: datetime.now(IST)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path, q = request.url.path, dict(request.url.params)
@@ -87,6 +88,19 @@ class _Broker:
         if path == "/v1/live-data/quote":
             return ok_g({"last_price": last, "depth": {"buy": [{"price": bid, "quantity": 100}],
                                                        "sell": [{"price": ask, "quantity": 100}]}})
+        # The no-broker paper account
+        if path == "/content/equities/EQUITY_L.csv":
+            names = "".join(f"S{i},X, EQ\n" for i in range(600))
+            return httpx.Response(200, text="SYMBOL,NAME OF COMPANY, SERIES\nRELIANCE,Reliance, EQ\n" + names)
+        if path in ("/v8/finance/chart/RELIANCE.NS", "/v8/finance/chart/^NSEI"):
+            candles = _series(*(datetime.fromtimestamp(int(q[k]), IST) for k in ("period1", "period2"))
+                              ) if "period1" in q else []
+            return httpx.Response(200, json={"chart": {"result": [{
+                "meta": {"regularMarketPrice": last, "currency": "INR",
+                         "regularMarketTime": int(self.priced_at().timestamp())},
+                "timestamp": [int(c[0].timestamp()) for c in candles],
+                "indicators": {"quote": [{k: [c[i] for c in candles] for i, k in enumerate(
+                    ("open", "high", "low", "close", "volume"), 1)}]}}]}})
         # INDmoney
         if path == "/user/profile":
             return ok_i({"user_id": "1234567", "ucc": "1ABCDE2N7X"})
@@ -155,20 +169,29 @@ def india(monkeypatch: pytest.MonkeyPatch, mode: str) -> _Broker:
 @pytest.mark.parametrize("name,credentials", [
     ("groww", {"api_key": "k", "api_secret": "s"}),
     ("indmoney", {"access_token": "day-token"}),
+    ("nse_paper", None),
 ])
 @pytest.mark.parametrize("mode", ["research", "quant"])
 async def test_connect_analyse_approve_paper_fill_and_close(
     india: _Broker, mode: str, outbox: list[dict], monkeypatch: pytest.MonkeyPatch,
-    name: str, credentials: dict[str, str],
+    name: str, credentials: dict[str, str] | None,
 ) -> None:
     feed = india
+    if credentials is None:  # Paper whatever the switch says.
+        monkeypatch.setenv("INDIA_PAPER", "0")
+        half = round(feed.price * 0.0005, 2)
+    else:
+        half = 0.5
     async with async_session_factory()() as s:
         s.add(User(id=uuid.UUID(FIXTURE_USER), email="e2e@local.test", display_name="E2E"))
         await s.commit()
 
     async with api_client() as api:
-        r = await api.post(f"/api/v1/broker/connect/{name}/credentials",
-                           json={"credentials": credentials})
+        if credentials is None:
+            r = await api.post("/api/v1/broker/connect/nse-paper")
+        else:
+            r = await api.post(f"/api/v1/broker/connect/{name}/credentials",
+                               json={"credentials": credentials})
         assert r.status_code == 200, r.text
     await fleet_tick(monkeypatch, market_open={"US": False, "IN": True})  # first snapshot
 
@@ -197,7 +220,7 @@ async def test_connect_analyse_approve_paper_fill_and_close(
     assert d.reasoning["execution_account"]["broker"] == name
     assert d.reasoning["council_mode"] == mode
     assert d.fill_qty == proposal["qty"] > 0
-    assert float(d.fill_avg_price) == pytest.approx(feed.price + 0.5)
+    assert float(d.fill_avg_price) == pytest.approx(feed.price + half, abs=0.011)
 
     async with api_client() as api:
         account = (await api.get("/api/v1/account", params={"broker": name})).json()
@@ -214,7 +237,7 @@ async def test_connect_analyse_approve_paper_fill_and_close(
 
     d = await decision_row(proposal["id"])
     assert d.closed_at is not None and d.realized_pnl is not None, d.close_reason
-    assert float(d.realized_pnl) == pytest.approx(-1.0 * d.fill_qty)  # one spread
+    assert float(d.realized_pnl) == pytest.approx(-2 * half * d.fill_qty, abs=0.021 * d.fill_qty)  # one spread
     async with async_session_factory()() as s:
         orders = (await s.execute(select(PaperOrder).where(PaperOrder.broker == name))).scalars()
         # The entry, the paper GTT exit (cancelled by the close), the close.
@@ -224,3 +247,29 @@ async def test_connect_analyse_approve_paper_fill_and_close(
     assert not [c for c in feed.seen if ORDER_WORD in c[1]], "no order endpoint was ever called"
     assert [p for m, p in feed.seen if m != "GET"] == (
         ["/v1/token/api/access"] if name == "groww" else [])
+
+
+@pytest.mark.parametrize("mode", ["quant"])
+async def test_the_no_broker_account_never_fills_on_an_old_price(india: _Broker, mode: str) -> None:
+    """Outside its own exchange the free feed runs fifteen minutes late."""
+    from app.services.broker.broker_use import with_broker_client
+    from broker.india import UnsupportedOrder
+    from broker.types import OrderRequest, OrderStatus, OrderType, Side
+
+    async with async_session_factory()() as s:
+        s.add(User(id=uuid.UUID(FIXTURE_USER), email="e2e@local.test", display_name="E2E"))
+        await s.commit()
+    async with api_client() as api:
+        assert (await api.post("/api/v1/broker/connect/nse-paper")).status_code == 200
+        second = await api.post("/api/v1/broker/connect/groww/credentials",
+                                json={"credentials": {"api_key": "k", "api_secret": "s"}})
+        assert second.status_code == 409 and "NSE paper" in second.text
+    buy = OrderRequest(symbol="NSE:RELIANCE", side=Side.BUY, qty=1, order_type=OrderType.MARKET)
+    async with with_broker_client(FIXTURE_USER, broker="zerodha") as (paper, conn):
+        assert (conn.broker, conn.is_paper) == ("nse_paper", True)
+        india.priced_at = lambda: datetime.now(IST) - timedelta(minutes=15)
+        with pytest.raises(UnsupportedOrder, match="no live quote"):
+            await paper.place_order(buy)
+        assert await paper.list_positions() == []
+        india.priced_at = lambda: datetime.now(IST)
+        assert (await paper.place_order(buy)).status is OrderStatus.FILLED

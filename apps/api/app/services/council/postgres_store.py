@@ -122,7 +122,7 @@ class PostgresStore:
         """Most recent observation from the active connection, if any."""
         uid = DEFAULT_USER_ID if user_id is None else to_uuid(user_id)
         label = {"alpaca": "Alpaca", "zerodha": "Zerodha", "groww": "Groww",
-                 "indmoney": "INDmoney"}[broker]
+                 "indmoney": "INDmoney", "nse_paper": "NSE paper"}[broker]
         conn = await _active_connection(uid, broker)
         row = None
         if uid is not None and conn is not None:

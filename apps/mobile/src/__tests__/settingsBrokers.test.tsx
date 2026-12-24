@@ -70,6 +70,7 @@ const baseConn = {
 
 const refetch = jest.fn();
 const verifyAsync = jest.fn();
+const openNsePaper = jest.fn();
 
 function setConnections(list: unknown[]) {
   bc.useBrokerConnections.mockReturnValue({
@@ -109,6 +110,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   useAccount.mockReturnValue({ data: undefined, refetch });
   bc.useBrokerCatalog.mockReturnValue({ data: undefined, isError: true });
+  bc.useOpenNsePaper.mockReturnValue({ mutate: openNsePaper, isPending: false });
   bc.useRevokeBrokerConnection.mockReturnValue({ mutate: jest.fn(), isPending: false });
   bc.useVerifyBrokerConnection.mockReturnValue({ mutateAsync: verifyAsync, isPending: false });
   bc.useSetLiveTradingConsent.mockReturnValue({ mutate: jest.fn(), isPending: false });
@@ -285,6 +287,33 @@ describe('BrokersCard', () => {
     expect(byId(tree, 'connect-upstox-disabled').props.disabled).toBe(true);
     expect(text(tree)).toContain('Coming later');
     expect(has(tree, 'connect-zerodha')).toBe(false);
+  });
+
+  it('opens the Indian paper account in one tap, then shows its balance in rupees', () => {
+    const entry = {
+      id: 'nse_paper', name: 'NSE paper', market: 'IN', currency: 'INR', auth: 'none',
+      status: 'available', supportsPaper: true, supportsOptions: false, note: 'No broker', missingConfig: [],
+    };
+    bc.useBrokerCatalog.mockReturnValue({ data: [entry], isError: false });
+    setConnections([]);
+    const tree = render(<BrokersCard />);
+    act(() => void press(tree, 'connect-nse-paper'));
+    expect(openNsePaper).toHaveBeenCalledTimes(1);
+
+    const conn = { ...baseConn, broker: 'nse_paper', market: 'IN', currency: 'INR' };
+    setConnections([conn]);
+    useAccount.mockReturnValue({
+      data: {
+        status: 'connected', connectionId: 'c1', isPaper: true, currency: 'INR', snapshotPending: false,
+        capturedAt: '2026-12-24T06:00:00Z', equity: 1000000, cash: 1000000, buyingPower: 1000000, openPositions: 0,
+      },
+      refetch,
+    });
+    const open = render(<BrokersCard />);
+    expect(has(open, 'connect-nse-paper')).toBe(false);
+    expect(has(open, 'broker-card-nse_paper')).toBe(true);
+    expect(useAccount).toHaveBeenLastCalledWith('nse_paper', true);
+    expect(text(open)).toContain('₹10,00,000');
   });
 
   it('sends pasted Groww credentials once and forgets them', async () => {
