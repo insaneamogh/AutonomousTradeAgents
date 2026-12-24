@@ -237,6 +237,27 @@ Two results that cost nothing to learn:
   traded on 1.5x volume. This is evidence against scanning 1,000 stocks for the same setup.
 - New three-month highs that are not one-year highs averaged -2.1% against SPY in 2026. Do not add them.
 
+## After an earnings surprise (2026-12-24)
+
+8,998 results releases, 2016-26, by the 300 most traded stocks of the time. Release times are SEC
+8-K filings. "Price" is the stock's move on results day less SPY's. "Profit" is net income against
+the same quarter a year before, in units of its usual change; free analyst forecasts do not exist.
+Bought or shorted at the next open, 5 bps a side, less SPY. 24 long and 24 short versions were
+compared on 2017-21 and only the best of each went to 2022-26, once.
+
+| Pick | 2017-21 | t | 2022-26 | t | Verdict |
+|---|---:|---:|---:|---:|---|
+| Long: profit up strongly, 60 sessions | +0.65% | 1.4 | +1.28% (769 trades) | 1.6 | **Fails** |
+| Short: price down 4% and profit down, 20 sessions | +2.51% | 2.3 | +1.14% (131 trades) | 0.3 | **Fails** |
+
+The mark was t of 2.9. The median long trade made nothing (-0.06%, -0.08%), so the average rests on
+a few big winners. Buying a stock because it jumped on results earned about nothing: a 4% jump made
+-0.13% to +0.78% in 2017-21, t under 0.5. Short results leave out the cost of borrowing.
+
+Limits: a true edge of 1% a trade could be missed, since the long rule needed about 2.4% to pass.
+Foreign companies that do not file 8-Ks are left out (8% of stock-days, such as BABA and TSM). The
+t counts weeks and the averages count trades, so they can disagree in size.
+
 ## The signals trading on paper before the desk
 
 23,350 signals, 57 symbols, against holding the same basket, net of 10 bps a round trip:

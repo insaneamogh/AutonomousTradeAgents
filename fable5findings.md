@@ -355,6 +355,13 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-24 — test(desk): trading after earnings surprises does not pass
+- Owner asked for the backtest. Rules and mark were written into `lab/earnings_surprise.py` before any return was seen. Result in `docs/STRATEGY_RESULTS.md`: long t 1.6, short t 0.3 on 2022-26, mark 2.9. **Nothing added to the desk.**
+- `lab/fetch_results.py` reads SEC release times and profits, keyless, including companies that have gone. This replaces the 50-stock test of 2026-12-15, which had 35 trades.
+- One bug was fixed after the rules were locked and before any return was seen: large profits overflowed when squared (Apple showed a surprise of 22; it was 1). A test covers it.
+- VERIFIED: shares move 4.7% on results days against 1.4% nearby, so the calendar is right. 8 tests cover the calendar, fourth quarter, entry, stop and SPY comparison.
+- OPEN: analyst-forecast surprises are untested (paid data).
+
 ### 2026-12-24 — fix(desk): only the desk's picks trade by themselves, with no count limit
 - **What happened on 2026-12-23.** Flatten all switched auto off at 11:36 UTC, so the older scan served the account and queued about 40 proposals. The owner switched auto on at 16:58. The sweeper then traded five of those (PLUG, WULF, BA, PG, LQD) and used up the day's five, so the desk's own pick, XLU, never went in.
 - While the desk runs, only `desk_*` decisions are approved automatically. Others wait for a tap.
