@@ -355,6 +355,11 @@ here once, in one place, instead of only as inline asides inside each entry.
 
 # Build log
 
+### 2026-12-24 — test(india): the desk's setups do not beat NIFTY
+- `lab/fetch_nse.py` (4,434 sessions, keyless) and `lab/nse_highs.py`. Rules and mark fixed first. New highs: +0.16% a trade, t -0.2. Gaps: -0.51%, t -0.7. **No Indian automatic trading was added.**
+- After the first run I found that one split correction also erased two real one-day crashes (Infibeam 2018, 63 Moons 2013). I narrowed it and ran again. New highs did not change; gaps went from +0.90% to -0.51%. Both runs failed.
+- VERIFIED: prices agree with Yahoo within 5 points on all but 139 of 773,000 stock-days. 5 tests cover entry, exit, circuit days, splits and crashes.
+
 ### 2026-12-24 — feat(india): a paper account that needs no broker; fix false alarms on the status screen
 - **Audit.** The status screen read other accounts: it showed the old operator account's -3.01% halt and its last run a week ago, and "never used", which nothing has ever recorded. All three now read the signed-in user. Yesterday's "limit used up" no longer shows today.
 - A refused order now keeps the broker's reason. 17 rejected rows had none, including six exits on 2026-12-21 whose cause cannot be recovered.

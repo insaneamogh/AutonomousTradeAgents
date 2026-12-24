@@ -19,7 +19,8 @@ connection is paper whatever `INDIA_PAPER` says.
   is connected.
 - No bid or ask in the feed: buys fill 0.05% above the last price and sells 0.05% below.
 - Cash equity only, bought and sold, no shorts. You approve every trade. There is no scheduled Indian
-  scan and no automatic approval: no setup has been tested on Indian stocks yet.
+  scan and no automatic approval: the desk's US setups were tested on Indian stocks and failed
+  (`docs/STRATEGY_RESULTS.md`).
 
 ## What the owner needs
 

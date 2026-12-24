@@ -258,6 +258,22 @@ Limits: a true edge of 1% a trade could be missed, since the long rule needed ab
 Foreign companies that do not file 8-Ks are left out (8% of stock-days, such as BABA and TSM). The
 t counts weeks and the averages count trades, so they can disagree in size.
 
+## The desk's setups on Indian stocks (2026-12-24)
+
+The two US stock setups, unchanged, on the 200 most traded NSE stocks of each quarter, 2010-26. Prices are
+NSE's own daily files, including 134 traded names that have since gone, corrected for splits. 0.40% a round
+trip. "Extra" is against NIFTY 50. The rules were not chosen on Indian data, so all sixteen years are a fair test.
+
+| Setup | Trades | Extra a trade | 2010 to mid-18 | mid-18 to 2026 | t (2.3 needed) | Verdict |
+|---|---:|---:|---:|---:|---:|---|
+| New one-year high on volume | 3,257 | +0.16% | -0.30% | +0.59% | -0.2 | **Fails** |
+| Strong gap held to the close | 138 | -0.51% | +0.37% | -1.01% | -0.7 | **Fails** |
+
+New highs did beat random stocks bought on the same mornings (-0.16% on average; none of 40 draws did as well),
+so the signal picks better than chance, but not by enough to beat NIFTY after costs. Without its best 5% of trades
+it loses 1.32% each. 139 of 773,000 stock-days differ from Yahoo's prices by over 5 points, mostly demergers.
+Not tried: other holds, stops or volume levels. Trying them now would be choosing on this data.
+
 ## The signals trading on paper before the desk
 
 23,350 signals, 57 symbols, against holding the same basket, net of 10 bps a round trip:
@@ -278,5 +294,5 @@ spread most often, so entries are now held for the window each signal measures.
 - Report every start day for anything rebalanced on a calendar. One lucky day turned 0.81
   into 1.27.
 
-Scripts: `apps/agents/tests/eval/lab` (`whole_desk.py`, `desk_setups.py`, `desk_book.py`, `short_term.py`, `fund_bounce.py`, `pairs.py` and `cash_in_spy.py` for the desk). `fetch_history.py` needs Alpaca keys and writes the
+Scripts: `apps/agents/tests/eval/lab` (`whole_desk.py`, `desk_setups.py`, `desk_book.py`, `short_term.py`, `fund_bounce.py`, `pairs.py` and `cash_in_spy.py` for the desk). `fetch_nse.py` and `nse_highs.py` are the Indian test and need no key. `fetch_history.py` needs Alpaca keys and writes the
 data; set `LAB_DATA` to its folder.
